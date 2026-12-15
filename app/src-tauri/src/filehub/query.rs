@@ -222,6 +222,12 @@ fn is_kind(file: &File, kind: &str) -> bool {
 }
 
 impl Query {
+    pub fn prefer_usage_time(&mut self) {
+        if matches!(self.clock, Clock::CreatedOrAdded) {
+            self.clock = Clock::Used;
+        }
+    }
+
     pub fn matches(&self, f: &File) -> bool {
         if self.favorite && !f.favorite || self.temporary && !f.temporary {
             return false;

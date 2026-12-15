@@ -326,6 +326,14 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         drained(ports).await?;
         println!("PASS partial failure {partial} + MCP showed and stopped the surviving UI");
         let failed = fail_second(app, &args).await?;
+        let activity =
+            serde_json::to_value(operations::operations_island_activity(app.clone()).await?)?;
+        check(
+            activity[0]["projectId"] == PROJECT
+                && activity[0]["running"] == true
+                && activity[0]["failedRunId"] == failed,
+            "island lost the active service or the failed run",
+        )?;
         let pid_file = home.join("fixture project/ui/pid");
         let survivor = fs::read_to_string(&pid_file)?;
         let diagnostic = mcp(
@@ -356,6 +364,15 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
             operations::operations_reverify(app.clone(), PROJECT.into(), failed.clone(), revision)
                 .await?;
         healthy(app, &repaired.id).await?;
+        let activity =
+            serde_json::to_value(operations::operations_island_activity(app.clone()).await?)?;
+        check(
+            activity[0]["projectId"] == PROJECT
+                && activity[0]["running"] == true
+                && activity[0]["failedRunId"].is_null(),
+            "island retained the failure after successful reverify",
+        )?;
+        println!("PASS island followed partial failure and recovery without stale alerts");
         let recovered = mcp(app, "get_run_diagnostics", json!({"runId":repaired.id})).await?;
         check(
             recovered["steps"][0]["reused"] == true
@@ -408,6 +425,12 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         stop?;
         println!("PASS final stop released both ports");
         result??;
+        check(
+            operations::operations_island_activity(app.clone())
+                .await?
+                .is_empty(),
+            "island retained a stopped project",
+        )?;
         Ok(())
     }
 

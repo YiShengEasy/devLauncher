@@ -1,15 +1,24 @@
 import type { ClipboardEntry } from "@/types/actions";
 
+export function isClipboardFile(entry: ClipboardEntry): boolean {
+  if (entry.kind === "files") return true;
+  if (entry.kind !== "text") return false;
+  const lines = entry.content.trim().split(/\r?\n/);
+  return lines.every(line => /^(?:\/(?![/*])|[a-z]:[\\/])\S/i.test(line.trim()));
+}
+
 export function filterClipboardEntries(entries: ClipboardEntry[], search: string): ClipboardEntry[] {
   const query = search.trim().toLowerCase();
   if (!query) return entries;
   return entries.filter((entry) => {
     if (entry.kind === "image") return true;
+    if (entry.kind === "files") return entry.paths.some(path => path.toLowerCase().includes(query));
     return entry.content.toLowerCase().includes(query);
   });
 }
 
 export function clipboardEntryTitle(entry: ClipboardEntry): string {
+  if (entry.kind === "files") return entry.paths.length === 1 ? entry.paths[0].split(/[\\/]/).pop() || "文件" : `${entry.paths.length} 个文件`;
   if (entry.kind === "image") return `图片 ${entry.width}x${entry.height}`;
   const firstLine = entry.content
     .split(/\r?\n/)
@@ -19,11 +28,13 @@ export function clipboardEntryTitle(entry: ClipboardEntry): string {
 }
 
 export function clipboardEntryPreview(entry: ClipboardEntry, maxLength = 140): string {
+  if (entry.kind === "files") return clampText(entry.paths.join("\n"), maxLength);
   if (entry.kind === "image") return `${entry.width}x${entry.height}`;
   return clampText(entry.content.trim() || "空文本", maxLength);
 }
 
 export function clipboardEntryMeta(entry: ClipboardEntry): string {
+  if (entry.kind === "files") return `${entry.paths.length} 项`;
   if (entry.kind === "image") return "image";
   return `${entry.content.length} chars`;
 }

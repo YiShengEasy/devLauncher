@@ -1,4 +1,7 @@
 import { Button, Input } from "@/components/ui/controls";
+import { invoke } from "@tauri-apps/api/core";
+import { Archive, Files } from "lucide-react";
+import { hub, type ImportResult } from "@/builtins/filehub/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -18,6 +21,7 @@ import {
   clipboardEntryPreview,
   clipboardEntryTitle,
   filterClipboardEntries,
+  isClipboardFile,
   isFavoriteEntry,
   markdownFilename,
   resolveSelectedEntryId,
@@ -36,7 +40,8 @@ interface ClipboardPanelProps {
   onSaveMarkdown: (content: string, defaultFilename: string) => Promise<"saved" | "cancelled">;
 }
 
-type FilterType = "all" | "text" | "image" | "favorites";
+type FilterType = "all" | "text" | "image" | "files" | "favorites";
+type ArchiveState = { busy?: boolean; result?: ImportResult; error?: string; undone?: boolean };
 type TextView = "source" | "markdown";
 type TextClipboardEntry = Extract<ClipboardEntry, { kind: "text" }>;
 
@@ -85,6 +90,7 @@ export function ClipboardPanel({
   onSaveMarkdown,
 }: ClipboardPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [archives, setArchives] = useState<Record<string, ArchiveState>>({});
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
   const imagePreview = useFavoriteImagePreview(filter === "favorites");
@@ -103,14 +109,20 @@ export function ClipboardPanel({
 
   const textCount = items.filter((entry) => entry.kind === "text").length;
   const imageCount = items.filter((entry) => entry.kind === "image").length;
-  const fileCount = 0;
+  const fileItems = useMemo(() => items.filter(isClipboardFile), [items]);
   const displayItems = filter === "favorites" ? favorites : items;
 
   const typedItems = useMemo(() => {
+    if (filter === "files") return fileItems;
     if (filter === "text") return displayItems.filter((entry) => entry.kind === "text");
     if (filter === "image") return displayItems.filter((entry) => entry.kind === "image");
     return displayItems;
-  }, [displayItems, filter]);
+  }, [displayItems, filter, fileItems]);
+
+  useEffect(() => {
+    const ids = new Set([...items, ...favorites].map(item => item.id));
+    setArchives(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
+  }, [items, favorites]);
 
   const filtered = useMemo(() => filterClipboardEntries(typedItems, search), [typedItems, search]);
   const selectedEntry = filtered.find((entry) => entry.id === selectedId) ?? filtered[0] ?? null;
@@ -201,13 +213,44 @@ export function ClipboardPanel({
     };
   }, [windowLabel]);
 
-  const copyEntry = (entry: ClipboardEntry) => {
+  const runArchive = async (id: string, action: "add" | "undo" | "show") => {
+    const prior = archives[id];
+    if (prior?.busy) return;
+    const update = (next: ArchiveState) => setArchives(prev => ({ ...prev, [id]: next }));
     imagePreview?.dismiss();
+    update({ ...prior, busy: true });
+    try {
+      if (action === "add") {
+        const result = await hub.fromClipboard(id);
+        update({ result, error: result.errors.join(" · ") });
+      } else if (action === "undo" && prior?.result) {
+        await hub.undo(prior.result.undo);
+        update({ undone: true });
+      } else if (prior?.result) {
+        await hub.show("archive:" + prior.result.ids.join(","));
+        update(prior);
+      }
+    } catch (err) {
+      update({ ...prior, error: String(err) });
+    }
+  };
+
+  const copyEntry = async (entry: ClipboardEntry) => {
+    imagePreview?.dismiss();
+    if (entry.kind === "files") {
+      try {
+        await invoke("copy_clipboard_files", { id: entry.id });
+        if (!pinned) onClose();
+      } catch (err) {
+        setArchives(prev => ({ ...prev, [entry.id]: { ...prev[entry.id], error: String(err) } }));
+        return;
+      }
+    }
     setCopiedId(entry.id);
     window.setTimeout(() => setCopiedId(null), 950);
     if (entry.kind === "text") {
       onCopyText(entry.content, { keepOpen: pinned });
-    } else {
+    } else if (entry.kind === "image") {
       onCopyImage(entry.data, { keepOpen: pinned });
     }
   };
@@ -290,7 +333,7 @@ export function ClipboardPanel({
             <FilterButton active={filter === "all"} label="全部" count={items.length} onClick={() => setFilter("all")} />
             <FilterButton active={filter === "text"} label="文本" count={textCount} onClick={() => setFilter("text")} />
             <FilterButton active={filter === "image"} label="图片" count={imageCount} onClick={() => setFilter("image")} />
-            <FilterButton active={false} label="文件" count={fileCount} onClick={() => setFilter("all")} disabled />
+            <FilterButton active={filter === "files"} label="文件" count={fileItems.length} onClick={() => setFilter("files")} />
             <FilterButton active={filter === "favorites"} label="收藏" count={favorites.length} onClick={() => setFilter("favorites")} />
           </nav>
         </div>
@@ -395,6 +438,8 @@ export function ClipboardPanel({
               imagePreview={imagePreview}
               onSelect={() => setSelectedId(entry.id)}
               onCopy={() => copyEntry(entry)}
+              archive={archives[entry.id]}
+              onArchive={action => void runArchive(entry.id, action)}
               onToggleFavorite={() => toggleFavorite(entry)}
             />
           ))
@@ -628,6 +673,8 @@ function ClipboardCard({
   imagePreview,
   onSelect,
   onCopy,
+  archive,
+  onArchive,
   onToggleFavorite,
 }: {
   entry: ClipboardEntry;
@@ -641,9 +688,12 @@ function ClipboardCard({
   imagePreview?: ReturnType<typeof useFavoriteImagePreview>;
   onSelect: () => void;
   onCopy: () => void;
+  archive?: ArchiveState;
+  onArchive: (action: "add" | "undo" | "show") => void;
   onToggleFavorite: () => void;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onCopy();
@@ -693,6 +743,14 @@ function ClipboardCard({
           <span style={{ color: "rgba(245,247,252,0.50)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
           {copied && <span style={{ fontSize: "var(--dl-caption)", color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
         </div>
+        <div style={{ display: "flex", gap: 6 }} onClick={event => event.stopPropagation()}>
+        {(entry.kind === "image" || isClipboardFile(entry)) && (
+          <Button density="compact" disabled={archive?.busy}
+            title="复制到文件库的归档目录，保留原件"
+            onClick={() => onArchive("add")}>
+            <Archive size={14} aria-hidden />{archive?.busy ? "处理中…" : "存入文件库"}
+          </Button>
+        )}
         <Button density="compact" aria-pressed={favorite}
           type="button"
           title={favorite ? "取消收藏" : "加入收藏"}
@@ -704,6 +762,7 @@ function ClipboardCard({
         >
           {favorite ? "已收藏" : "收藏"}
         </Button>
+        </div>
       </div>
 
       {entry.kind === "image" ? (
@@ -726,6 +785,13 @@ function ClipboardCard({
             onError={(event) => { event.currentTarget.style.display = "none"; }}
           />
           <strong style={{ fontSize: "var(--dl-title)", lineHeight: 1.3 }}>{clipboardEntryTitle(entry)}</strong>
+        </div>
+      ) : entry.kind === "files" ? (
+        <div style={{ overflow: "auto", minHeight: 0, overflowWrap: "anywhere" }}>
+          <strong style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--dl-title)" }}>
+            <Files size={18} aria-hidden />{clipboardEntryTitle(entry)}
+          </strong>
+          {entry.paths.map((path, i) => <p key={i} style={{ lineHeight: 1.5 }}>{path}</p>)}
         </div>
       ) : renderMarkdown ? (
         <div style={{ minHeight: 0, overflow: "hidden", paddingTop: 2 }}>
@@ -751,11 +817,21 @@ function ClipboardCard({
         </div>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
-        <span>{entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
+      {archive && !archive.busy ? (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "var(--dl-font-size-sm)" }}
+          onClick={event => event.stopPropagation()}>
+          <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "#ffe3ba" : "#dcffef" }}>
+            {archive.undone ? "已撤销归档" : archive.result?.message}
+            {archive.error && (archive.result?.ids.length ? " · " : "") + archive.error}
+          </span>
+          {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>查看</Button>}
+          {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>撤销</Button>}
+        </div>
+      ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
+        <span>{entry.kind === "files" ? "点击复制文件" : entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>
-      </div>
+      </div>}
     </div>
   );
 }

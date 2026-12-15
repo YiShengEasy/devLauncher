@@ -77,6 +77,9 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
     match resolved {
         MainWindowAction::Show => {
             crate::window_pinning::apply_window_pin_state(app, "main")?;
+            if !minimized {
+                crate::entries::fit_keyboard_window(&win);
+            }
             unsafe {
                 use windows_sys::Win32::System::Threading::{
                     AttachThreadInput, GetCurrentThreadId,
@@ -101,6 +104,10 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
                 if attached {
                     AttachThreadInput(our_tid, fg_tid, 0);
                 }
+            }
+            if minimized {
+                // A minimized Win32 window has a synthetic off-screen origin.
+                crate::entries::fit_keyboard_window(&win);
             }
         }
         MainWindowAction::Hide => unsafe {

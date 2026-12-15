@@ -146,10 +146,11 @@ export interface WorkflowCapabilityAction extends ActionBase {
 }
 
 // -----------------------------------------------
-// Clipboard Entry (text + image)
+// Clipboard Entry
 // -----------------------------------------------
 
 export type ClipboardEntry =
+  | { kind: "files"; id: string; paths: string[] }
   | { kind: "text"; id: string; content: string }
   | { kind: "image"; id: string; data: string; width: number; height: number };
 
@@ -332,6 +333,7 @@ export interface ThemeConfig {
   borderColor: string;   // hex color for border
   keyBgOpacity: number;  // unbound key background opacity 0-1
   showKeyLabels: boolean;
+  keyboardScale: number; // preferred size in percent, independent of screen bounds
 }
 
 export const PET_CUSTOM_ACTION_SLOT_COUNT = 3;
@@ -363,6 +365,7 @@ export const DEFAULT_THEME: ThemeConfig = {
   borderColor: "#77778c78",
   keyBgOpacity: 0.055,
   showKeyLabels: true,
+  keyboardScale: 100,
 };
 
 export const DEFAULT_PET_CONFIG: PetConfig = {

@@ -1,3 +1,4 @@
+import { runtimeRefresh } from "./runtimeRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -83,24 +84,13 @@ export function useProjectRuntime(preview: boolean, editing: boolean) {
       setLoading(false);
       return;
     }
-    let disposed = false;
-    let timer: number;
-    const poll = async () => {
-      if (!document.hidden) await refresh();
-      if (!disposed) timer = window.setTimeout(poll, 4000);
-    };
-    const sync = () => { if (!disposed && !document.hidden) void refresh(true); };
+    const scheduler = runtimeRefresh(refresh);
     const events = ["workflow-config-saved", "projecttasks-workflow-saved", "operations-plan-selected"];
-    const subscriptions = events.map(name => listen(name, sync).catch(e => setError(String(e))));
-    window.addEventListener("focus", sync);
-    document.addEventListener("visibilitychange", sync);
-    void poll();
+    const subscriptions = events.map(name => listen(name, scheduler.sync).catch(e => setError(String(e))));
+    subscriptions.push(listen("workflow-run-status", scheduler.activity).catch(e => setError(String(e))));
     return () => {
-      disposed = true;
+      scheduler.stop();
       ++generation.current;
-      clearTimeout(timer);
-      window.removeEventListener("focus", sync);
-      document.removeEventListener("visibilitychange", sync);
       for (const sub of subscriptions) void sub.then(stop => stop?.());
     };
   }, [preview, refresh, acceptDesktop]);

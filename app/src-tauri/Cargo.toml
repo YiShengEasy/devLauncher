@@ -42,7 +42,10 @@ regex = "1"
 unicode-normalization = "0.1"
 open = "5"
 arboard = "3"
-keyring = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+hmac = "0.12"
+sha1 = "0.10"
+data-encoding = "2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Remote desktop: screen capture + WebSocket streaming

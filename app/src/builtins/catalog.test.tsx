@@ -32,7 +32,7 @@ describe("builtin catalog", () => {
       expect(findPlugin(feature)?.manifest).toBe(BUILTIN_FEATURES[feature]);
     }
     const browser = renderToStaticMarkup(<SearchPanel records={records} quickActions={[]} query=""
-      failureResults={null} loading={false} executing={false} error="" onQueryChange={() => {}}
+      recentResults={null} loading={false} executing={false} error="" onQueryChange={() => {}}
       onExecute={() => {}} onClose={() => {}} />);
     const picker = renderToStaticMarkup(<BuiltinPicker value="operations" onChange={() => {}} />);
     for (const id of secondary) {
@@ -41,6 +41,7 @@ describe("builtin catalog", () => {
       expect(picker).not.toContain(`value="${id}"`);
     }
     expect(browser).toContain('data-result-id="builtin:operations"');
+    for (const filter of ["最近项目", "最近失败", "最近文件"]) expect(browser).toContain(filter);
   });
 
   it.each([

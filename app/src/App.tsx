@@ -1,3 +1,4 @@
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -9,17 +10,15 @@ import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { BindingModal } from "@/components/BindingModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SettingsPanel } from "@/components/SettingsPanel";
-import { MacWindowControls } from "@/components/MacWindowControls";
+import { KeyboardHeader } from "@/components/KeyboardHeader";
 import { hideMainWindowToTray, minimizeMainWindow } from "@/mainWindowControl";
 import type { Action, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
-import { AddIcon, DeleteIcon, RenameIcon, SettingsIcon, WorkbenchIcon } from "@/icons";
-import { SearchIcon } from "@/icons/entryIcons";
+import { AddIcon, DeleteIcon, RenameIcon } from "@/icons";
 import { executeAction } from "@/launcher/actionExecutor";
 import { animateDialogEnter, animatePanelEnter } from "@/motion/presets";
 import { motionDuration, motionEase } from "@/motion/tokens";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
-import { isMacPlatform } from "@/platform/shortcuts";
 import {
   dismissPermissionFeatureForSession,
   getPermissionHealthIssue,
@@ -110,7 +109,6 @@ export default function App() {
   // Tab editing state
   const [editingTabIndex, setEditingTabIndex] = useState<number | null>(null);
   const [editingName, setEditingName] = useState("");
-  const [tabMenu, setTabMenu] = useState<{ index: number; x: number; y: number } | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<{
     title: string;
     message: string;
@@ -118,10 +116,10 @@ export default function App() {
     onConfirm: () => void;
   } | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: "error" | "success" } | null>(null);
-  const tabMenuRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLElement>(null);
   const rootPanelRef = useRef<HTMLDivElement>(null);
   const settingsDialogRef = useRef<HTMLDivElement>(null);
-  const petModeButtonRef = useRef<HTMLButtonElement>(null);
+
   const reducedMotion = useReducedMotion();
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -140,24 +138,14 @@ export default function App() {
 
   const resetKeyboardPanelVisualState = useCallback(() => {
     const panel = rootPanelRef.current;
-    const petButton = petModeButtonRef.current;
-
-    gsap.killTweensOf([panel, petButton]);
     if (panel) {
+      gsap.killTweensOf(panel);
       gsap.set(panel, {
         autoAlpha: 1,
         x: 0,
         y: 0,
         scale: 1,
         borderRadius: 16,
-        filter: "none",
-      });
-    }
-    if (petButton) {
-      gsap.set(petButton, {
-        autoAlpha: 1,
-        scale: 1,
-        rotation: 0,
         filter: "none",
       });
     }
@@ -224,14 +212,6 @@ export default function App() {
     if (!showSettings || !settingsDialogRef.current) return;
     animateDialogEnter(settingsDialogRef.current, reducedMotion);
   }, [showSettings, reducedMotion]);
-
-  useEffect(() => {
-    if (!bindingKey) return;
-    invoke("set_binding_workspace_mode", { enabled: true }).catch(console.error);
-    return () => {
-      invoke("set_binding_workspace_mode", { enabled: false }).catch(console.error);
-    };
-  }, [bindingKey]);
 
   // Extract app icons from .exe files.
   const extractAllAppIcons = useCallback(async (cfg: KeyboardConfig) => {
@@ -469,7 +449,7 @@ export default function App() {
       const target = event.target as HTMLElement | null;
       if (
         target?.isContentEditable
-        || target?.closest("input, textarea, select, .dl-select, .dl-select-portal, [contenteditable='true']")
+        || target?.closest("input, textarea, select, .dl-select, .dl-select-portal, [role=menu], [contenteditable='true']")
       ) return;
 
       const normalizedKey = event.key.toUpperCase();
@@ -492,7 +472,7 @@ export default function App() {
     const focusKeyboardPanel = () => {
       if (showSettings || bindingKey || confirmRequest) return;
       const activeElement = document.activeElement as HTMLElement | null;
-      if (activeElement?.closest("input, textarea, select, .dl-select, .dl-select-portal, [contenteditable='true']")) return;
+      if (activeElement?.closest("input, textarea, select, .dl-select, .dl-select-portal, [role=menu], [contenteditable='true']")) return;
       window.requestAnimationFrame(() => {
         rootPanelRef.current?.focus({ preventScroll: true });
       });
@@ -506,7 +486,7 @@ export default function App() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.repeat || e.defaultPrevented || showSettings || bindingKey || confirmRequest) return;
-      if (document.activeElement?.closest(".dl-select, .dl-select-portal, dialog, [role=dialog]")) return;
+      if (document.activeElement?.closest(".dl-select, .dl-select-portal, dialog, [role=dialog], [role=menu]")) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       e.preventDefault();
@@ -551,17 +531,9 @@ export default function App() {
     if (next) await persistKeyboardEdit(base, next);
   }, []);
 
-  // Close tab context menu on outside click
   useEffect(() => {
-    if (!tabMenu) return;
-    const handler = (e: MouseEvent) => {
-      if (tabMenuRef.current && !tabMenuRef.current.contains(e.target as Node)) {
-        setTabMenu(null);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [tabMenu]);
+    pagesRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [activePageIndex, config?.pages.length]);
 
   // Save binding
   const persistBinding = useCallback(async (action: Action | null) => {
@@ -610,9 +582,9 @@ export default function App() {
       <div
         ref={rootPanelRef}
         tabIndex={-1}
-        className="glass entry-mode-shell"
+        className="glass entry-mode-shell keyboard-shell"
         style={{
-          width: 900, borderRadius: 16,
+          borderRadius: 16,
           display: "flex", flexDirection: "column",
           overflow: "hidden",
           backgroundColor: hexToRgba(theme.bgColor, theme.bgOpacity),
@@ -625,166 +597,26 @@ export default function App() {
           outline: "none",
         }}
       >
-        {/* Header */}
-        <div
-          data-tauri-drag-region
-          style={{
-            height: 50,
-            flexShrink: 0,
-            display: "flex", alignItems: "center", justifyContent: "space-between",
-            padding: "10px 16px 9px 14px",
-            borderBottom: "1px solid rgba(255,255,255,0.075)",
-            cursor: "move",
+        <KeyboardHeader
+          onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
+          onSearch={() => void invoke("show_search_window").catch(error => showNotice(String(error)))}
+          onSettings={() => setShowSettings(true)}
+          onClose={() => {
+            setPetActionState("cozy");
+            hideMainWindowToTray().catch(console.error);
           }}
-        >
-          <div data-tauri-drag-region style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <Button variant="plain"
-              ref={petModeButtonRef}
-              title="Keyboard mode"
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.13)",
-                background: "linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.025))",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.15), 0 6px 15px rgba(0,0,0,0.28)",
-                cursor: "default",
-                padding: 0,
-                display: "grid",
-                placeItems: "center",
-                transition: "background 180ms ease, box-shadow 180ms ease",
-              }}
-              type="button"
-              tabIndex={-1}
-              data-tauri-drag-region
-            >
-              <img
-                data-tauri-drag-region
-                src="/devlauncher-icon.png"
-                alt=""
-                draggable={false}
-                style={{
-                  width: 21,
-                  height: 21,
-                  display: "block",
-                  borderRadius: 6,
-                  objectFit: "cover",
-                }}
-              />
-            </Button>
-            <span data-tauri-drag-region style={{ fontSize: 12, fontWeight: 650, color: "rgba(255,255,255,0.86)", letterSpacing: 0, pointerEvents: "none" }}>
-              DevLauncher
-            </span>
-            <span data-tauri-drag-region style={{ width: 1, height: 13, background: "rgba(255,255,255,0.2)", display: "inline-block" }} />
-            <span
-              data-tauri-drag-region
-              style={{
-                color: "rgba(222,227,238,0.5)",
-                fontSize: 9,
-                fontWeight: 500,
-                letterSpacing: 0,
-                pointerEvents: "none",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {isMacPlatform()
-                ? "双击 Ctrl 唤起 · 单按字母/数字执行 · ⌘⌥ + 字母/数字后台执行"
-                : "双击 Ctrl 唤起 · 单按字母/数字执行 · Alt + 字母/数字后台执行"}
-            </span>
-          </div>
-
-          <div style={{ display: "flex", gap: 9, alignItems: "center", flexShrink: 0 }}>
-            <Button variant="plain"
-              type="button"
-              title="打开项目工作台"
-              data-tauri-drag-region="false"
-              onClick={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
-              style={{
-                display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 10px",
-                border: "1px solid rgba(125,211,252,0.28)", borderRadius: 8, cursor: "pointer",
-                background: "rgba(56,189,248,0.12)", color: "#d5f1ff", fontSize: 12, fontWeight: 600,
-              }}
-            >
-              <WorkbenchIcon size={16} decorative />
-              项目工作台
-            </Button>
-            <Button variant="plain"
-              onClick={() => invoke("show_search_window").catch(console.error)}
-              style={{
-                height: 30,
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "0 10px",
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.09)",
-                background: "linear-gradient(145deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035))",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 6px 13px rgba(0,0,0,0.22)",
-                color: "rgba(241,244,252,0.76)",
-                cursor: "pointer",
-                fontSize: 11,
-                fontWeight: 500,
-              }}
-              title="搜索工具和动作"
-              type="button"
-              data-tauri-drag-region="false"
-            >
-              <SearchIcon size={13} decorative />
-              <span>{"\u641c\u7d22"}</span>
-            </Button>
-            <Button variant="plain"
-              onClick={() => {
-                setShowSettings(!showSettings);
-              }}
-              style={{
-                width: 32,
-                height: 30,
-                borderRadius: 8,
-                background: "linear-gradient(145deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035))",
-                border: "1px solid rgba(255,255,255,0.09)",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 6px 13px rgba(0,0,0,0.22)",
-                cursor: "pointer",
-                padding: 0,
-                outline: "none",
-                display: "grid",
-                placeItems: "center",
-                color: "rgba(239,243,255,0.75)",
-                transition: "background-color 180ms ease, border-color 180ms ease, color 180ms ease",
-              }}
-              title="Settings"
-              type="button"
-              data-tauri-drag-region="false"
-            >
-              <SettingsIcon size={17} decorative />
-            </Button>
-            <span style={{ width: 1, height: 14, background: "rgba(255,255,255,0.2)", opacity: 0.35 }} />
-            <MacWindowControls
-              onClose={() => {
-                setPetActionState("cozy");
-                hideMainWindowToTray().catch(console.error);
-              }}
-              onMinimize={() => {
-                setPetActionState("cozy");
-                minimizeMainWindow().catch(console.error);
-              }}
-              closeTitle="Hide to tray"
-              minimizeTitle="Minimize"
-            />
-          </div>
-        </div>
+          onMinimize={() => {
+            setPetActionState("cozy");
+            minimizeMainWindow().catch(console.error);
+          }}
+        />
         {config && (
-          <div style={{
-            height: 37,
-            display: "flex", alignItems: "flex-end", gap: 18,
-            padding: "0 0 0 13px", flexShrink: 0,
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
-            overflowX: "auto",
-          }}>
+          <nav ref={pagesRef} className="keyboard-pages" aria-label="键盘分页">
             {config.pages.map((page, i) => {
               const isActive = i === activePageIndex;
               const isEditing = editingTabIndex === i;
               return (
-                <div key={i} style={{ position: "relative", flexShrink: 0 }}>
+                <ContextMenu.Root key={i}>
                   {isEditing ? (
                     <Input density="plain"
                       autoFocus
@@ -800,147 +632,68 @@ export default function App() {
                         if (e.key === "Escape") { setEditingTabIndex(null); }
                         e.stopPropagation();
                       }}
-                      style={{
-                        height: 29,
-                        padding: "0 17px",
-                        minWidth: 60,
-                        width: Math.max(60, editingName.length * 10),
-                        borderRadius: "6px 6px 0 0",
-                        border: "none",
-                        borderBottom: "3px solid #3f90ff",
-                        background: "rgba(255,255,255,0.15)",
-                        color: "rgba(255,255,255,0.95)",
-                        fontSize: 12, fontWeight: 560, outline: "none",
-                      }}
+                      aria-label="页面名称"
+                      style={{ width: Math.min(240, Math.max(96, editingName.length * 14 + 30)) }}
                     />
                   ) : (
-                    <Button variant="plain"
-                      onClick={() => setActivePageIndex(i)}
-                      onDoubleClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}
-                      onContextMenu={e => {
-                        e.preventDefault();
-                        setTabMenu({ index: i, x: e.clientX, y: e.clientY });
-                      }}
-                      style={{
-                        height: 29,
-                        minWidth: 60,
-                        padding: "0 17px",
-                        borderRadius: "6px 6px 0 0",
-                        border: isActive ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
-                        borderBottom: isActive ? "3px solid #3f90ff" : "3px solid transparent",
-                        cursor: "pointer",
-                        fontSize: 12, fontWeight: 560,
-                        background: isActive ? "linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04))" : "transparent",
-                        color: isActive ? "#fbfcff" : "rgba(228,232,242,0.62)",
-                        boxShadow: isActive ? "inset 0 1px 0 rgba(255,255,255,0.09), 0 7px 16px rgba(0,0,0,0.18)" : "none",
-                        transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease", whiteSpace: "nowrap",
-                      }}
-                    >
-                      {page.name}
-                    </Button>
+                    <ContextMenu.Trigger className="keyboard-page">
+                      <Button variant="plain" aria-pressed={isActive} title={page.name}
+                        onClick={() => setActivePageIndex(i)}
+                        onDoubleClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}>
+                        {page.name}
+                      </Button>
+                    </ContextMenu.Trigger>
                   )}
-                </div>
+                  <ContextMenu.Portal>
+                    <ContextMenu.Positioner className="dl-positioner" collisionPadding={8}>
+                      <ContextMenu.Popup className="dl-popup keyboard-page-menu" aria-label="页面操作">
+                        <ContextMenu.Item onClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}>
+                          <RenameIcon size={15} decorative/>重命名
+                        </ContextMenu.Item>
+                        {config.pages.length > 1 && <ContextMenu.Item className="keyboard-remove" onClick={() => setConfirmRequest({
+                          title: "删除页面",
+                          message: `将删除“${page.name}”及其中的全部按键绑定。此操作无法撤销。`,
+                          confirmLabel: "删除页面",
+                          onConfirm: () => {
+                            void persistPageEdit(() => removePage(i))
+                              .then(() => showNotice("页面已删除。", "success"))
+                              .catch((e) => showNotice(String(e)));
+                            setConfirmRequest(null);
+                          },
+                        })}>
+                          <DeleteIcon size={15} decorative/>删除页面
+                        </ContextMenu.Item>}
+                      </ContextMenu.Popup>
+                    </ContextMenu.Positioner>
+                  </ContextMenu.Portal>
+                </ContextMenu.Root>
               );
             })}
 
             {/* Add page button */}
             <Button variant="plain"
               onClick={() => {
-                const name = `Page ${config.pages.length + 1}`;
+                const name = `页面 ${config.pages.length + 1}`;
                 void persistPageEdit(() => addPage(name)).catch((e) => showNotice(String(e)));
               }}
-              title="Add page"
-              style={{
-                width: 27, height: 29, borderRadius: 8, flexShrink: 0,
-                border: "1px solid rgba(255,255,255,0.09)",
-                background: "linear-gradient(145deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035))",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 6px 13px rgba(0,0,0,0.22)",
-                color: "rgba(247,249,255,0.92)", fontSize: 17, lineHeight: 1,
-                cursor: "pointer", marginBottom: 4, outline: "none",
-                display: "grid", placeItems: "center",
-                transition: "border-color 120ms ease, color 120ms ease, background-color 120ms ease",
-              }}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.5)"; (e.currentTarget as HTMLButtonElement).style.color = "rgba(255,255,255,0.75)"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.22)"; (e.currentTarget as HTMLButtonElement).style.color = "rgba(255,255,255,0.45)"; }}
+              className="keyboard-add"
+              title="添加页面"
+              aria-label="添加页面"
             >
-              <AddIcon size={14} decorative />
+              <AddIcon size={17} decorative />
             </Button>
-          </div>
-        )}
-
-        {/* Tab context menu */}
-        {tabMenu && config && (
-          <div
-            ref={tabMenuRef}
-            className="theme-popover-surface"
-            style={{
-              position: "fixed",
-              left: tabMenu.x, top: tabMenu.y,
-              zIndex: 2000,
-              background: "var(--theme-bg, rgba(24,26,42,0.98))",
-              border: "1px solid var(--theme-border, rgba(255,255,255,0.14))",
-              borderRadius: 8,
-              overflow: "hidden", minWidth: 120,
-            }}
-          >
-            {[
-              {
-                label: "Rename", icon: <RenameIcon size={14} decorative />,
-                action: () => { setEditingTabIndex(tabMenu.index); setEditingName(config.pages[tabMenu.index].name); setTabMenu(null); }
-              },
-              ...(config.pages.length > 1 ? [{
-                label: "Delete page", icon: <DeleteIcon size={14} decorative />,
-                action: () => {
-                  const pageName = config.pages[tabMenu.index]?.name ?? "this page";
-                  const pageIndex = tabMenu.index;
-                  setTabMenu(null);
-                  setConfirmRequest({
-                    title: "删除页面",
-                    message: `将删除“${pageName}”及其中的全部按键绑定。此操作无法撤销。`,
-                    confirmLabel: "删除页面",
-                    onConfirm: () => {
-                      void persistPageEdit(() => removePage(pageIndex))
-                        .then(() => showNotice("页面已删除。", "success"))
-                        .catch((e) => showNotice(String(e)));
-                      setConfirmRequest(null);
-                    },
-                  });
-                }, danger: true,
-              }] : []),
-            ].map(item => (
-              <Button variant="plain"
-                key={item.label}
-                onClick={item.action}
-                style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  width: "100%", padding: "8px 14px",
-                  background: "transparent", border: "none", cursor: "pointer",
-                  fontSize: 12, color: (item as { danger?: boolean }).danger ? "rgba(239,68,68,0.85)" : "rgba(255,255,255,0.78)",
-                  textAlign: "left",
-                  transition: "background 0.1s",
-                }}
-                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(255,255,255,0.09)"; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; }}
-              >
-                <span style={{ display: "inline-flex", width: 14, height: 14, alignItems: "center", justifyContent: "center" }}>
-                  {item.icon}
-                </span>
-                {item.label}
-              </Button>
-            ))}
-          </div>
+          </nav>
         )}
 
         {/* Keyboard area */}
-        <div style={{ padding: "22px 40px 34px" }}>
+        <div className="keyboard-content">
           {permissionIssue && (
-            <div
+            <div className="keyboard-warning"
               style={{
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 12,
-                marginBottom: 14,
                 padding: "10px 12px",
                 borderRadius: 10,
                 border: "1px solid rgba(251,191,36,0.26)",
@@ -1032,7 +785,7 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <KeyboardPanel
+            <KeyboardPanel key={activePageIndex}
               keys={activePage?.keys ?? {}}
               onKeyClick={handleKeyClick}
               onSaveError={showNotice}

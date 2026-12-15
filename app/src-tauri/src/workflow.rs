@@ -740,52 +740,6 @@ pub async fn discover_workflow_config_files(
         .map_err(|error| format!("配置扫描线程失败：{error}"))?
 }
 
-fn binding_workspace_size(logical_width: f64, logical_height: f64) -> (f64, f64) {
-    (
-        980.0_f64.min((logical_width - 32.0).max(920.0)),
-        680.0_f64.min((logical_height - 110.0).max(540.0)),
-    )
-}
-
-#[tauri::command]
-pub fn set_binding_workspace_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
-    let mut workspace_position = None;
-    let size = if enabled {
-        let (mut width, mut height) = (980.0, 680.0);
-        if let Some(monitor) = window
-            .current_monitor()
-            .map_err(|error| error.to_string())?
-        {
-            let scale = monitor.scale_factor();
-            let monitor_size = monitor.size();
-            let logical_width = monitor_size.width as f64 / scale;
-            let logical_height = monitor_size.height as f64 / scale;
-            (width, height) = binding_workspace_size(logical_width, logical_height);
-            let monitor_position = monitor.position();
-            let origin_x = monitor_position.x as f64 / scale;
-            let origin_y = monitor_position.y as f64 / scale;
-            workspace_position = Some(tauri::LogicalPosition::new(
-                origin_x + (logical_width - width) / 2.0,
-                origin_y + 32.0,
-            ));
-        }
-        tauri::LogicalSize::new(width, height)
-    } else {
-        tauri::LogicalSize::new(920.0, 540.0)
-    };
-    window.set_size(size).map_err(|error| error.to_string())?;
-    if let Some(position) = workspace_position {
-        window
-            .set_position(position)
-            .map_err(|error| error.to_string())
-    } else {
-        window.center().map_err(|error| error.to_string())
-    }
-}
-
 pub fn workflow_run_history_path(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
@@ -2996,7 +2950,7 @@ pub fn confirm_workflow_step(
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_workflow_config, binding_workspace_size, cancellable_sleep, daily_schedule_due,
+        apply_workflow_config, cancellable_sleep, daily_schedule_due,
         discover_workflow_config_files_blocking, evaluate_condition,
         is_interaction_cancelled_error, next_daily_run_at, parse_daily_time, persisted_run,
         process_output_tail, read_workflow_run_history_from_path, schedule_due,
@@ -3540,12 +3494,6 @@ mod tests {
             cancellable_sleep(&inner, "run-cancelled", Duration::from_secs(5)).await,
             Err(CANCELLED.into())
         );
-    }
-
-    #[test]
-    fn binding_workspace_stays_inside_small_desktop_bounds() {
-        assert_eq!(binding_workspace_size(1280.0, 720.0), (980.0, 610.0));
-        assert_eq!(binding_workspace_size(1440.0, 900.0), (980.0, 680.0));
     }
 
     #[test]

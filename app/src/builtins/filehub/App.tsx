@@ -11,7 +11,7 @@ import {
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { hub, type HubFile, type HubState, type Mode } from "./api";
-import { defaults, filterFiles, initialCriteria, kinds, loadCollection, periods, sections, sizes, sorts, unique,
+import { archiveSelection, defaults, filterFiles, initialCriteria, kinds, loadCollection, periods, sections, sizes, sorts, unique,
   type Criteria, type Layout, type Section } from "./model";
 import { Details, ImportSheet, Preferences, Sheet } from "./Dialogs";
 import { Empty, FileList } from "./FileList";
@@ -71,7 +71,7 @@ export default function App() {
     media.addEventListener("change", resize);
     return () => media.removeEventListener("change", resize);
   }, []);
-  const [selection, select] = useState<number[]>([]);
+  const [selection, select] = useState<number[]>(() => archiveSelection(new URLSearchParams(location.search).get("section")));
   const [lastQuery, setLastQuery] = useState<string>();
   const [filters, setFilters] = useState(false);
   const [dialog, setDialog] = useState<Dialog>();
@@ -115,8 +115,11 @@ export default function App() {
     const listeners = [
       listen("hub-changed", refresh),
       listen<string>("hub-view", ({ payload }) => {
-        const { section, project } = initialCriteria(payload);
-        if (payload) view(section, project);
+        if (payload) {
+          change(initialCriteria(payload));
+          setFilters(false);
+          select(archiveSelection(payload));
+        }
         refresh();
       }),
       getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -143,7 +146,7 @@ export default function App() {
       window.removeEventListener("focus", refresh);
       listeners.forEach(p => void p.then(stop => stop()).catch(() => {}));
     };
-  }, [refresh, view, error]);
+  }, [refresh, change, error]);
 
   useEffect(() => {
     let live = true;

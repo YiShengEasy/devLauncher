@@ -50,17 +50,24 @@ try {
           case "plugin:window|hide":
           case "show_operations_window":
           case "toggle_json_helper_window": return;
-          case "hub_search": return args.query === "昨天的 PDF"
+          case "hub_search":
+            if (args.recent) return args.query && args.query !== "PDF" ? [] : [
+              { id: 70, name: "上次查看.pdf", kind: "文档", created: 1, used: Date.now() },
+            ];
+            return args.query === "昨天的 PDF"
             ? [{ id: 72, name: "交付说明.pdf", project: "Atlas", kind: "文档", created: Date.now() }] : [];
           case "hub_action": return;
           case "list_installed_plugins": return [];
           case "operations_load": return { revision: 1, projects: structuredClone(projects) };
+          case "operations_recent_projects": return [
+            { projectId: "atlas-prod", startedAt: Date.now() - 6000 },
+            { projectId: "boreal", startedAt: Date.now() - 2000 },
+          ];
           case "operations_recent_failures": return [
             { projectId: "boreal", runId: "run-2", startedAt: Date.now() },
             { projectId: "atlas-test", runId: "run-1", startedAt: Date.now() - 5000 },
           ];
           case "sync_global_binding_shortcuts": return [];
-          case "set_binding_workspace_mode": return;
           case "save_config":
             if (label === "main") return config = structuredClone(args.config);
             break;
@@ -84,6 +91,25 @@ try {
   const input = page.getByLabel("搜索项目、文件、工具或键位", { exact: true });
   await result("project:atlas-test").waitFor();
   await snapshot("launcher");
+  assert.deepEqual(await calls("operations_recent_projects"), []);
+  assert.deepEqual(await calls("hub_search"), []);
+  await button("最近文件").click();
+  await result("file:70").waitFor();
+  assert.deepEqual((await calls("hub_search")).at(-1), { query: "", recent: true });
+  await input.fill("最近文件 PDF");
+  await result("file:70").waitFor();
+  assert.deepEqual((await calls("hub_search")).at(-1), { query: "PDF", recent: true });
+  await input.press("Escape");
+  assert.equal(await input.inputValue(), "");
+  await input.press("Alt+2");
+  await result("project:atlas-prod").waitFor();
+  await result("project:atlas-test").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".launcher-result").first().getAttribute("data-result-id"), "project:boreal");
+  await input.fill("最近项目 8888");
+  await result("project:atlas-prod").waitFor({ state: "detached" });
+  assert.equal((await calls("operations_recent_projects")).length, 1);
+  await button("清空搜索").click();
+  await result("project:atlas-test").waitFor();
   await input.fill("Atlas");
   await result("project:boreal").waitFor({ state: "detached" });
   await result("project:atlas-prod").waitFor();
@@ -136,10 +162,27 @@ try {
   await page.setViewportSize({ width: 920, height: 540 });
   await page.goto(origin + "/index.html");
   await button("项目工作台").click();
-  await snapshot("keyboard");
   const key = page.getByRole("button", { name: /^Q\b/ });
+  await key.waitFor();
+  const checkKeyboard = async () => {
+    const keys = page.locator(".keyboard-key[data-key]");
+    assert.equal(await keys.count(), 36);
+    assert.ok(await keys.evaluateAll(nodes => nodes.every(node => {
+      const r = node.getBoundingClientRect();
+      return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+        && node.clientHeight + 1 >= node.scrollHeight && node.clientWidth + 1 >= node.scrollWidth;
+    })));
+  };
+  await checkKeyboard();
+  await page.setViewportSize({ width: 1160, height: 648 });
+  await key.hover();
+  await page.locator(".keyboard-readout").getByText("令牌生成器").waitFor();
+  await checkKeyboard();
+  const size = await key.boundingBox();
+  assert.ok(size.width >= 94 && size.height >= 92);
+  await snapshot("keyboard");
   await key.click({ button: "right" });
-  await page.setViewportSize({ width: 980, height: 680 });
+
   const group = page.getByRole("radiogroup", { name: "内置工具" });
   await group.waitFor();
   assert.ok(await group.getByRole("radio", { name: "令牌生成器" }).isChecked());
@@ -152,6 +195,12 @@ try {
   assert.deepEqual(save.config.pages[0].keys.Q, { type: "builtin", feature: "operations", name: "项目工作台" });
   assert.deepEqual(save.config.pages[0].keys.E, save.base.pages[0].keys.E);
   await page.keyboard.press("q");
+  assert.equal((await calls("show_operations_window")).length, 2);
+  await key.dragTo(page.locator('[data-key="E"]'));
+  await page.getByRole("button", { name: "E 项目工作台" }).waitFor();
+  const swap = (await calls("save_config")).at(-1);
+  assert.equal(swap.config.pages[0].keys.Q.feature, "json");
+  assert.equal(swap.config.pages[0].keys.E.feature, "operations");
   assert.equal((await calls("show_operations_window")).length, 2);
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);

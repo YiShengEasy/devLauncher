@@ -111,7 +111,7 @@
 .ops-step-strip .dl-button:disabled { opacity: 1; }
 .ops-step-strip .ops-dot { width: 6px; height: 6px; }
 .ops-incident { margin-block: 12px; flex-wrap: wrap; padding: 10px 14px; background: #86313235; border-left: 3px solid #ff8a80; }
-.ops-incident > div { flex: 1 1 200px; min-width: 0; font-size: var(--dl-font-size); color: #ffb3a8; }
+.ops-incident > div { flex: 1 1 300px; min-width: 0; overflow-wrap: anywhere; font-size: var(--dl-font-size); color: #ffb3a8; }
 .ops-incident p { max-height: 72px; overflow: auto; margin-bottom: 0; user-select: text; }
 .ops-service-list { padding: 12px 0; }
 .ops-service-list header { color: #9eb2c8; font-size: var(--dl-font-size-sm); padding-bottom: 7px; flex-wrap: wrap; }

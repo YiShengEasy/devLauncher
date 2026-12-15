@@ -269,7 +269,6 @@ pub fn run() {
             actions::execute_action,
             workflow::validate_workflow,
             workflow::discover_workflow_config_files,
-            workflow::set_binding_workspace_mode,
             workflow::run_workflow,
             workflow::run_workflow_step,
             workflow::get_workflow_run,
@@ -282,6 +281,8 @@ pub fn run() {
             operations::take_operations_navigation,
             operations::operations_project_history,
             operations::operations_recent_failures,
+            operations::operations_recent_projects,
+            operations::operations_island_activity,
             operations::operations_load,
             operations::operations_save,
             operations::operations_start,
@@ -344,6 +345,7 @@ pub fn run() {
             builtins::clipboard::get_clipboard_text,
             builtins::clipboard::set_clipboard_text,
             builtins::clipboard::set_clipboard_image,
+            builtins::clipboard::copy_clipboard_files,
             builtins::clipboard::clear_clipboard_history,
             builtins::clipboard::toggle_clipboard_window,
             builtins::clipboard::show_clipboard_window,
@@ -356,7 +358,8 @@ pub fn run() {
             builtins::json::toggle_json_helper_window,
             builtins::totp::toggle_totp_window,
             builtins::totp::load_totp_tokens,
-            builtins::totp::save_totp_tokens,
+            builtins::totp::totp_codes,
+            builtins::totp::change_totp_tokens,
             builtins::screenshotai::toggle_screenshotai_window,
             builtins::screenshotai::show_screenshotai_window,
             builtins::remotedesk::toggle_remotedesk_window,
@@ -407,6 +410,7 @@ pub fn run() {
             filehub::toggle_filehub_window,
             filehub::hub_state,
             filehub::hub_import,
+            filehub::hub_import_clipboard,
             filehub::hub_search,
             filehub::hub_action,
             filehub::hub_thumbnail,
@@ -448,6 +452,7 @@ pub fn run() {
             island::watch_island_hover,
             entries::show_pet_window,
             entries::show_keyboard_window,
+            entries::set_keyboard_scale,
             entries::switch_to_pet_mode,
             entries::switch_to_keyboard_mode,
             entries::toggle_pet_window,
@@ -482,6 +487,7 @@ pub fn run() {
             }
             window_pinning::apply_all_startup_pin_states(app.handle());
             if let Ok(config) = config::load_config(app.handle().clone()) {
+                entries::remember_keyboard_scale(config.theme.keyboard_scale);
                 if let Err(error) = widget_sync::sync_widget_snapshot(app.handle(), &config) {
                     eprintln!("failed to sync widget shortcuts at startup: {error}");
                 }

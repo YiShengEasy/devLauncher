@@ -1,378 +1,220 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { Button, Input } from "@/components/ui/controls";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
+import { Cloud } from "lucide-react";
+import { Button, Input } from "@/components/ui/controls";
 import { CloseIcon, DeleteIcon, RenameIcon } from "@/icons/controlIcons";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { applyThemeFromConfig } from "@/api/theme";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
-import { animateListEnter, animatePanelEnter } from "@/motion/presets";
+import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import { copyCurrentCode, watchCodes, type CodeBatch } from "./clock";
-
-interface TotpToken {
-  id: string;
-  name: string;
-  secret: string;
-}
-
-// ── Base32 decode ──
-function base32Decode(str: string): Uint8Array {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  const cleaned = str.toUpperCase().replace(/[^A-Z2-7]/g, "");
-  const bits: number[] = [];
-  for (const ch of cleaned) {
-    const val = alphabet.indexOf(ch);
-    if (val === -1) continue;
-    for (let i = 4; i >= 0; i--) {
-      bits.push((val >> i) & 1);
-    }
-  }
-  const bytes = new Uint8Array(Math.floor(bits.length / 8));
-  for (let i = 0; i < bytes.length; i++) {
-    let byte = 0;
-    for (let j = 0; j < 8; j++) {
-      byte = (byte << 1) | (bits[i * 8 + j] || 0);
-    }
-    bytes[i] = byte;
-  }
-  return bytes;
-}
-
-// ── Generate TOTP code using Web Crypto API ──
-async function generateTOTP(secret: string, timeStep: number): Promise<string> {
-  // 8-byte big-endian time buffer
-  const timeBuffer = new ArrayBuffer(8);
-  const timeView = new DataView(timeBuffer);
-  // BigInt for large time values
-  timeView.setUint32(0, Math.floor(timeStep / 0x100000000));
-  timeView.setUint32(4, timeStep & 0xffffffff);
-
-  // Decode base32 secret
-  const secretBytes = base32Decode(secret);
-
-  // Import key for HMAC-SHA1
-  const key = await crypto.subtle.importKey(
-    "raw",
-    secretBytes.buffer as ArrayBuffer,
-    { name: "HMAC", hash: "SHA-1" },
-    false,
-    ["sign"]
-  );
-
-  // Compute HMAC-SHA1
-  const hmac = await crypto.subtle.sign("HMAC", key, timeBuffer);
-  const hmacArray = new Uint8Array(hmac);
-
-  // Dynamic truncation
-  const offset = hmacArray[hmacArray.length - 1] & 0x0f;
-  const code =
-    ((hmacArray[offset] & 0x7f) << 24) |
-    ((hmacArray[offset + 1] & 0xff) << 16) |
-    ((hmacArray[offset + 2] & 0xff) << 8) |
-    (hmacArray[offset + 3] & 0xff);
-
-  return (code % 1000000).toString().padStart(6, "0");
-}
-
-function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
+import { changeTokens, formChange, type Change, type Snapshot, type Token } from "./tokens";
+import "./totp.css";
 
 export function TotpApp() {
   const rootRef = useRef<HTMLDivElement>(null);
-  const tokenListRef = useRef<HTMLDivElement>(null);
-  const [tokens, setTokens] = useState<TotpToken[]>([]);
+  const secretRef = useRef<HTMLInputElement>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
   const [batch, setBatch] = useState<CodeBatch | null>(null);
   const [remaining, setRemaining] = useState(30);
-  const [editingToken, setEditingToken] = useState<TotpToken | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [formName, setFormName] = useState("");
-  const [formSecret, setFormSecret] = useState("");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [form, setForm] = useState<{ token: Token | null }>();
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [codeError, setCodeError] = useState("");
+  const [copiedId, setCopiedId] = useState<string>();
   const reducedMotion = useReducedMotion();
-  const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
+  const { confirm, dialog } = useConfirmDialog();
+  const generation = useRef(0);
+  const tokens = snapshot?.tokens ?? [];
 
-  // Esc to hide window
+  const closeForm = useCallback(() => {
+    if (secretRef.current) secretRef.current.value = "";
+    setForm(undefined);
+  }, []);
+
+  const hide = useCallback(() => {
+    closeForm();
+    setBatch(null);
+    void getCurrentWindow().hide().catch(() => {});
+  }, [closeForm]);
+
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") getCurrentWindow().hide().catch(() => {});
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (form) closeForm();
+      else hide();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [form, closeForm, hide]);
 
-  // Apply theme on mount
-  useEffect(() => { applyThemeFromConfig(); }, []);
-
-  // Load tokens on mount
-  useEffect(() => {
-    async function load() {
-      try {
-        const loaded = await invoke<TotpToken[]>("load_totp_tokens");
-        setTokens(loaded);
-      } catch (e) {
-        console.error("load_totp_tokens failed:", e);
-      }
-    }
-    load();
-  }, []);
-
-  useEffect(() => watchCodes(async step => {
-    const codes: Record<string, string> = {};
-    for (const token of tokens) {
-      try {
-        codes[token.id] = await generateTOTP(token.secret, step);
-      } catch {
-        codes[token.id] = "";
-      }
-    }
-    return codes;
-  }, next => {
-    setBatch(next);
-    if (!next) setCopiedId(null);
-  }, setRemaining), [tokens]);
-
-  // Persist tokens
-  const persistTokens = useCallback(async (updated: TotpToken[]) => {
-    setTokens(updated);
-    try {
-      await invoke("save_totp_tokens", { tokens: updated });
-    } catch (e) {
-      console.error("save_totp_tokens failed:", e);
-    }
-  }, []);
-
-  // Add or update token
-  const handleSave = useCallback(() => {
+  const update = useCallback(async (action: () => Promise<Snapshot>) => {
+    const request = ++generation.current;
+    setBusy(true);
     setError("");
-    const name = formName.trim();
-    const secret = formSecret.trim().replace(/\s/g, "");
-    if (!name) {
-      setError("请输入令牌名称");
-      return;
+    try {
+      const next = await action();
+      if (request !== generation.current) return;
+      // A running pre-upgrade host can still reply with the old array shape during HMR.
+      if (!Array.isArray(next?.tokens) || typeof next.revision !== "string") {
+        setError("请重启新版应用后再使用令牌功能");
+        return;
+      }
+      setSnapshot(next);
+      setBatch(null);
+      setCodeError("");
+      closeForm();
+    } catch (reason) {
+      if (request === generation.current) setError(String(reason));
+    } finally {
+      if (request === generation.current) setBusy(false);
     }
-    if (!secret || secret.length < 8) {
-      setError("请输入有效的 Base32 密钥");
-      return;
-    }
-    // Validate base32
-    if (!/^[A-Za-z2-7]+=*$/i.test(secret.replace(/=+$/, ""))) {
-      setError("密钥必须是有效的 Base32 编码（字母 A-Z 和数字 2-7）");
-      return;
-    }
+  }, [closeForm]);
 
-    if (editingToken) {
-      // Update existing
-      const updated = tokens.map(t =>
-        t.id === editingToken.id ? { ...t, name, secret } : t
-      );
-      persistTokens(updated);
-    } else {
-      // Add new
-      const newToken: TotpToken = { id: generateId(), name, secret };
-      persistTokens([...tokens, newToken]);
-    }
-    setShowForm(false);
-    setEditingToken(null);
-    setFormName("");
-    setFormSecret("");
-  }, [formName, formSecret, editingToken, tokens, persistTokens]);
+  const load = useCallback(() => {
+    closeForm();
+    setSnapshot(undefined);
+    setBatch(null);
+    setCodeError("");
+    void update(() => invoke<Snapshot>("load_totp_tokens"));
+  }, [closeForm, update]);
 
-  // Delete token
-  const handleDelete = useCallback(async (id: string) => {
-    const token = tokens.find(t => t.id === id);
-    const confirmed = await confirmAction({
+  useEffect(() => {
+    void applyThemeFromConfig();
+    const stop = listen("totp-restored", load);
+    load();
+    return () => {
+      generation.current++;
+      void stop.then(unlisten => unlisten());
+    };
+  }, [load]);
+
+  useEffect(() => watchCodes(
+    snapshot?.tokens.length && !form && !codeError ? () => invoke<CodeBatch>("totp_codes") : null,
+    next => {
+      setBatch(next);
+      if (!next) setCopiedId(undefined);
+    },
+    setRemaining, setCodeError, closeForm,
+  ), [snapshot, form, codeError, closeForm]);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = setTimeout(() => setCopiedId(undefined), 1200);
+    return () => clearTimeout(timer);
+  }, [copiedId]);
+
+  function persist(change: Change) {
+    if (busy || !snapshot) return;
+    return update(() => changeTokens(snapshot, change));
+  }
+
+  async function remove(token: Token) {
+    const request = generation.current;
+    const confirmed = await confirm({
       title: "删除令牌",
-      message: `将删除“${token?.name ?? "未命名"}”及其保存的 TOTP 密钥。此操作无法撤销。`,
+      message: `将删除“${token.name}”及其保存的密钥。此操作无法撤销。`,
       confirmLabel: "删除令牌",
     });
-    if (!confirmed) return;
-    const updated = tokens.filter(t => t.id !== id);
-    persistTokens(updated);
-  }, [confirmAction, tokens, persistTokens]);
+    if (confirmed && request === generation.current) await persist({ kind: "delete", id: token.id });
+  }
 
-  // Edit token
-  const handleEdit = useCallback((token: TotpToken) => {
-    setEditingToken(token);
-    setFormName(token.name);
-    setFormSecret(token.secret);
-    setShowForm(true);
-    setError("");
-  }, []);
-
-  // Copy code
-  const copyCode = useCallback(async (id: string) => {
+  async function copy(id: string) {
     try {
-      if (!await copyCurrentCode(batch, id)) return;
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 1200);
-    } catch {}
-  }, [batch]);
-
-  const progress = ((30 - remaining) / 30) * 100;
+      if (await copyCurrentCode(batch, id)) {
+        setError("");
+        setCopiedId(id);
+      }
+    } catch {
+      setError("复制失败，请重试");
+    }
+  }
 
   useGsapContext(rootRef, () => {
-    if (!rootRef.current) return;
-    animatePanelEnter(rootRef.current, reducedMotion);
+    if (rootRef.current) animatePanelEnter(rootRef.current, reducedMotion);
   }, [reducedMotion]);
 
-  useGsapContext(tokenListRef, () => {
-    if (!tokenListRef.current) return;
-    animateListEnter(Array.from(tokenListRef.current.children), reducedMotion);
-  }, [tokens.length, showForm, reducedMotion]);
-
-  return (
-    <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
-      <div ref={rootRef} className="glass" style={{ width: "min(370px, 100vw)", maxHeight: "min(540px, 100vh)", borderRadius: 14, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        {/* Title bar */}
-        <div data-tauri-drag-region style={{
-          height: 36, display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "0 12px", borderBottom: "1px solid rgba(255,255,255,0.07)", cursor: "move",
+  return <div className="totp-window">
+    <div ref={rootRef} className="glass totp-panel">
+      <header data-tauri-drag-region>
+        <BuiltinIcon feature="totp" size={22} />
+        <strong data-tauri-drag-region>令牌生成器</strong>
+        {batch && <span className="totp-seconds">{remaining}s</span>}
+        <MacWindowControls onClose={hide} onMinimize={() => {
+          closeForm();
+          void getCurrentWindow().minimize().catch(hide);
+        }} closeTitle="关闭令牌生成器" minimizeTitle="最小化令牌生成器"/>
+      </header>
+      {batch && <div className="totp-progress" data-expiring={remaining <= 5}
+        style={{ width: `${remaining / 30 * 100}%` }}/>}
+      <div className="totp-body motion-scroll-area" aria-busy={busy}>
+        {!snapshot && busy && <p role="status">正在读取令牌…</p>}
+        {error && <div role="alert" className="totp-line">
+          <span>{error}</span>
+          <Button density="compact" onClick={load} disabled={busy}>
+            {form ? "取消并重载" : "重新加载"}
+          </Button>
+        </div>}
+        {codeError && !form && <div role="alert" className="totp-line">
+          <span>{codeError}</span>
+          <Button density="compact" onClick={() => setCodeError("")} disabled={busy}>重试</Button>
+        </div>}
+        {form && <form autoComplete="off" onSubmit={event => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem("name") as HTMLInputElement;
+          try {
+            void persist(formChange(form.token, input.value, secretRef.current!.value));
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : "请检查令牌名称和密钥");
+          }
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
-            <BuiltinIcon feature="totp" size={22} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.7)" }}>令牌生成器</span>
+          <div className="totp-line">
+            <strong>{form.token ? "编辑令牌" : "添加令牌"}</strong>
+            <Button variant="ghost" disabled={busy} density="compact" aria-label="关闭令牌表单"
+              onClick={() => { closeForm(); setError(""); }}><CloseIcon size={16} decorative/></Button>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", fontFamily: "var(--dl-mono)" }}>{remaining}s</span>
-            <MacWindowControls
-              onClose={() => getCurrentWindow().hide().catch(() => {})}
-              onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
-              closeTitle="关闭令牌生成器"
-              minimizeTitle="最小化令牌生成器"
-            />
-          </div>
-        </div>
-
-        {/* Progress bar */}
-        <div style={{ height: 2, background: "rgba(255,255,255,0.05)", position: "relative" }}>
-          <div style={{
-            height: "100%",
-            width: `${progress}%`,
-            background: remaining <= 5
-              ? "linear-gradient(90deg, rgba(239,68,68,0.8), rgba(239,68,68,0.4))"
-              : "linear-gradient(90deg, rgba(59,130,246,0.8), rgba(139,92,246,0.6))",
-            transition: "width 1s linear",
-          }} />
-        </div>
-
-        {/* Token list */}
-        <div ref={tokenListRef} className="motion-list motion-scroll-area" style={{ flex: 1, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
-          {tokens.length === 0 && !showForm && (
-            <div style={{ textAlign: "center", padding: "40px 0", color: "var(--dl-text)", fontSize: "var(--dl-font-size)" }}>
-              暂无令牌<br />
-              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.65)" }}>点击下方按钮添加</span>
+          <label>名称
+            <Input autoFocus name="name" placeholder="如 GitHub" disabled={busy} defaultValue={form.token?.name}/>
+          </label>
+          <label>密钥 (Base32)
+            <Input ref={secretRef} type="password" autoComplete="new-password" spellCheck={false} disabled={busy}
+              placeholder={form.token ? "留空保留原密钥" : "输入 Base32 密钥"}/>
+          </label>
+          <Button type="submit" variant="primary" disabled={busy}>{form.token ? "保存" : "添加"}</Button>
+        </form>}
+        {!form && snapshot && !tokens.length && <p className="totp-empty">暂无令牌</p>}
+        {!form && tokens.map(token => {
+          const candidate = batch?.codes[token.id];
+          const code = typeof candidate === "string" && /^\d{6}$/.test(candidate) ? candidate : undefined;
+          const copied = copiedId === token.id;
+          return <article key={token.id}>
+            <div className="totp-line">
+              <strong title={token.name}>{token.name}</strong>
+              <Button variant="ghost" density="compact" onClick={() => { setError(""); setForm({ token }); }}
+                disabled={busy} title="编辑" aria-label={`编辑 ${token.name}`}><RenameIcon size={16} decorative/></Button>
+              <Button variant="ghost" density="compact" onClick={() => remove(token)}
+                disabled={busy} title="删除" aria-label={`删除 ${token.name}`}><DeleteIcon size={16} decorative/></Button>
             </div>
-          )}
-
-          {/* Add/Edit form (top) */}
-          {showForm && (
-            <form onSubmit={(event) => { event.preventDefault(); void handleSave(); }} style={{
-              background: "rgba(59,130,246,0.06)",
-              border: "1px solid rgba(59,130,246,0.15)",
-              borderRadius: 10, padding: "10px 12px",
-              display: "flex", flexDirection: "column", gap: 8,
-            }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.7)" }}>
-                  {editingToken ? "编辑令牌" : "添加令牌"}
-                </span>
-                <Button
-                  onClick={() => { setShowForm(false); setEditingToken(null); setFormName(""); setFormSecret(""); setError(""); }}
-                  variant="ghost" density="compact" aria-label="关闭令牌表单"
-                ><CloseIcon size={16} color="currentColor" decorative /></Button>
-              </div>
-              <div>
-                <label htmlFor="totp-name" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>名称</label>
-                <Input
-                  id="totp-name"
-                  style={{ width: "100%" }}
-                  placeholder="如: 阿里云、GitHub"
-                  value={formName}
-                  onChange={e => setFormName(e.target.value)}
-                />
-              </div>
-              <div>
-                <label htmlFor="totp-secret" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>密钥 (Base32)</label>
-                <Input
-                  id="totp-secret"
-                  style={{ width: "100%", fontFamily: "var(--dl-mono)" }}
-                  placeholder="如: JBSWY3DPEHPK3PXP"
-                  value={formSecret}
-                  onChange={e => setFormSecret(e.target.value.toUpperCase())}
-                />
-              </div>
-              {error && (
-                <div role="alert" style={{ fontSize: 12, color: "#fca5a5", padding: "2px 0" }}>{error}</div>
-              )}
-              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                <Button type="submit" variant="primary">{editingToken ? "保存" : "添加"}</Button>
-              </div>
-            </form>
-          )}
-
-          {tokens.map(token => {
-            const code = batch?.codes[token.id] || "------";
-            const isCopied = copiedId === token.id;
-            return (
-              <div key={token.id} style={{
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 10, padding: "10px 12px",
-                display: "flex", flexDirection: "column", gap: 4,
-              }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", fontWeight: 500 }}>{token.name}</span>
-                  <div style={{ display: "flex", gap: 4 }}>
-                    <Button
-                      onClick={() => handleEdit(token)}
-                      variant="ghost" density="compact"
-                      title="编辑"
-                      aria-label={`编辑 ${token.name}`}
-                    ><RenameIcon size={16} color="currentColor" decorative /></Button>
-                    <Button
-                      onClick={() => handleDelete(token.id)}
-                      variant="danger" density="compact"
-                      title="删除"
-                      aria-label={`删除 ${token.name}`}
-                    ><DeleteIcon size={16} color="currentColor" decorative /></Button>
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <span style={{
-                    fontSize: 26, fontWeight: 700, fontFamily: "var(--dl-mono)",
-                    letterSpacing: 3, color: isCopied ? "rgba(34,197,94,0.9)" : "rgba(255,255,255,0.92)",
-                    transition: "color 0.15s",
-                  }}>
-                    {code.slice(0, 3)} {code.slice(3)}
-                  </span>
-                  <Button
-                    onClick={() => copyCode(token.id)}
-                    disabled={!batch?.codes[token.id]}
-                    density="compact"
-                    style={isCopied ? { color: "#86efac" } : undefined}
-                  >{isCopied ? "已复制" : "复制"}</Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Bottom bar: add button */}
-        {!showForm && (
-          <div style={{ padding: "8px 10px 10px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            <Button
-              onClick={() => { setShowForm(true); setEditingToken(null); setFormName(""); setFormSecret(""); setError(""); }}
-              variant="primary" style={{ width: "100%" }}
-            >+ 添加令牌</Button>
-          </div>
-        )}
+            {batch && !code && <p role="alert">密钥不可用，请编辑令牌并重新输入密钥。</p>}
+            <div className="totp-line">
+              <span className="totp-code" data-copied={copied}>{code ? code.slice(0, 3) + " " + code.slice(3) : "––– –––"}</span>
+              <Button density="compact" onClick={() => copy(token.id)} disabled={busy || !code}>
+                {copied ? "已复制" : "复制"}
+              </Button>
+            </div>
+          </article>;
+        })}
       </div>
-      {confirmDialog}
+      {snapshot && !form && <footer className="totp-line">
+        <Cloud size={16}/><span>令牌密钥随云端快照上传和恢复</span>
+        <Button variant="primary" disabled={busy} onClick={() => { setError(""); setForm({ token: null }); }}>添加令牌</Button>
+      </footer>}
     </div>
-  );
+    {dialog}
+  </div>;
 }

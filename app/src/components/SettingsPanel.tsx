@@ -42,7 +42,7 @@ const PRESET_COLORS = [
   "#1e3a5f",
 ];
 
-type VisualThemePreset = Omit<ThemeConfig, "showKeyLabels">;
+type VisualThemePreset = Omit<ThemeConfig, "showKeyLabels" | "keyboardScale">;
 
 const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
   {
@@ -176,6 +176,76 @@ function editStateFromAction(action: UrlAction): EditState {
   };
 }
 
+const KEYBOARD_SIZES = [
+  { name: "小", scale: 85 },
+  { name: "标准", scale: 100 },
+  { name: "大", scale: 115 },
+];
+
+function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: number) => void }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [dimensions, setDimensions] = useState("");
+  const dragging = useRef(false);
+  const value = draft ?? scale;
+
+  useEffect(() => {
+    const update = () => setDimensions(window.innerWidth + " × " + window.innerHeight);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  function finish(input: HTMLInputElement) {
+    if (!dragging.current) return;
+    dragging.current = false;
+    setDraft(null);
+    if (input.valueAsNumber !== scale) onChange(input.valueAsNumber);
+  }
+
+  return (
+    <div role="group" aria-label="键盘大小" style={{ marginBottom: 16 }}>
+      <div style={{ ...ROW, justifyContent: "space-between", marginBottom: 6 }}>
+        <span style={{ ...LABEL, marginBottom: 0 }}>键盘大小</span>
+        <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
+          当前 {dimensions} · 小屏幕自动适配
+        </span>
+      </div>
+      <div style={{ ...ROW, flexWrap: "wrap", marginBottom: 0 }}>
+        {KEYBOARD_SIZES.map(preset => (
+          <Button key={preset.name} aria-pressed={value === preset.scale}
+            variant={value === preset.scale ? "primary" : "secondary"}
+            onClick={() => { if (preset.scale !== scale) onChange(preset.scale); }}
+            style={{ minWidth: 58 }}>
+            {preset.name}
+          </Button>
+        ))}
+        <label style={{ ...ROW, flex: "1 1 190px", margin: "0 0 0 6px", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
+          自定义
+          <Input type="range" min={80} max={130} step={1}
+            aria-label="自定义键盘大小" value={value} aria-valuetext={value + "%"}
+            style={{ flex: 1, minWidth: 60 }}
+            onPointerDown={event => {
+              if (event.button !== 0) return;
+              dragging.current = true;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onChange={event => {
+              const next = event.currentTarget.valueAsNumber;
+              // Resize only after release so the slider stays under the pointer.
+              if (dragging.current) setDraft(next);
+              else onChange(next);
+            }}
+            onPointerUp={event => finish(event.currentTarget)}
+            onBlur={event => finish(event.currentTarget)}
+            onPointerCancel={() => { dragging.current = false; setDraft(null); }}
+          />
+          <span style={{ width: 40, fontVariantNumeric: "tabular-nums", color: "var(--dl-text)", textAlign: "right" }}>{value}%</span>
+        </label>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPanel({
   onClose,
   showWindowPin = true,
@@ -289,7 +359,12 @@ export function SettingsPanel({
     if (!base) return;
     const nextTheme = { ...theme, ...base.theme, ...partial };
     void persistKeyboardEdit(base, { ...base, theme: nextTheme })
-      .then((saved) => emit(THEME_CONFIG_CHANGED_EVENT, saved.theme))
+      .then(async (saved) => {
+        if (partial.keyboardScale !== undefined) {
+          await invoke("set_keyboard_scale", { scale: saved.theme?.keyboardScale ?? DEFAULT_THEME.keyboardScale });
+        }
+        await emit(THEME_CONFIG_CHANGED_EVENT, saved.theme);
+      })
       .catch((error) => setStatus(String(error)));
   };
 
@@ -493,9 +568,14 @@ export function SettingsPanel({
         config: restoredConfig,
         theme: restoredConfig.theme ?? state.theme,
       }));
+      void invoke("set_keyboard_scale", { scale: restoredConfig.theme?.keyboardScale ?? DEFAULT_THEME.keyboardScale })
+        .catch(error => setStatus(String(error)));
       setCloudSyncLatest(result.snapshot);
       setCloudSyncBackups(result.backupPaths);
-      setCloudSyncMessage("已从云端恢复。网页/SSH 密码需要在本机重新录入。");
+      const tokens = result.snapshot.totpCount;
+      setCloudSyncMessage(tokens == null
+        ? "配置已恢复。旧快照不含令牌，已保留本机令牌。"
+        : `配置已恢复，当前共有 ${tokens} 个令牌。`);
     } catch (error) {
       setCloudSyncMessage(`恢复失败：${String(error)}`);
     } finally {
@@ -511,7 +591,7 @@ export function SettingsPanel({
     }
     setConfirmRequest({
       title: "从云端恢复配置",
-      message: "云端配置将覆盖当前本机配置。恢复前会自动创建本地备份，网页与 SSH 密码不会从云端写入。",
+      message: "恢复前会自动备份本机配置。快照中的令牌列表会覆盖本机令牌，包括空列表。旧快照未包含令牌时保留本机令牌。网页与 SSH 密码仍需在本机录入。",
       confirmLabel: "开始恢复",
       tone: "primary",
       onConfirm: performCloudSyncRestore,
@@ -681,6 +761,7 @@ export function SettingsPanel({
       <aside
         style={{
           padding: 12,
+          overflowY: "auto",
           borderRight: "1px solid rgba(255,255,255,0.08)",
           background: "rgba(0,0,0,0.10)",
         }}
@@ -753,6 +834,7 @@ export function SettingsPanel({
           {activeSection === "appearance" ? (
             <>
               {status && <div role="status">{status}</div>}
+              <KeyboardSize scale={theme.keyboardScale} onChange={keyboardScale => persistTheme({ keyboardScale })}/>
               <div style={LABEL}>预设主题</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {THEME_PRESETS.map((preset) => (
@@ -1054,7 +1136,7 @@ export function SettingsPanel({
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
 	                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>同步密钥</div>
 	                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
-	                  用同步密钥连接你的私有同步服务。密钥会保存到本机凭据存储；真实密码、私钥和本地文件内容不会上传。
+	                  用同步密钥连接你的私有同步服务。网页和 SSH 密码、私钥及本地文件内容不会上传。
 	                </div>
 	                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10, marginTop: 12 }}>
 	                  <div>
@@ -1107,7 +1189,7 @@ export function SettingsPanel({
 	                  <div>
 	                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>配置快照</div>
 	                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
-	                      上传当前 `keyboard.yaml`、QuickMemory 自定义数据与任务发现记录；恢复时会先备份本机文件再覆盖。
+	                      上传键盘配置、快捷记忆和令牌（含密钥）。恢复时会先备份本机文件再覆盖。
 	                    </div>
 	                  </div>
 	                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
@@ -1133,6 +1215,7 @@ export function SettingsPanel({
 	                      最近快照：{new Date(cloudSyncLatest.createdAt).toLocaleString()}
 	                      {cloudSyncLatest.deviceName ? ` / ${cloudSyncLatest.deviceName}` : ""}
 	                      {cloudSyncLatest.appVersion ? ` / v${cloudSyncLatest.appVersion}` : ""}
+	                      {cloudSyncLatest.totpCount != null ? ` / ${cloudSyncLatest.totpCount} 个令牌` : " / 未包含令牌"}
 	                    </>
 	                  ) : (
 	                    "暂无云端快照。"

@@ -7,10 +7,13 @@ import type { RecentAction } from "./recentActions";
 export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin" | "file";
 export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project" | "open-file";
 
-export interface RecentFailure {
+export interface RecentProject {
   projectId: string;
-  runId: string;
   startedAt: number;
+}
+
+export interface RecentFailure extends RecentProject {
+  runId: string;
 }
 
 export interface LauncherActionRecord {
@@ -328,4 +331,46 @@ export function searchRecentFailures(
       subtitle: `${new Date(startedAt).toLocaleString()} · ${runId}`,
     }];
   });
+}
+
+export const recentFilters = ["最近文件", "最近项目", "最近失败"] as const;
+export type RecentFilter = typeof recentFilters[number];
+
+export function recentSearchFilter(query: string): { filter: RecentFilter; term: string } | undefined {
+  const text = query.trim();
+  if (/^(文件|file)[：:]/i.test(text)) return undefined;
+  // Leave filenames and action names such as 最近文件整理 intact.
+  for (const filter of recentFilters) {
+    if (text === filter) return { filter, term: "" };
+    if (text.startsWith(filter) && /^[：:\s]/.test(text.slice(filter.length))) {
+      return { filter, term: text.slice(filter.length).replace(/^[：:\s]+/, "") };
+    }
+    if (text.endsWith(" " + filter)) return { filter, term: text.slice(0, -filter.length).trim() };
+  }
+  const failure = failureSearchTerm(text);
+  if (failure !== undefined) return { filter: "最近失败", term: failure };
+}
+
+export function activityTime(ms: number) {
+  return new Date(ms).toLocaleString("zh-CN", {
+    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
+export function searchRecentProjects(
+  records: LauncherActionRecord[], runs: RecentProject[], term: string,
+): LauncherActionRecord[] {
+  const started = new Map(runs.map(run => [run.projectId, run.startedAt]));
+  const projects = records.filter(item => item.source === "project");
+  // Resolve aliases and plan ambiguities against all projects before reducing to recent ones.
+  const matches = term ? searchActionRecords(projects, term, projects.length).map(item => item.record) : projects;
+  return matches.flatMap(item => {
+    if (!item.projectId) return [];
+    const run = started.get(item.projectId) ?? 0;
+    const opened = item.lastUsedAt ?? 0;
+    const lastUsedAt = Math.max(run, opened);
+    if (!lastUsedAt) return [];
+    const time = (run >= opened ? "运行 " : "打开 ") + activityTime(lastUsedAt);
+    return [{ ...item, lastUsedAt, subtitle: [time, item.subtitle].filter(Boolean).join(" · ") }];
+  }).sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }

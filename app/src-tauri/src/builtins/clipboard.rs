@@ -46,6 +46,9 @@ pub(crate) fn save_clipboard_favorites(
     let persisted: Vec<serde_json::Value> = favorites
         .iter()
         .map(|entry| match entry {
+            ClipboardEntry::Files { id, paths } => serde_json::json!({
+                "kind": "files", "id": id, "paths": paths,
+            }),
             ClipboardEntry::Text { id, content } => serde_json::json!({
                 "kind": "text",
                 "id": id,
@@ -97,6 +100,7 @@ pub fn load_clipboard_favorites(app: &tauri::AppHandle) -> Result<Vec<ClipboardE
         .filter_map(|v| {
             let kind = v["kind"].as_str().unwrap_or("");
             match kind {
+                "files" => serde_json::from_value(v.clone()).ok(),
                 "text" => Some(ClipboardEntry::Text {
                     id: v["id"].as_str().unwrap_or("").to_string(),
                     content: v["content"].as_str().unwrap_or("").to_string(),
@@ -135,6 +139,57 @@ pub struct ClipboardState {
 
 pub struct ClipboardFavoritesState {
     pub favorites: Arc<Mutex<Vec<ClipboardEntry>>>,
+}
+
+pub(crate) fn find_entry(
+    window: &tauri::WebviewWindow,
+    id: &str,
+) -> Result<ClipboardEntry, String> {
+    if window.label() != "clipboard" {
+        return Err("请从剪贴板窗口操作".into());
+    }
+    let find = |entries: &Mutex<Vec<ClipboardEntry>>| {
+        entries
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|entry| entry.id() == id)
+            .cloned()
+    };
+    find(&window.state::<ClipboardState>().history)
+        .or_else(|| find(&window.state::<ClipboardFavoritesState>().favorites))
+        .ok_or_else(|| "剪贴板记录已过期，请重新复制".into())
+}
+
+#[tauri::command]
+pub async fn copy_clipboard_files(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ClipboardEntry::Files { paths, .. } = find_entry(&window, &id)? else {
+            return Err("请选择文件记录".into());
+        };
+        if paths.is_empty() || paths.iter().any(|p| !std::path::Path::new(p).exists()) {
+            return Err("文件已移动或无法访问，请检查原路径".into());
+        }
+        arboard::Clipboard::new()
+            .and_then(|mut cb| cb.set().file_list(&paths))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn remember_files(hist: &mut Vec<ClipboardEntry>, paths: Vec<String>) {
+    let previous = hist.iter().position(
+        |entry| matches!(entry, ClipboardEntry::Files { paths: old, .. } if *old == paths),
+    );
+    let entry = previous
+        .map(|i| hist.remove(i))
+        .unwrap_or_else(|| ClipboardEntry::Files {
+            id: generate_id(),
+            paths,
+        });
+    hist.insert(0, entry);
+    hist.truncate(30);
 }
 
 fn apply_pin_state(app: &tauri::AppHandle, label: &str) {
@@ -251,7 +306,44 @@ pub fn setup(app: &mut tauri::App) {
         if let Ok(mut cb) = arboard::Clipboard::new() {
             let mut last_text = String::new();
             let mut last_image_fp: Vec<u8> = Vec::new();
+            let mut last_files = Vec::<String>::new();
+            #[cfg(target_os = "macos")]
+            let pasteboard =
+                objc2::rc::autoreleasepool(|_| objc2_app_kit::NSPasteboard::generalPasteboard());
+            #[cfg(target_os = "macos")]
+            let mut last_change = None;
             loop {
+                // Avoid repeatedly materializing the same Finder list or decoding
+                // the same large image while the launcher is idle.
+                #[cfg(target_os = "macos")]
+                {
+                    let change = pasteboard.changeCount();
+                    if last_change.replace(change) == Some(change) {
+                        std::thread::sleep(std::time::Duration::from_millis(600));
+                        continue;
+                    }
+                }
+                // Finder and Explorer may also expose text and image representations.
+                // Read only paths here. Copying bytes requires a user action.
+                let paths = cb
+                    .get()
+                    .file_list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| p.into_os_string().into_string())
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap_or_default();
+                if !paths.is_empty() {
+                    if paths != last_files {
+                        last_files.clone_from(&paths);
+                        remember_files(&mut history.lock().unwrap(), paths);
+                        last_image_fp.clear();
+                        last_text.clear();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(600));
+                    continue;
+                }
+                last_files.clear();
                 // Poll text
                 if let Ok(text) = cb.get_text() {
                     let t = text.trim().to_string();
@@ -513,6 +605,22 @@ pub fn remove_favorite(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_files_are_unique_reordered_and_serializable() {
+        let mut history = vec![];
+        let files = vec!["/one.txt".to_owned(), "/two.pdf".to_owned()];
+        remember_files(&mut history, files.clone());
+        let id = history[0].id().to_owned();
+        remember_files(&mut history, vec!["/x.txt".into()]);
+        remember_files(&mut history, files.clone());
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].id(), id);
+        let json = serde_json::to_string(&history[0]).unwrap();
+        assert!(
+            matches!(serde_json::from_str::<ClipboardEntry>(&json).unwrap(), ClipboardEntry::Files { paths, .. } if paths == files)
+        );
+    }
 
     #[test]
     fn bottom_dock_position_centers_window_and_uses_bottom_margin() {

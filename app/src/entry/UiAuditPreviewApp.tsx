@@ -2,9 +2,9 @@ import { ControlsPreview } from "./ControlsPreview";
 import { useLayoutEffect } from "react";
 import { BindingModal } from "@/components/BindingModal";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
-import { MacWindowControls } from "@/components/MacWindowControls";
+import { KeyboardHeader } from "@/components/KeyboardHeader";
 import { SettingsPanel } from "@/components/SettingsPanel";
-import { SettingsIcon } from "@/icons";
+import { Button } from "@/components/ui/controls";
 import { BUILTIN_FEATURES, DEFAULT_THEME, type KeyboardConfig } from "@/types/actions";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
 
@@ -34,9 +34,8 @@ function LauncherShell() {
 
   return (
     <div
-      className="glass entry-mode-shell"
+      className="glass entry-mode-shell keyboard-shell"
       style={{
-        width: 900,
         borderRadius: 16,
         display: "flex",
         flexDirection: "column",
@@ -46,96 +45,15 @@ function LauncherShell() {
         position: "relative",
       }}
     >
-      <header
-        style={{
-          height: 50,
-          flexShrink: 0,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "10px 16px 9px 14px",
-          borderBottom: "1px solid rgba(255,255,255,0.075)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img
-            src="/devlauncher-icon.png"
-            alt=""
-            style={{ width: 28, height: 28, borderRadius: 8, objectFit: "cover" }}
-          />
-          <span style={{ fontSize: 12, fontWeight: 650, color: "rgba(255,255,255,0.86)" }}>
-            DevLauncher
-          </span>
-          <span style={{ width: 1, height: 13, background: "rgba(255,255,255,0.2)" }} />
-          <span style={{ color: "rgba(222,227,238,0.58)", fontSize: 10 }}>
-            一键启动你的开发工作流
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
-          <button
-            type="button"
-            style={{
-              width: 94,
-              height: 30,
-              borderRadius: 8,
-              border: "1px solid rgba(255,255,255,0.09)",
-              background: "rgba(255,255,255,0.07)",
-              color: "rgba(241,244,252,0.76)",
-              fontSize: 11,
-            }}
-          >
-            搜索
-          </button>
-          <button
-            type="button"
-            aria-label="设置"
-            style={{
-              width: 32,
-              height: 30,
-              borderRadius: 8,
-              border: "1px solid rgba(255,255,255,0.09)",
-              background: "rgba(255,255,255,0.07)",
-              color: "rgba(241,244,252,0.76)",
-              fontSize: 16,
-            }}
-          >
-            <SettingsIcon size={17} decorative />
-          </button>
-          <MacWindowControls onClose={() => {}} onMinimize={() => {}} showPin={false} />
-        </div>
-      </header>
-      <div
-        style={{
-          height: 37,
-          display: "flex",
-          alignItems: "flex-end",
-          gap: 18,
-          paddingLeft: 13,
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
-        }}
-      >
+      <KeyboardHeader onClose={() => {}} onMinimize={() => {}} showPin={false} />
+      <nav className="keyboard-pages">
         {PREVIEW_CONFIG.pages.map((page, index) => (
-          <button
-            key={page.name}
-            type="button"
-            style={{
-              height: 29,
-              minWidth: 60,
-              padding: "0 17px",
-              borderRadius: "6px 6px 0 0",
-              border: index === 0 ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
-              borderBottom: index === 0 ? "3px solid #3f90ff" : "3px solid transparent",
-              background: index === 0 ? "rgba(255,255,255,0.08)" : "transparent",
-              color: index === 0 ? "#fbfcff" : "rgba(228,232,242,0.62)",
-              fontSize: 12,
-              fontWeight: 560,
-            }}
-          >
-            {page.name}
-          </button>
+          <div className="keyboard-page" key={page.name}>
+            <Button variant="plain" aria-pressed={index === 0}>{page.name}</Button>
+          </div>
         ))}
-      </div>
-      <div style={{ padding: "16px 18px 18px" }}>
+      </nav>
+      <div className="keyboard-content">
         <KeyboardPanel keys={keys} onSaveError={console.error} />
       </div>
     </div>

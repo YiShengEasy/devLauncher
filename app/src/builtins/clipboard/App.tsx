@@ -88,11 +88,7 @@ export function ClipboardApp() {
   };
 
   const handleToggleFavorite = async (entry: ClipboardEntry) => {
-    const isFav = favorites.some(f => {
-      if (f.kind === "text" && entry.kind === "text") return f.id === entry.id;
-      if (f.kind === "image" && entry.kind === "image") return f.id === entry.id;
-      return false;
-    });
+    const isFav = favorites.some(f => f.id === entry.id);
     if (isFav) {
       await invoke("remove_favorite", { id: entry.id });
     } else {

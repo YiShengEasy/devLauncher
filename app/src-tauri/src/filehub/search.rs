@@ -67,11 +67,39 @@ fn hits(db: &Connection, term: &str) -> Res<HashSet<i64>> {
         .collect::<Result<_, _>>()?;
     Ok(matches)
 }
+
+enum Scope {
+    Library,
+    Launcher,
+    RecentlyUsed,
+}
+
 pub fn find(db: &Connection, input: &str, quick: bool) -> Res<Vec<File>> {
+    lookup_files(
+        db,
+        input,
+        if quick {
+            Scope::Launcher
+        } else {
+            Scope::Library
+        },
+    )
+}
+
+pub fn recent(db: &Connection, input: &str) -> Res<Vec<File>> {
+    lookup_files(db, input, Scope::RecentlyUsed)
+}
+
+fn lookup_files(db: &Connection, input: &str, scope: Scope) -> Res<Vec<File>> {
+    let quick = !matches!(scope, Scope::Library);
+    let recent = matches!(scope, Scope::RecentlyUsed);
     if input.len() > 2048 || input.contains('\0') {
         return Err("搜索条件过长或无效".into());
     }
-    let query = query::parse(input);
+    let mut query = query::parse(input);
+    if recent {
+        query.prefer_usage_time();
+    }
     if query.terms.len() > 32 {
         return Err("请减少搜索词".into());
     }
@@ -97,7 +125,13 @@ pub fn find(db: &Connection, input: &str, quick: bool) -> Res<Vec<File>> {
             values.push(serde_json::to_string(ids)?.into());
         }
     }
-    sql.push_str(" ORDER BY id DESC");
+    if recent {
+        // Rank before applying the launcher limit. An old document opened today
+        // must not be lost behind newer documents that were never used.
+        sql.push_str(" AND json_extract(meta, '$.used')>0 ORDER BY json_extract(meta, '$.used') DESC, id DESC");
+    } else {
+        sql.push_str(" ORDER BY id DESC");
+    }
     let mut stmt = tx.prepare(&sql)?;
     let mut rows = stmt.query(rusqlite::params_from_iter(values))?;
     'files: while let Some(r) = rows.next()? {
@@ -144,6 +178,9 @@ pub fn find(db: &Connection, input: &str, quick: bool) -> Res<Vec<File>> {
             }
         }
         files.push((f, key));
+        if recent && files.len() == 18 {
+            break;
+        }
     }
     let mut files: Vec<_> = files
         .into_iter()
@@ -154,6 +191,9 @@ pub fn find(db: &Connection, input: &str, quick: bool) -> Res<Vec<File>> {
             f
         })
         .collect();
+    if recent {
+        return Ok(files);
+    }
     files.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)

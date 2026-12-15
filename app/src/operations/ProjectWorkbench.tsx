@@ -9,7 +9,7 @@ import { ENVIRONMENTS } from "./ProjectList";
 import { ServiceDetails } from "./ServiceDetails";
 import { canLaunch, ORIGINAL_PLAN, projectPlans, runTitle, type LaunchPlan } from "./launchPlans";
 import { configDirectory, currentLocalSource, listedConfigFile, localConfigFile, type LocalConfigFile, type LocalPlan } from "./localLaunch";
-import { runDiagnosis } from "./runDiagnosis";
+import { failureInfo, reverifyBlock, runDiagnosis } from "./runDiagnosis";
 import { runStatusLabel } from "@/components/workflowContext";
 import { OperationsLogs } from "./OperationsLogs";
 import { ProjectRunHistory } from "./ProjectRunHistory";
@@ -136,10 +136,11 @@ export function ProjectWorkbench(props: Props) {
   const visitUrl = projectVisitUrl(project, status);
   const failure = latest?.status === "failed" ? latest : undefined;
   const failedStep = failure?.steps.find(s => s.status === "failed");
-  const retry = failure && failure.recipeRevision && plans.some(p =>
-    p.id === failure.operationsLaunch?.planId && p.target.type === "local");
-  const retryButton = retry && <Button variant="primary" onClick={() => onPrepare(failure.id)}
-    disabled={disabled || (live && currentId !== failure.operationsLaunch?.planId)}>
+  const info = failureInfo(failedStep?.failure);
+  const port = info.port;
+  const blocked = failure && reverifyBlock(failure, plans, live ? currentId : undefined);
+  const retryButton = failure && !blocked && <Button variant="primary" onClick={() => onPrepare(failure.id)}
+    disabled={disabled || !next} title="复验前会核对原工作树与启动版本，不改变下次启动方案">
     <Play size={14}/>按原方案复验 · {failure.operationsLaunch?.name}
   </Button>;
   const showService = (stepId: string) => {
@@ -218,10 +219,11 @@ export function ProjectWorkbench(props: Props) {
           })}
         </div>}
         {failure && <div className="ops-incident" role="status">
-          <div><strong>{failedStep?.name ?? "启动"}失败</strong>
-            {failedStep?.message && <p>{failedStep.message}</p>}
+          <div><strong>{[failedStep?.name ?? "启动失败", info.reason, ...info.evidence].join(" · ")}</strong>
+            <p>{info.next}</p>
+            {blocked && <p>{blocked}</p>}
           </div>
-          {failedStep?.failure?.port && <Button density="compact" onClick={() => props.onPort(failedStep.failure!.port!)}>检查端口 {failedStep.failure.port}</Button>}
+          {port && <Button density="compact" onClick={() => props.onPort(port)}>检查端口 {port}</Button>}
           <Button density="compact" onClick={() => props.onCopy(runDiagnosis(failure))}><ClipboardCopy size={14}/>复制给 Codex</Button>
           {retryButton}
         </div>}
@@ -238,7 +240,7 @@ export function ProjectWorkbench(props: Props) {
             onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}</Button>
         </nav>
         {dock === "history" ? <ProjectRunHistory projectId={project.id} targetRunId={props.targetRunId}
-          latest={latest} retryButton={retryButton} preview={preview} onCopy={props.onCopy}/> :
+          latest={latest} retryButton={retryButton} blocked={blocked} preview={preview} onCopy={props.onCopy} onPort={props.onPort}/> :
           <OperationsLogs key={run?.id} run={run} preview={preview} focus={focus?.runId === run?.id ? focus : undefined}
             onMessage={props.onMessage}/>}
       </section>
