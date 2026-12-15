@@ -18,6 +18,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+capture-smoke = []
+
+[[example]]
+name = "capture_smoke"
+required-features = ["capture-smoke"]
+
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-opener = "2"
@@ -31,6 +38,8 @@ serde_json = "1"
 serde_yaml = "0.9"
 sha2 = "0.10"
 zip = "2"
+regex = "1"
+unicode-normalization = "0.1"
 open = "5"
 arboard = "3"
 keyring = "3"
@@ -50,12 +59,22 @@ zeroize = "1"
 ureq = "2"
 windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 portable-pty = "0.8"
+ssh2 = { version = "0.9.6", features = ["vendored-openssl"] }
+tokio-postgres = "0.7"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+sqlparser = { version = "0.59", default-features = false, features = ["std"] }
+quick-xml = "0.39.4"
 chrono = "0.4"
 toml = "=0.9.12"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 objc2 = "0.6.4"
 block2 = "0.6.2"
 core-graphics = "0.25.0"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSEvent", "NSWindow", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSTimer", "block2", "std"] }

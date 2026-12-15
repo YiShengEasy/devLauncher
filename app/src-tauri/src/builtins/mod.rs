@@ -1,12 +1,19 @@
 pub mod clipboard;
+pub mod codexremote;
 pub mod json;
+pub mod filebrowser;
+pub mod delivery;
 pub mod projectconfigs;
 pub mod projecttasks;
 pub mod quickmemory;
 pub mod remotedesk;
 pub mod remotedesk_rdp;
 pub mod screenshot;
+pub mod screenrecord;
 pub mod screenshotai;
 pub mod terminal;
 pub mod totp;
 pub mod webaccounts;
+
+#[cfg(target_os = "macos")]
+pub mod finder_favorites;

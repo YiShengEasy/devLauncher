@@ -52,11 +52,14 @@ fn builtin_symbol(feature: &str) -> &'static str {
         "json" => "curlybraces.square.fill",
         "totp" => "key.fill",
         "remotedesk" => "display.2",
+        crate::builtins::codexremote::LABEL => "qrcode.viewfinder",
         "terminal" => "terminal.fill",
         "screenshot" | "screenshotai" => "camera.viewfinder",
+        "screenrecord" => "record.circle",
         "webaccounts" => "person.badge.key.fill",
         "quickmemory" => "brain.head.profile",
         "projecttasks" => "checklist",
+        "operations" => "square.grid.2x2.fill",
         _ => "bolt.fill",
     }
 }
@@ -80,6 +83,16 @@ fn action_appearance(action: &Action) -> (&'static str, &'static str) {
 
 #[cfg(target_os = "macos")]
 pub fn sync_widget_snapshot(app: &tauri::AppHandle, config: &KeyboardConfig) -> Result<(), String> {
+    // Builds without the WidgetKit extension must not overwrite the installed widget's data.
+    if !app
+        .config()
+        .bundle
+        .macos
+        .files
+        .contains_key(std::path::Path::new("PlugIns/DevLauncherWidget.appex"))
+    {
+        return Ok(());
+    }
     let shortcuts = config
         .widget
         .shortcuts

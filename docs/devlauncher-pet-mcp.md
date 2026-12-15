@@ -55,10 +55,10 @@ DEVLAUNCHER_PET_MCP_INBOX=/absolute/path/pet-mcp-events.jsonl node /path/to/devL
 In DevLauncher settings, enable:
 
 ```text
-入口 -> Desktop pet -> Codex 联动
+入口 -> 桌面宠物 -> Codex 联动
 ```
 
-If the switch is off, DevLauncher ignores MCP pet events.
+The pet starts hidden by default. Use Option+P on macOS or Ctrl+Alt+P on Windows/Linux to show it, or enable `启动时显示桌宠` in the same section. The pet reads MCP events while visible with Codex integration enabled.
 
 Pet summary bubbles can be marked as read by clicking the bubble. This hides the current summary while leaving the status badge visible.
 

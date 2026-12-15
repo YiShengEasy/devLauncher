@@ -32,11 +32,9 @@ const SUPPORTED_WINDOWS: &[&str] = &[
     "screenshotai",
     "webaccounts",
     "quickmemory",
-    "projecttasks",
-    "workflow",
 ];
 
-const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "pet", "search", "workflow"];
+const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "pet", "search"];
 
 pub fn is_supported_window(label: &str) -> bool {
     SUPPORTED_WINDOWS.contains(&label)
@@ -208,12 +206,13 @@ pub async fn set_window_pin_state(
 
     let operation_app = app.clone();
     crate::main_window_control::run_serialized(&app, move || {
-        let win = operation_app
-            .get_webview_window(&label)
-            .ok_or_else(|| format!("window not found: {label}"))?;
-        apply_always_on_top(&win, pinned)?;
-        if pinned {
-            prepare_pinned_window_for_current_space(&win)?;
+        if let Some(win) = operation_app.get_webview_window(&label) {
+            apply_always_on_top(&win, pinned)?;
+            if pinned {
+                prepare_pinned_window_for_current_space(&win)?;
+            }
+        } else if label != "pet" {
+            return Err(format!("window not found: {label}"));
         }
         let state = set_state_for_app(&operation_app, &label, pinned)?;
         operation_app
@@ -247,14 +246,11 @@ mod tests {
     fn classifies_supported_windows_and_defaults() {
         assert!(is_supported_window("main"));
         assert!(is_supported_window("quickmemory"));
-        assert!(is_supported_window("projecttasks"));
-        assert!(is_supported_window("workflow"));
         assert!(!is_supported_window("screenshot"));
         assert!(!is_supported_window("missing"));
         assert!(default_pinned("main"));
         assert!(default_pinned("pet"));
         assert!(default_pinned("search"));
-        assert!(default_pinned("workflow"));
         assert!(!default_pinned("clipboard"));
         assert!(!default_pinned("quickmemory"));
     }

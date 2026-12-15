@@ -12,6 +12,7 @@ use crate::workflow_capabilities::{
 use chrono::{Days, Local, LocalResult, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,9 @@ const MIN_SCHEDULE_INTERVAL_MINUTES: u64 = 1;
 const MAX_SCHEDULE_INTERVAL_MINUTES: u64 = 7 * 24 * 60;
 const MAX_RUN_HISTORY: usize = 500;
 const RUN_HISTORY_SCHEMA_VERSION: u32 = 1;
+// Different project workers can publish at the same time. Serialize the whole
+// read/modify/replace, not just the final rename of the shared history file.
+static RUN_HISTORY_WRITE: Mutex<()> = Mutex::new(());
 const CANCELLED: &str = "__workflow_cancelled__";
 const INTERACTION_CANCELLED: &str = "__workflow_interaction_cancelled__";
 
@@ -73,6 +77,99 @@ pub enum WorkflowStepRunStatus {
     Cancelled,
 }
 
+/// Only typed, non-secret evidence may cross the history/MCP boundary. Never
+/// store a terminal excerpt, arbitrary error string, URL or command here.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(
+    tag = "code",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase"
+)]
+pub enum RunFailure {
+    ProcessExit { exit_code: i32 },
+    ProcessTimeout,
+    PortTimeout { port: u16 },
+    ConfirmationTimeout,
+    ExecutionFailed,
+    PlanUnavailable,
+    DifferentPlanRunning,
+    LaunchChanged,
+    UnverifiedEnvironment { port: u16 },
+    ServiceConflict { port: u16 },
+    ServiceUnhealthy { port: u16, status_code: Option<u16> },
+    DependencyUnhealthy { port: u16, status_code: Option<u16> },
+    WorktreeMissing,
+    PartialServiceGroup,
+    ManagedProcessConflict,
+    RestartBlocked,
+    PreparationFailed,
+}
+
+impl RunFailure {
+    fn execution(message: &str) -> Self {
+        let message = message
+            .strip_prefix("attempt ")
+            .and_then(|m| m.split_once(" failed · "))
+            .map_or(message, |(_, error)| error);
+        if let Some(code) = message
+            .strip_prefix("script exited with code ")
+            .and_then(|s| s.split(':').next())
+            .and_then(|s| s.parse().ok())
+        {
+            Self::ProcessExit { exit_code: code }
+        } else if let Some(port) = message
+            .strip_prefix("port ")
+            .and_then(|s| s.split_once(" was not ready after "))
+            .and_then(|(address, _)| address.rsplit_once(':'))
+            .and_then(|(_, port)| port.parse().ok())
+        {
+            Self::PortTimeout { port }
+        } else if message.starts_with("script timed out after ") {
+            Self::ProcessTimeout
+        } else if message == "manual confirmation timed out" {
+            Self::ConfirmationTimeout
+        } else {
+            Self::ExecutionFailed
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        match self {
+            Self::ProcessExit { exit_code } => format!("进程退出，退出码 {exit_code}"),
+            Self::ProcessTimeout => "进程执行超时".into(),
+            Self::PortTimeout { port } => format!("等待端口 {port} 就绪超时"),
+            Self::ConfirmationTimeout => "等待人工确认超时".into(),
+            Self::ExecutionFailed => "步骤执行失败，请在本机查看终端".into(),
+            Self::PlanUnavailable => "启动目标不可用，请检查工作流、任务或配置绑定".into(),
+            Self::DifferentPlanRunning => "项目正在运行其他方案，请核对实际环境".into(),
+            Self::LaunchChanged => "运行中的启动配置已变化，请核对后明确指定重启方案".into(),
+            Self::UnverifiedEnvironment { port } => {
+                format!("端口 {port} 的环境身份未确认，无法安全复用")
+            }
+            Self::ServiceConflict { port } => format!("端口 {port} 已占用，无法确认属于当前工作树"),
+            Self::ServiceUnhealthy { port, status_code }
+            | Self::DependencyUnhealthy { port, status_code } => {
+                let kind = if matches!(self, Self::DependencyUnhealthy { .. }) {
+                    "外部依赖"
+                } else {
+                    "已运行服务"
+                };
+                let http = status_code
+                    .map(|v| format!("，HTTP {v}"))
+                    .unwrap_or_default();
+                format!("{kind}端口 {port} 检查失败{http}")
+            }
+            Self::WorktreeMissing => "找不到服务的工作树，请重新定位".into(),
+            Self::PartialServiceGroup => {
+                "同一步骤关联的多个服务只有部分就绪，请拆分启动步骤".into()
+            }
+            Self::ManagedProcessConflict => "已有托管进程，请先关联服务与启动步骤".into(),
+            Self::RestartBlocked => "旧进程或端口仍在运行，已取消重启".into(),
+            Self::PreparationFailed => "环境准备失败，请检查服务和启动步骤".into(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowStepRun {
@@ -81,6 +178,10 @@ pub struct WorkflowStepRun {
     pub status: WorkflowStepRunStatus,
     #[serde(default)]
     pub attempt: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<RunFailure>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub external_reuse: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,12 +194,26 @@ pub struct WorkflowStepRun {
     pub terminal_session_id: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationsLaunch {
+    pub project_id: String,
+    pub plan_id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRun {
     pub id: String,
     pub workflow_id: String,
     pub workflow_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_revision: Option<String>,
     pub started_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
@@ -108,6 +223,8 @@ pub struct WorkflowRun {
     pub config_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operations_launch: Option<OperationsLaunch>,
     pub trigger: WorkflowRunTrigger,
     pub status: WorkflowRunStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,6 +241,14 @@ pub struct WorkflowRunHistory {
     pub schema_version: u32,
     #[serde(default)]
     pub records: Vec<WorkflowRun>,
+}
+
+impl WorkflowRun {
+    pub fn reused_external_service(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|s| s.external_reuse && s.status == WorkflowStepRunStatus::Succeeded)
+    }
 }
 
 impl Default for WorkflowRunHistory {
@@ -167,6 +292,9 @@ pub struct WorkflowConfigDiscovery {
 #[derive(Default)]
 struct WorkflowEngineInner {
     runs: Mutex<HashMap<String, WorkflowRun>>,
+    // A PTY can close as soon as SIGHUP is delivered. Keep the process
+    // registered until wait() confirms the supervisor has reaped its children.
+    processes: Arc<Mutex<HashSet<String>>>,
     cancelled: Mutex<HashSet<String>>,
     manual_confirmations: Mutex<HashSet<(String, String)>>,
     schedules: Mutex<HashMap<String, WorkflowScheduleRuntime>>,
@@ -181,6 +309,44 @@ struct WorkflowScheduleRuntime {
 #[derive(Clone, Default)]
 pub struct WorkflowEngineState {
     inner: Arc<WorkflowEngineInner>,
+}
+
+struct ProcessLifetime {
+    sessions: Arc<Mutex<HashSet<String>>>,
+    session: String,
+}
+
+impl ProcessLifetime {
+    fn register(inner: &WorkflowEngineInner, session: &str) -> Result<Self, String> {
+        inner
+            .processes
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(session.to_owned());
+        Ok(Self {
+            sessions: inner.processes.clone(),
+            session: session.to_owned(),
+        })
+    }
+}
+
+impl Drop for ProcessLifetime {
+    fn drop(&mut self) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.remove(&self.session);
+        }
+    }
+}
+
+pub(crate) fn has_live_processes(
+    state: &WorkflowEngineState,
+    run_ids: &HashSet<String>,
+) -> Result<bool, String> {
+    let sessions = state.inner.processes.lock().map_err(|e| e.to_string())?;
+    Ok(run_ids.iter().any(|id| {
+        let prefix = format!("workflow-{id}-");
+        sessions.iter().any(|s| s.starts_with(&prefix))
+    }))
 }
 
 fn validate_timeout(value: u64, label: &str, errors: &mut Vec<String>) {
@@ -574,13 +740,6 @@ pub async fn discover_workflow_config_files(
         .map_err(|error| format!("配置扫描线程失败：{error}"))?
 }
 
-fn workflow_workspace_size(logical_width: f64, logical_height: f64) -> (f64, f64) {
-    (
-        1180.0_f64.min((logical_width - 32.0).max(920.0)),
-        680.0_f64.min((logical_height - 110.0).max(540.0)),
-    )
-}
-
 fn binding_workspace_size(logical_width: f64, logical_height: f64) -> (f64, f64) {
     (
         980.0_f64.min((logical_width - 32.0).max(920.0)),
@@ -588,19 +747,14 @@ fn binding_workspace_size(logical_width: f64, logical_height: f64) -> (f64, f64)
     )
 }
 
-fn set_workspace_window_size(
-    app: AppHandle,
-    enabled: bool,
-    preferred_width: f64,
-    preferred_height: f64,
-    size_for_monitor: fn(f64, f64) -> (f64, f64),
-) -> Result<(), String> {
+#[tauri::command]
+pub fn set_binding_workspace_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "main window not found".to_string())?;
     let mut workspace_position = None;
     let size = if enabled {
-        let (mut width, mut height) = (preferred_width, preferred_height);
+        let (mut width, mut height) = (980.0, 680.0);
         if let Some(monitor) = window
             .current_monitor()
             .map_err(|error| error.to_string())?
@@ -609,7 +763,7 @@ fn set_workspace_window_size(
             let monitor_size = monitor.size();
             let logical_width = monitor_size.width as f64 / scale;
             let logical_height = monitor_size.height as f64 / scale;
-            (width, height) = size_for_monitor(logical_width, logical_height);
+            (width, height) = binding_workspace_size(logical_width, logical_height);
             let monitor_position = monitor.position();
             let origin_x = monitor_position.x as f64 / scale;
             let origin_y = monitor_position.y as f64 / scale;
@@ -632,16 +786,6 @@ fn set_workspace_window_size(
     }
 }
 
-#[tauri::command]
-pub fn set_workflow_workspace_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
-    set_workspace_window_size(app, enabled, 1180.0, 680.0, workflow_workspace_size)
-}
-
-#[tauri::command]
-pub fn set_binding_workspace_mode(app: AppHandle, enabled: bool) -> Result<(), String> {
-    set_workspace_window_size(app, enabled, 980.0, 680.0, binding_workspace_size)
-}
-
 pub fn workflow_run_history_path(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
@@ -657,7 +801,7 @@ pub fn read_workflow_run_history_from_path(path: &Path) -> Result<WorkflowRunHis
     serde_json::from_str(&content).map_err(|error| error.to_string())
 }
 
-fn persisted_run(run: &WorkflowRun) -> WorkflowRun {
+pub fn persisted_run(run: &WorkflowRun) -> WorkflowRun {
     let mut safe = run.clone();
     safe.current_step_id = None;
     safe.message = Some(
@@ -677,11 +821,20 @@ fn persisted_run(run: &WorkflowRun) -> WorkflowRun {
         step.outputs = None;
         step.artifacts = None;
         step.terminal_session_id = None;
+        if let Some(failure) = &step.failure {
+            step.message = Some(failure.summary());
+            continue;
+        }
         step.message = Some(
             match step.status {
                 WorkflowStepRunStatus::Pending => "not started",
-                WorkflowStepRunStatus::Running => "interrupted",
-                WorkflowStepRunStatus::Waiting => "interrupted while waiting",
+                WorkflowStepRunStatus::Running => "running",
+                WorkflowStepRunStatus::Waiting => "waiting",
+                WorkflowStepRunStatus::Succeeded
+                    if step.message.as_deref() == Some("已复用健康服务") =>
+                {
+                    "已复用健康服务"
+                }
                 WorkflowStepRunStatus::Succeeded => "completed",
                 WorkflowStepRunStatus::Failed => "failed",
                 WorkflowStepRunStatus::Skipped => "skipped",
@@ -727,8 +880,9 @@ pub fn write_workflow_run_history_to_path(
 }
 
 fn persist_run(app: &AppHandle, run: &WorkflowRun) -> Result<(), String> {
+    let _write = RUN_HISTORY_WRITE.lock().map_err(|e| e.to_string())?;
     let path = workflow_run_history_path(app);
-    let mut history = read_workflow_run_history_from_path(&path).unwrap_or_default();
+    let mut history = read_workflow_run_history_from_path(&path)?;
     let safe = persisted_run(run);
     history.records.retain(|record| record.id != safe.id);
     history.records.push(safe);
@@ -793,24 +947,72 @@ fn emit_run(app: &AppHandle, inner: &WorkflowEngineInner, run_id: &str) {
         .ok()
         .and_then(|runs| runs.get(run_id).cloned());
     if let Some(snapshot) = snapshot {
-        if let Err(error) = persist_run(app, &snapshot) {
-            eprintln!("failed to persist workflow run: {error}");
-            let _ = app.emit(
-                "workflow-run-history-error",
-                "运行状态已更新，但本地历史写入失败",
-            );
-        }
+        publish_run(app, &snapshot);
+    }
+}
+
+fn publish_run(app: &AppHandle, snapshot: &WorkflowRun) {
+    if let Err(error) = persist_run(app, snapshot) {
+        eprintln!("failed to persist workflow run: {error}");
         let _ = app.emit(
+            "workflow-run-history-error",
+            "运行状态已更新，但本地历史写入失败",
+        );
+    }
+    let _ = app.emit(
             "project-run-summary",
             serde_json::json!({
                 "runId": snapshot.id,
-                "projectId": snapshot.project_id,
+                "projectId": snapshot.operations_launch.as_ref().map(|l| &l.project_id).or(snapshot.project_id.as_ref()),
                 "name": snapshot.workflow_name,
                 "status": snapshot.status,
             }),
         );
-        let _ = app.emit("workflow-run-status", snapshot);
-    }
+    let _ = app.emit("workflow-run-status", snapshot);
+}
+
+pub(crate) fn record_preflight_failure(
+    app: &AppHandle,
+    launch: OperationsLaunch,
+    worktree_id: Option<String>,
+    recipe_revision: Option<String>,
+    failure: RunFailure,
+) -> String {
+    let now = unix_time_millis();
+    let summary = failure.summary();
+    let run = WorkflowRun {
+        id: generate_id(),
+        workflow_id: format!("preflight/{}/{}", launch.project_id, launch.plan_id),
+        workflow_name: "启动预检".into(),
+        launch_revision: None,
+        worktree_id,
+        recipe_revision,
+        started_at: now,
+        finished_at: Some(now),
+        project_id: None,
+        config_id: None,
+        config_name: None,
+        operations_launch: Some(launch),
+        trigger: WorkflowRunTrigger::Manual,
+        status: WorkflowRunStatus::Failed,
+        current_step_id: None,
+        steps: vec![WorkflowStepRun {
+            step_id: "preflight".into(),
+            name: "启动预检".into(),
+            status: WorkflowStepRunStatus::Failed,
+            attempt: 1,
+            failure: Some(failure),
+            external_reuse: false,
+            message: Some(summary.clone()),
+            output: None,
+            outputs: None,
+            artifacts: None,
+            terminal_session_id: None,
+        }],
+        message: Some(summary),
+    };
+    publish_run(app, &run);
+    run.id
 }
 
 fn unix_time_millis() -> u64 {
@@ -1011,6 +1213,8 @@ fn update_step(
     update_run(app, inner, run_id, |run| {
         run.current_step_id = Some(step_id.to_string());
         if let Some(step) = run.steps.iter_mut().find(|step| step.step_id == step_id) {
+            step.failure = (status == WorkflowStepRunStatus::Failed)
+                .then(|| RunFailure::execution(message.as_deref().unwrap_or_default()));
             step.status = status;
             step.message = message;
         }
@@ -1138,8 +1342,13 @@ fn execute_action(app: &AppHandle, action: &Action) -> Result<(), String> {
             "terminal" => crate::builtins::terminal::toggle_terminal_window(app.clone()),
             "screenshotai" => crate::builtins::screenshotai::show_screenshotai_window(app.clone()),
             "screenshot" => crate::builtins::screenshot::toggle_screenshot_window(app.clone()),
+            "screenrecord" => crate::screenrecord_window::toggle_screenrecord_window(app.clone()),
             "webaccounts" => crate::builtins::webaccounts::toggle_webaccounts_window(app.clone()),
             "quickmemory" => crate::builtins::quickmemory::toggle_quickmemory_window(app.clone()),
+            "operations" => crate::operations::show_operations_window(app.clone(), None, None, None),
+            crate::builtins::codexremote::LABEL => {
+                crate::builtins::codexremote::toggle_codexremote_window(app.clone())
+            }
             "projecttasks" => {
                 crate::builtins::projecttasks::toggle_projecttasks_window(app.clone())
             }
@@ -1202,6 +1411,10 @@ fn script_command_spec(action: &Action) -> Result<(String, Vec<String>), String>
         .ok_or_else(|| "script content or file is required".to_string())?;
 
     let spec = match shell.as_str() {
+        "git_bash" if cfg!(windows) => (
+            crate::builtins::projecttasks::git_bash_program()?,
+            vec!["-lc".into(), source.into()],
+        ),
         "powershell" => {
             let program = if cfg!(target_os = "windows") {
                 "powershell.exe"
@@ -1247,6 +1460,7 @@ async fn run_script_to_exit(
     let (cmd, args) = script_command_spec(action)?;
     let terminal_state = app.state::<TerminalState>();
     let session_id = workflow_terminal_session_id(run_id, step_id, attempt);
+    let process = ProcessLifetime::register(inner, &session_id)?;
     attach_step_terminal(app, inner, run_id, step_id, session_id.clone());
     let session_id_for_cleanup = session_id.clone();
     let (mut child, captured_output, reader_done) = crate::builtins::terminal::spawn_pty_process(
@@ -1259,7 +1473,10 @@ async fn run_script_to_exit(
         20,
     )?;
     let mut killer = child.clone_killer();
-    let wait = tokio::task::spawn_blocking(move || child.wait().map_err(|error| error.to_string()));
+    let wait = tokio::task::spawn_blocking(move || {
+        let _process = process;
+        child.wait().map_err(|error| error.to_string())
+    });
     tokio::pin!(wait);
 
     tokio::select! {
@@ -1277,10 +1494,7 @@ async fn run_script_to_exit(
             if success_codes.contains(&code) {
                 Ok(output)
             } else {
-                Err(match output {
-                    Some(detail) => format!("script exited with code {code}: {detail}"),
-                    None => format!("script exited with code {code}"),
-                })
+                Err(script_exit_error(code, output))
             }
         }
         _ = cancellable_sleep(inner, run_id, Duration::from_millis(timeout_ms)) => {
@@ -1319,9 +1533,11 @@ fn script_exit_error(code: i32, output: Option<String>) -> String {
 fn detach_script_process(
     mut child: Box<dyn portable_pty::Child + Send + Sync>,
     reader_done: Receiver<()>,
+    process: ProcessLifetime,
 ) {
     std::thread::spawn(move || {
         let _ = child.wait();
+        drop(process);
         let _ = reader_done.recv_timeout(Duration::from_secs(2));
     });
 }
@@ -1338,6 +1554,7 @@ async fn run_script_until_started(
     let (cmd, args) = script_command_spec(action)?;
     let terminal_state = app.state::<TerminalState>();
     let session_id = workflow_terminal_session_id(run_id, step_id, attempt);
+    let process = ProcessLifetime::register(inner, &session_id)?;
     attach_step_terminal(app, inner, run_id, step_id, session_id.clone());
     let (mut child, output, reader_done) = crate::builtins::terminal::spawn_pty_process(
         app.clone(),
@@ -1355,6 +1572,7 @@ async fn run_script_until_started(
     while started.elapsed() < stabilization {
         if is_cancelled(inner, run_id) {
             let _ = killer.kill();
+            detach_script_process(child, reader_done, process);
             return Err(CANCELLED.into());
         }
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
@@ -1371,7 +1589,7 @@ async fn run_script_until_started(
     }
 
     let captured = captured_script_output(&output);
-    detach_script_process(child, reader_done);
+    detach_script_process(child, reader_done, process);
     Ok(captured)
 }
 
@@ -1390,6 +1608,7 @@ async fn run_script_until_port_ready(
     let (cmd, args) = script_command_spec(action)?;
     let terminal_state = app.state::<TerminalState>();
     let session_id = workflow_terminal_session_id(run_id, step_id, attempt);
+    let process = ProcessLifetime::register(inner, &session_id)?;
     attach_step_terminal(app, inner, run_id, step_id, session_id.clone());
     let (child, output, reader_done) = crate::builtins::terminal::spawn_pty_process(
         app.clone(),
@@ -1408,13 +1627,16 @@ async fn run_script_until_port_ready(
 
     while started.elapsed() < timeout {
         if is_cancelled(inner, run_id) {
-            let _ = killer.kill();
+            if let (Some(child), Some(done)) = (child, reader_done) {
+                let _ = killer.kill();
+                detach_script_process(child, done, process);
+            }
             return Err(CANCELLED.into());
         }
         if TcpStream::connect((host, port)).await.is_ok() {
             let captured = captured_script_output(&output);
             if let (Some(child), Some(reader_done)) = (child.take(), reader_done.take()) {
-                detach_script_process(child, reader_done);
+                detach_script_process(child, reader_done, process);
             }
             return Ok(captured);
         }
@@ -1433,8 +1655,9 @@ async fn run_script_until_port_ready(
         tokio::time::sleep(Duration::from_millis(interval_ms)).await;
     }
 
-    if child.is_some() {
+    if let (Some(child), Some(done)) = (child, reader_done) {
         let _ = killer.kill();
+        detach_script_process(child, done, process);
     }
     Err(format!(
         "port {host}:{port} was not ready after {timeout_ms} ms"
@@ -1453,6 +1676,7 @@ async fn run_script_for_duration(
     let (cmd, args) = script_command_spec(action)?;
     let terminal_state = app.state::<TerminalState>();
     let session_id = workflow_terminal_session_id(run_id, step_id, attempt);
+    let process = ProcessLifetime::register(inner, &session_id)?;
     attach_step_terminal(app, inner, run_id, step_id, session_id.clone());
     let (child, output, reader_done) = crate::builtins::terminal::spawn_pty_process(
         app.clone(),
@@ -1471,7 +1695,10 @@ async fn run_script_for_duration(
 
     while started.elapsed() < duration {
         if is_cancelled(inner, run_id) {
-            let _ = killer.kill();
+            if let (Some(child), Some(done)) = (child, reader_done) {
+                let _ = killer.kill();
+                detach_script_process(child, done, process);
+            }
             return Err(CANCELLED.into());
         }
         if let Some(active_child) = child.as_mut() {
@@ -1491,7 +1718,7 @@ async fn run_script_for_duration(
 
     let captured = captured_script_output(&output);
     if let (Some(child), Some(reader_done)) = (child.take(), reader_done.take()) {
-        detach_script_process(child, reader_done);
+        detach_script_process(child, reader_done, process);
     }
     Ok(captured)
 }
@@ -1884,6 +2111,7 @@ async fn execute_workflow(
     workflow: WorkflowDefinition,
     run_id: String,
     selected_config: Option<WorkflowConfigFile>,
+    reused_steps: HashSet<String>,
 ) {
     update_run(&app, &inner, &run_id, |run| {
         run.status = WorkflowRunStatus::Running;
@@ -1942,6 +2170,19 @@ async fn execute_workflow(
                 break;
             }
             Ok(true) => {}
+        }
+
+        if reused_steps.contains(&step.id) {
+            update_step(
+                &app,
+                &inner,
+                &run_id,
+                &step.id,
+                WorkflowStepRunStatus::Succeeded,
+                Some("已复用健康服务".into()),
+            );
+            previous_status = Some(WorkflowStepRunStatus::Succeeded);
+            continue;
         }
 
         if step.delay_ms > 0
@@ -2354,13 +2595,21 @@ fn resolve_project_task_actions(
         .flatten())
 }
 
-fn start_workflow_definition(
-    app: AppHandle,
-    inner: Arc<WorkflowEngineInner>,
+pub(crate) struct PreparedWorkflow {
+    reused_steps: HashSet<String>,
+    external_reuse: HashSet<String>,
+    pub(crate) worktree_id: Option<String>,
+    pub(crate) launch_revision: Option<String>,
+    workflow: WorkflowDefinition,
+    pub(crate) project_id: Option<String>,
+    selected_config: Option<WorkflowConfigFile>,
+}
+
+pub(crate) fn prepare_workflow(
+    app: &AppHandle,
     mut workflow: WorkflowDefinition,
-    trigger: WorkflowRunTrigger,
-    requested_config_id: Option<String>,
-) -> Result<WorkflowRun, String> {
+    requested_config_id: Option<&str>,
+) -> Result<PreparedWorkflow, String> {
     if !workflow.enabled {
         return Err("workflow is disabled".into());
     }
@@ -2368,26 +2617,118 @@ fn start_workflow_definition(
     if !report.valid {
         return Err(report.errors.join("; "));
     }
-    let selected_config = selected_workflow_config(&workflow, requested_config_id.as_deref())?;
+    let selected_config = selected_workflow_config(&workflow, requested_config_id)?;
     if let Some(config) = &selected_config {
         apply_workflow_config(&mut workflow, config);
     }
-    let project_id = resolve_project_task_actions(&app, &mut workflow)?;
+    let project_id = resolve_project_task_actions(app, &mut workflow)?;
 
-    let already_running = inner
+    Ok(PreparedWorkflow {
+        reused_steps: HashSet::new(),
+        external_reuse: HashSet::new(),
+        worktree_id: None,
+        launch_revision: None,
+        workflow,
+        project_id,
+        selected_config,
+    })
+}
+
+fn start_workflow_definition(
+    app: AppHandle,
+    inner: Arc<WorkflowEngineInner>,
+    workflow: WorkflowDefinition,
+    trigger: WorkflowRunTrigger,
+    requested_config_id: Option<String>,
+) -> Result<WorkflowRun, String> {
+    let prepared = prepare_workflow(&app, workflow, requested_config_id.as_deref())?;
+    start_prepared(app, inner, prepared, trigger, None)
+}
+
+impl PreparedWorkflow {
+    pub(crate) fn recipe_revision(&self) -> String {
+        // Hash only execution inputs. Renaming a workflow or editing its
+        // description must not invalidate a diagnostic comparison.
+        let material = serde_json::to_vec(&(
+            &self.workflow.steps,
+            &self.workflow.failure_policy,
+            &self.selected_config,
+            &self.launch_revision,
+        ))
+        .expect("serializable workflow inputs");
+        format!("{:x}", Sha256::digest(material))
+    }
+
+    pub(crate) fn bind_service_step(
+        &mut self,
+        id: &str,
+        reuse: bool,
+        managed: bool,
+    ) -> Result<(), String> {
+        let step = self
+            .workflow
+            .steps
+            .iter()
+            .find(|s| s.id == id && s.enabled)
+            .ok_or("服务绑定的启动步骤已变更或禁用，请重新选择")?;
+        if !matches!(step.action, Action::Script { .. }) {
+            return Err("服务必须绑定到可独立启动的脚本或项目任务步骤".into());
+        }
+        if reuse {
+            self.reused_steps.insert(id.to_owned());
+            if !managed {
+                self.external_reuse.insert(id.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn start(
+        self,
+        app: &AppHandle,
+        launch: OperationsLaunch,
+    ) -> Result<WorkflowRun, String> {
+        let inner = app.state::<WorkflowEngineState>().inner.clone();
+        start_prepared(
+            app.clone(),
+            inner,
+            self,
+            WorkflowRunTrigger::Manual,
+            Some(launch),
+        )
+    }
+}
+
+fn start_prepared(
+    app: AppHandle,
+    inner: Arc<WorkflowEngineInner>,
+    prepared: PreparedWorkflow,
+    trigger: WorkflowRunTrigger,
+    operations_launch: Option<OperationsLaunch>,
+) -> Result<WorkflowRun, String> {
+    let recipe_revision = Some(prepared.recipe_revision());
+    let PreparedWorkflow {
+        reused_steps,
+        external_reuse,
+        worktree_id,
+        workflow,
+        launch_revision,
+        project_id,
+        selected_config,
+    } = prepared;
+    let mut runs = inner
         .runs
         .lock()
-        .map_err(|_| "workflow state lock poisoned".to_string())?
-        .values()
-        .any(|run| {
-            run.workflow_id == workflow.id
-                && matches!(
-                    run.status,
-                    WorkflowRunStatus::Pending
-                        | WorkflowRunStatus::Running
-                        | WorkflowRunStatus::Waiting
-                )
-        });
+        .map_err(|_| "workflow state lock poisoned".to_string())?;
+    let already_running = runs.values().any(|run| {
+        run.workflow_id == workflow.id
+            && matches!(
+                run.status,
+                WorkflowRunStatus::Pending
+                    | WorkflowRunStatus::Running
+                    | WorkflowRunStatus::Waiting
+            )
+    });
     if already_running {
         return Err("workflow is already running".into());
     }
@@ -2396,9 +2737,13 @@ fn start_workflow_definition(
         id: generate_id(),
         workflow_id: workflow.id.clone(),
         workflow_name: workflow.name.clone(),
+        launch_revision,
+        recipe_revision,
+        worktree_id,
         started_at: unix_time_millis(),
         finished_at: None,
         project_id,
+        operations_launch,
         config_id: selected_config.as_ref().map(|config| config.id.clone()),
         config_name: selected_config.as_ref().map(|config| config.name.clone()),
         trigger,
@@ -2412,6 +2757,8 @@ fn start_workflow_definition(
                 name: step.name.clone(),
                 status: WorkflowStepRunStatus::Pending,
                 attempt: 0,
+                failure: None,
+                external_reuse: external_reuse.contains(&step.id),
                 message: None,
                 output: None,
                 outputs: None,
@@ -2421,11 +2768,8 @@ fn start_workflow_definition(
             .collect(),
         message: Some("workflow queued".into()),
     };
-    inner
-        .runs
-        .lock()
-        .map_err(|_| "workflow state lock poisoned".to_string())?
-        .insert(run.id.clone(), run.clone());
+    runs.insert(run.id.clone(), run.clone());
+    drop(runs);
     emit_run(&app, &inner, &run.id);
 
     let run_id = run.id.clone();
@@ -2435,6 +2779,7 @@ fn start_workflow_definition(
         workflow,
         run_id,
         selected_config,
+        reused_steps,
     ));
     Ok(run)
 }
@@ -2581,6 +2926,7 @@ pub fn clear_workflow_run_history(
     app: AppHandle,
     state: tauri::State<'_, WorkflowEngineState>,
 ) -> Result<(), String> {
+    let _write = RUN_HISTORY_WRITE.lock().map_err(|e| e.to_string())?;
     let active = state
         .inner
         .runs
@@ -2655,11 +3001,11 @@ mod tests {
         process_output_tail, read_workflow_run_history_from_path, schedule_due,
         script_command_spec, selected_workflow_config, should_retry, standalone_step_workflow,
         unix_time_millis, uses_managed_script_process, validate_workflow_definition,
-        workflow_terminal_session_id, workflow_workspace_size, write_workflow_run_history_to_path,
-        WorkflowCapabilityArtifact, WorkflowEngineInner, WorkflowRun, WorkflowRunHistory,
-        WorkflowRunStatus, WorkflowRunTrigger, WorkflowScheduleRuntime, WorkflowStepRun,
-        WorkflowStepRunStatus, CANCELLED, INTERACTION_CANCELLED, MAX_PROCESS_OUTPUT_CHARS,
-        MAX_RETRY_DELAY_MS, PROCESS_OUTPUT_OMISSION,
+        workflow_terminal_session_id, write_workflow_run_history_to_path,
+        RunFailure, WorkflowCapabilityArtifact, WorkflowEngineInner, WorkflowRun,
+        WorkflowRunHistory, WorkflowRunStatus, WorkflowRunTrigger, WorkflowScheduleRuntime,
+        WorkflowStepRun, WorkflowStepRunStatus, CANCELLED, INTERACTION_CANCELLED,
+        MAX_PROCESS_OUTPUT_CHARS, MAX_RETRY_DELAY_MS, PROCESS_OUTPUT_OMISSION,
     };
     use crate::types::{
         Action, CompletionRule, StepCondition, WorkflowConfigFile, WorkflowDefinition,
@@ -2863,6 +3209,43 @@ mod tests {
     }
 
     #[test]
+    fn process_lifetime_is_scoped_to_the_requested_run_and_ends_on_wait() {
+        let state = super::WorkflowEngineState::default();
+        let session = workflow_terminal_session_id("abc", "server", 1);
+        let lifetime = super::ProcessLifetime::register(&state.inner, &session).unwrap();
+        let runs = std::collections::HashSet::from(["abc".to_owned()]);
+        assert!(super::has_live_processes(&state, &runs).unwrap());
+        assert!(!super::has_live_processes(
+            &state,
+            &std::collections::HashSet::from(["ab".to_owned()])
+        )
+        .unwrap());
+        drop(lifetime);
+        assert!(!super::has_live_processes(&state, &runs).unwrap());
+    }
+
+    #[test]
+    fn diagnostics_keep_structured_evidence_without_output_or_host_names() {
+        let failure = RunFailure::execution(
+            "attempt 2/2 failed · script exited with code 19: /private/path?token=secret",
+        );
+        assert_eq!(
+            serde_json::to_value(&failure).unwrap(),
+            serde_json::json!({
+                "code": "PROCESS_EXIT", "exitCode": 19
+            })
+        );
+        assert!(!failure.summary().contains("secret"));
+        let port = RunFailure::execution("port private.hostname:1234 was not ready after 200 ms");
+        assert_eq!(port, RunFailure::PortTimeout { port: 1234 });
+        assert!(!port.summary().contains("private"));
+        assert_eq!(
+            RunFailure::execution("unexpected secret"),
+            RunFailure::ExecutionFailed
+        );
+    }
+
+    #[test]
     fn run_history_persistence_removes_output_and_terminal_details() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = directory.path().join("history.json");
@@ -2870,11 +3253,15 @@ mod tests {
             id: "run-1".into(),
             workflow_id: "workflow-1".into(),
             workflow_name: "Test".into(),
+            launch_revision: None,
+            worktree_id: None,
+            recipe_revision: None,
             started_at: 100,
             finished_at: Some(200),
             project_id: Some("project-1".into()),
             config_id: None,
             config_name: None,
+            operations_launch: None,
             trigger: WorkflowRunTrigger::Manual,
             status: WorkflowRunStatus::Failed,
             current_step_id: Some("step-1".into()),
@@ -2883,6 +3270,8 @@ mod tests {
                 name: "Test".into(),
                 status: WorkflowStepRunStatus::Failed,
                 attempt: 3,
+                failure: None,
+                external_reuse: false,
                 message: Some("/private/project failed".into()),
                 output: Some("secret output".into()),
                 outputs: Some(Map::from_iter([(
@@ -2921,6 +3310,12 @@ mod tests {
         assert!(saved.steps[0].terminal_session_id.is_none());
         assert_eq!(saved.steps[0].attempt, 3);
         assert_eq!(saved.steps[0].message.as_deref(), Some("failed"));
+        let mut diagnosed = run;
+        diagnosed.steps[0].failure = Some(RunFailure::ProcessExit { exit_code: 2 });
+        let summary = serde_json::to_string(&persisted_run(&diagnosed)).unwrap();
+        assert!(summary.contains("PROCESS_EXIT"));
+        assert!(!summary.contains("secret"));
+        assert!(!summary.contains("/private"));
     }
 
     #[test]
@@ -3144,12 +3539,6 @@ mod tests {
             cancellable_sleep(&inner, "run-cancelled", Duration::from_secs(5)).await,
             Err(CANCELLED.into())
         );
-    }
-
-    #[test]
-    fn workflow_workspace_stays_inside_small_desktop_bounds() {
-        assert_eq!(workflow_workspace_size(1280.0, 720.0), (1180.0, 610.0));
-        assert_eq!(workflow_workspace_size(1440.0, 900.0), (1180.0, 680.0));
     }
 
     #[test]

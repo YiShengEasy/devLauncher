@@ -5,7 +5,7 @@ This Codex plugin registers local MCP tools for updating the DevLauncher desktop
 ## Requirements
 
 - DevLauncher is installed or running locally.
-- DevLauncher settings have `入口 -> Desktop pet -> Codex 联动` enabled.
+- Enable `入口 -> 桌面宠物 -> Codex 联动` in DevLauncher settings. Show the pet with Option+P on macOS or Ctrl+Alt+P on Windows/Linux, or enable `启动时显示桌宠`.
 - `node` is available on PATH for the MCP server process.
 
 ## Tools

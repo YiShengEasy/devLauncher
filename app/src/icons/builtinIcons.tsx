@@ -3,6 +3,16 @@ import { IconBase } from "./IconBase";
 import { iconColors, withIconColor } from "./palette";
 import type { IconComponent, IconProps } from "./types";
 
+export function WorkbenchIcon(props: IconProps) {
+  return (
+    <IconBase {...withIconColor(props, iconColors.operations)}>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16M9 10h12" />
+      <path d="M13 14h4M13 17h2" opacity={0.6} />
+    </IconBase>
+  );
+}
+
 export function ClipboardIcon(props: IconProps) {
   return (
     <IconBase {...withIconColor(props, iconColors.clipboard)}>
@@ -39,6 +49,16 @@ export function RemoteDeskIcon(props: IconProps) {
       <rect x="3.5" y="5" width="17" height="11.5" rx="2.2" />
       <path d="M9 20h6M12 16.5V20" />
       <path d="M8.2 10.4h5l-2-2.1M13.2 10.4l-2 2.1" opacity={0.65} />
+    </IconBase>
+  );
+}
+
+export function CodexRemoteIcon(props: IconProps) {
+  return (
+    <IconBase {...withIconColor(props, iconColors.codexremote)}>
+      <rect x="5" y="2" width="14" height="20" rx="3" />
+      <path d="m8.5 8 2.5 2.5L8.5 13M13 13h2.5" />
+      <path d="M10.5 18.5h3" opacity={0.7} />
     </IconBase>
   );
 }
@@ -105,12 +125,21 @@ export function ProjectTasksIcon(props: IconProps) {
 }
 
 export const BUILTIN_ICON_COMPONENTS = {
+  operations: WorkbenchIcon,
   clipboard: ClipboardIcon,
   json: JsonIcon,
   totp: TotpIcon,
   remotedesk: RemoteDeskIcon,
+  codexremote: CodexRemoteIcon,
   terminal: TerminalIcon,
   screenshot: ScreenshotIcon,
+  screenrecord: (props: IconProps) => (
+    <IconBase {...withIconColor(props, "#fb7185")}>
+      <rect x="2.5" y="4" width="19" height="14" rx="3" />
+      <circle cx="12" cy="11" r="3.7" fill="currentColor" stroke="none" />
+      <path d="M9 21h6" />
+    </IconBase>
+  ),
   screenshotai: ScreenshotAiIcon,
   webaccounts: WebAccountsIcon,
   quickmemory: QuickMemoryIcon,

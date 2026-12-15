@@ -128,6 +128,7 @@ function handleToolCall(params = {}) {
 }
 
 function handleRequest(request) {
+  if (request.method === "ping") return {};
   if (request.method === "initialize") {
     return {
       protocolVersion: request.params?.protocolVersion || "2024-11-05",
@@ -145,33 +146,46 @@ function handleRequest(request) {
 }
 
 let input = Buffer.alloc(0);
+let legacyFraming;
 
 function sendMessage(message) {
-  const body = Buffer.from(JSON.stringify(message), "utf8");
-  process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`);
-  process.stdout.write(body);
+  const json = JSON.stringify(message);
+  if (legacyFraming) {
+    process.stdout.write(`Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`);
+  } else {
+    process.stdout.write(json + "\n");
+  }
+}
+
+function nextBody() {
+  const newline = input.indexOf(10);
+  if (newline < 0) return null;
+  const line = input.subarray(0, newline).toString("utf8").trim();
+  if (line && legacyFraming === undefined) {
+    legacyFraming = /^content-length:/i.test(line);
+  }
+  if (!legacyFraming || !line) {
+    input = input.subarray(newline + 1);
+    return line;
+  }
+  const headerEnd = input.indexOf("\r\n\r\n");
+  if (headerEnd < 0) return null;
+  const match = /^content-length:\s*(\d+)\s*$/im.exec(input.subarray(0, headerEnd).toString("ascii"));
+  if (!match) throw new Error("Invalid legacy MCP frame");
+  const bodyStart = headerEnd + 4;
+  const bodyEnd = bodyStart + Number(match[1]);
+  if (!Number.isSafeInteger(bodyEnd)) throw new Error("Invalid legacy MCP length");
+  if (input.length < bodyEnd) return null;
+  const body = input.subarray(bodyStart, bodyEnd).toString("utf8");
+  input = input.subarray(bodyEnd);
+  return body;
 }
 
 function consumeInput() {
   while (true) {
-    const headerEnd = input.indexOf("\r\n\r\n");
-    if (headerEnd === -1) return;
-
-    const header = input.subarray(0, headerEnd).toString("utf8");
-    const match = header.match(/content-length:\s*(\d+)/i);
-    if (!match) {
-      input = input.subarray(headerEnd + 4);
-      continue;
-    }
-
-    const length = Number(match[1]);
-    const bodyStart = headerEnd + 4;
-    const bodyEnd = bodyStart + length;
-    if (input.length < bodyEnd) return;
-
-    const body = input.subarray(bodyStart, bodyEnd).toString("utf8");
-    input = input.subarray(bodyEnd);
-
+    const body = nextBody();
+    if (body === null) return;
+    if (!body) continue;
     let request;
     try {
       request = JSON.parse(body);
@@ -180,7 +194,7 @@ function consumeInput() {
       continue;
     }
 
-    if (!Object.prototype.hasOwnProperty.call(request, "id")) {
+    if (!request || !Object.prototype.hasOwnProperty.call(request, "id")) {
       continue;
     }
 

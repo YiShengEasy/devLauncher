@@ -3,8 +3,11 @@ import {
   clampPointToRect,
   clampRectToBounds,
   fitImageInViewport,
+  nudgeSelection,
+  pixelDimensions,
   placeFloatingPanel,
   placeTextInput,
+  resizeSelection,
 } from "./geometry";
 
 describe("screenshot geometry", () => {
@@ -22,6 +25,26 @@ describe("screenshot geometry", () => {
       w: 80,
       h: 90,
     });
+  });
+
+  it("keeps the opposite corner fixed when resizing past an edge or the anchor", () => {
+    const bounds = { x: 0, y: 0, w: 640, h: 480 };
+    const base = { x: 100, y: 60, w: 200, h: 120 };
+    const start = { x: 100, y: 60 };
+    expect(resizeSelection(base, 0, start, { x: -40, y: -10 }, bounds))
+      .toEqual({ x: 0, y: 0, w: 300, h: 180 });
+    expect(resizeSelection(base, 0, start, { x: 500, y: 360 }, bounds))
+      .toEqual({ x: 295, y: 175, w: 5, h: 5 });
+    expect(resizeSelection(base, 4, start, { x: 950, y: 30 }, bounds))
+      .toEqual({ ...base, w: 540 });
+  });
+
+  it("reports output size and nudges by actual image pixels on a scaled display", () => {
+    const scale = { x: 2, y: 2 };
+    const base = { x: 0, y: 2, w: 100, h: 50 };
+    expect(pixelDimensions(base, scale)).toBe("200 × 100 px");
+    expect(nudgeSelection(base, { x: 0, y: 0, w: 640, h: 480 }, { x: 1, y: -10 }, scale))
+      .toEqual({ ...base, x: 0.5, y: 0 });
   });
 
   it("fits a large image while reserving toolbar space", () => {

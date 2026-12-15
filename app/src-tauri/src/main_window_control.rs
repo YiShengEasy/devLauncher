@@ -68,9 +68,6 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
         "[DBG] execute({:?}) visible={} minimized={}",
         action, visible, minimized
     );
-    let show_pet_before_main =
-        matches!(action, MainWindowAction::Toggle) && (!visible || minimized);
-
     let resolved = match action {
         MainWindowAction::Toggle if visible && !minimized => MainWindowAction::Hide,
         MainWindowAction::Toggle => MainWindowAction::Show,
@@ -79,9 +76,6 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
 
     match resolved {
         MainWindowAction::Show => {
-            if show_pet_before_main {
-                crate::entries::show_pet_for_keyboard(app)?;
-            }
             crate::window_pinning::apply_window_pin_state(app, "main")?;
             unsafe {
                 use windows_sys::Win32::System::Threading::{

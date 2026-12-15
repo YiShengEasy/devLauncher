@@ -1,15 +1,21 @@
 mod actions;
 pub mod builtins;
 mod cloud_sync;
+mod codex_remote;
 pub mod config;
+mod desktop_entries;
 mod entries;
 mod global_shortcuts;
+mod island;
 mod keyboard_control_tap;
 mod main_window_control;
 mod ocr;
+mod operations;
+mod operations_control;
 mod platform;
 mod plugin_manager;
 mod plugin_manifest;
+mod screenrecord_window;
 mod translation;
 pub mod types;
 mod utils;
@@ -18,12 +24,11 @@ mod widget_sync;
 mod window_pinning;
 pub mod workflow;
 pub mod workflow_capabilities;
-mod workflow_window;
 
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter,
+    Emitter, Listener, Manager,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -49,6 +54,8 @@ const SEARCH_GLOBAL_SHORTCUT: &str = "CommandOrControl+Option+K";
 #[derive(Debug, PartialEq, Eq)]
 enum WidgetDeepLinkAction {
     Clipboard,
+    CodexRemote,
+    CodexShared,
     Binding { page: usize, key: String },
 }
 
@@ -59,10 +66,17 @@ fn parse_widget_deep_link(value: &str) -> Option<WidgetDeepLinkAction> {
     }
 
     match url.host_str()? {
-        "run" => url
-            .query_pairs()
-            .any(|(name, value)| name == "feature" && value == "clipboard")
-            .then_some(WidgetDeepLinkAction::Clipboard),
+        "run" => url.query_pairs().find_map(|(name, value)| {
+            if name != "feature" {
+                return None;
+            }
+            match value.as_ref() {
+                "clipboard" => Some(WidgetDeepLinkAction::Clipboard),
+                builtins::codexremote::LABEL => Some(WidgetDeepLinkAction::CodexRemote),
+                builtins::codexremote::SHARED_LABEL => Some(WidgetDeepLinkAction::CodexShared),
+                _ => None,
+            }
+        }),
         "run-binding" => {
             let mut page = None;
             let mut key = None;
@@ -87,8 +101,12 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
         return false;
     };
 
-    let _ = entries::hide_primary_entry_windows(app);
+    if !matches!(action, WidgetDeepLinkAction::CodexRemote) {
+        let _ = entries::hide_primary_entry_windows(app);
+    }
     let result = match action {
+        WidgetDeepLinkAction::CodexShared => builtins::codexremote::open_shared(app),
+        WidgetDeepLinkAction::CodexRemote => builtins::codexremote::show_codexremote_window(app.clone()),
         WidgetDeepLinkAction::Clipboard => builtins::clipboard::show_clipboard_window(app.clone()),
         WidgetDeepLinkAction::Binding { page, key } => config::load_config(app.clone())
             .and_then(|config| {
@@ -112,8 +130,27 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    // A chat-only client can coexist with a running launcher (and its terminals).
+    // It owns neither the backend nor any of the launcher's shortcuts or plugins.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--codex-shared") {
+        context.config_mut().app.windows.clear();
+        tauri::Builder::default()
+            .plugin(tauri_plugin_dialog::init())
+            .invoke_handler(tauri::generate_handler![codex_remote::codex_shared_request])
+            .setup(|app| {
+                builtins::codexremote::open_shared(app.handle()).map_err(std::io::Error::other)?;
+                Ok(())
+            })
+            .run(context)
+            .expect("failed to open Codex shared chat");
+        return;
+    }
     tauri::Builder::default()
         .manage(workflow::WorkflowEngineState::default())
+        .manage(codex_remote::Remote::default())
+        .manage(operations::OperationsState::default())
+        .manage(builtins::screenrecord::ScreenRecordState::default())
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .callback(|app, argv, _cwd| {
@@ -166,7 +203,11 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let _ = entries::toggle_pet_window(app.clone());
+                        let handle = app.clone();
+                        #[cfg(target_os = "windows")]
+                        tauri::async_runtime::spawn_blocking(move || entries::toggle_pet_window(handle));
+                        #[cfg(not(target_os = "windows"))]
+                        let _ = entries::toggle_pet_window(handle);
                         return;
                     }
 
@@ -192,6 +233,11 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            codex_remote::codex_remote_control,
+            codex_remote::codex_shared_request,
+            builtins::codexremote::show_codexshared_window,
+            builtins::codexremote::show_codexremote_window,
+            builtins::codexremote::toggle_codexremote_window,
             config::load_config,
             config::save_config,
             config::get_config_path,
@@ -222,7 +268,6 @@ pub fn run() {
             actions::execute_action,
             workflow::validate_workflow,
             workflow::discover_workflow_config_files,
-            workflow::set_workflow_workspace_mode,
             workflow::set_binding_workspace_mode,
             workflow::run_workflow,
             workflow::run_workflow_step,
@@ -232,7 +277,63 @@ pub fn run() {
             workflow::cancel_workflow_run,
             workflow::confirm_workflow_step,
             workflow_capabilities::list_workflow_capabilities,
-            workflow_window::show_workflow_window,
+            operations::show_operations_window,
+            operations::take_operations_navigation,
+            operations::operations_project_history,
+            operations::operations_recent_failures,
+            operations::operations_load,
+            operations::operations_save,
+            operations::operations_start,
+            operations::operations_prepare_environment,
+            operations::operations_reverify,
+            operations::operations_select_plan,
+            operations::operations_stop,
+            operations::operations_restart,
+            operations::local::local_launch_catalog,
+            operations::operations_status,
+            operations::podman::operations_podman_connections,
+            operations::podman::operations_podman_list,
+            operations::podman::operations_podman_detail,
+            operations::podman::operations_podman_logs,
+            operations::podman::operations_podman_action,
+            operations::docker::operations_docker_connections,
+            operations::docker::operations_docker_list,
+            operations::docker::operations_docker_detail,
+            operations::docker::operations_docker_logs,
+            operations::docker::operations_docker_action,
+            operations::mysql::operations_mysql_query,
+            operations::mysql::operations_mysql_profiles_load,
+            operations::mysql::operations_mysql_profiles_save,
+            operations::mysql::operations_mysql_secret_status,
+            operations::mysql::operations_mysql_secret_save,
+            operations::mysql::operations_mysql_profile_remove,
+            operations::ports::operations_ports,
+            operations::ports::operations_port_stop,
+            operations::ssh::operations_ssh_connect,
+            operations::hosts::operations_hosts_load,
+            operations::hosts::operations_hosts_save,
+            operations::sftp::operations_sftp_connect,
+            operations::sftp::operations_sftp_list,
+            operations::sftp::operations_sftp_transfer,
+            operations::sftp::operations_sftp_disconnect,
+            operations::postgres::operations_pg_connect,
+            operations::postgres::operations_pg_query,
+            operations::postgres::operations_pg_catalog,
+            operations::postgres::operations_pg_table,
+            operations::postgres::operations_pg_disconnect,
+            operations::postgres::backup::operations_pg_backups,
+            operations::postgres::backup::operations_pg_backup,
+            operations::postgres::backup::operations_pg_restore,
+            operations::rabbitmq::operations_rabbit_overview,
+            operations::rabbitmq::operations_rabbit_queues,
+            operations::rabbitmq::operations_rabbit_consumers,
+            operations::rabbitmq::operations_rabbit_queue,
+            operations::rabbitmq::operations_rabbit_peek,
+            operations::files::operations_files_list,
+            operations::files::operations_config_read,
+            operations::files::operations_config_save,
+            operations::files::operations_config_backups,
+            operations::files::operations_config_restore,
             main_window_control::control_main_window,
             actions::save_ssh_password,
             actions::delete_ssh_password,
@@ -285,6 +386,11 @@ pub fn run() {
             builtins::terminal::terminal_take_pending_cmd,
             builtins::terminal::toggle_terminal_window,
             builtins::screenshot::toggle_screenshot_window,
+            screenrecord_window::toggle_screenrecord_window,
+            builtins::screenrecord::screenrecord_displays,
+            builtins::screenrecord::screenrecord_start,
+            builtins::screenrecord::screenrecord_stop,
+            builtins::screenrecord::screenrecord_status,
             builtins::screenshot::show_screenshot_window,
             builtins::screenshot::show_screenshot_editor_window,
             builtins::screenshot::get_pending_screenshot,
@@ -298,6 +404,7 @@ pub fn run() {
             builtins::quickmemory::load_quickmemory_data,
             builtins::quickmemory::save_quickmemory_data,
             builtins::quickmemory::toggle_quickmemory_window,
+            builtins::quickmemory::show_quickmemory_window,
             builtins::projecttasks::discover_runme_tasks,
             builtins::projecttasks::discover_project_tasks,
             builtins::projecttasks::runme_task_command,
@@ -305,6 +412,13 @@ pub fn run() {
             builtins::projecttasks::toggle_projecttasks_window,
             builtins::projecttasks::load_projecttasks_data,
             builtins::projecttasks::save_projecttasks_data,
+            #[cfg(target_os = "macos")]
+            builtins::finder_favorites::file_browser_finder_favorites,
+            builtins::filebrowser::file_browser_list,
+            builtins::filebrowser::file_browser_quicklook,
+            builtins::delivery::delivery_review,
+            builtins::delivery::delivery_export,
+            builtins::delivery::delivery_history,
             builtins::projecttasks::list_project_profiles,
             builtins::projecttasks::relocate_project_profile,
             builtins::projecttasks::remove_project_profile,
@@ -314,6 +428,10 @@ pub fn run() {
             builtins::projectconfigs::save_project_config,
             entries::toggle_search_window,
             entries::show_search_window,
+            desktop_entries::get_desktop_entries,
+            desktop_entries::set_desktop_entry,
+            island::set_island_expanded,
+            island::watch_island_hover,
             entries::show_pet_window,
             entries::show_keyboard_window,
             entries::switch_to_pet_mode,
@@ -344,13 +462,16 @@ pub fn run() {
             global_shortcuts::setup(app.handle());
             workflow::setup_run_history(app.handle());
             workflow::setup_scheduler(app.handle().clone());
+            if let Err(error) = operations_control::setup(app.handle()) {
+                eprintln!("operations MCP control unavailable: {error}");
+            }
             window_pinning::apply_all_startup_pin_states(app.handle());
             if let Ok(config) = config::load_config(app.handle().clone()) {
                 if let Err(error) = widget_sync::sync_widget_snapshot(app.handle(), &config) {
                     eprintln!("failed to sync widget shortcuts at startup: {error}");
                 }
             }
-            let _ = entries::show_pet_window(app.handle().clone(), None);
+            desktop_entries::restore(app.handle());
 
             if let Some(urls) = app.deep_link().get_current()? {
                 urls.iter().for_each(|url| {
@@ -368,9 +489,31 @@ pub fn run() {
             let show_item = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
             let settings_item = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &settings_item, &quit_item])?;
+            let record_item = MenuItem::with_id(app, "screenrecord", "屏幕录制…", true, None::<&str>)?;
+            let stop_item = MenuItem::with_id(app, "screenrecord-stop", "停止录屏并保存", false, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &record_item, &stop_item, &settings_item, &quit_item])?;
+            let handle = app.handle().clone();
+            app.listen("screenrecord-status", move |event| {
+                if let Ok(status) = serde_json::from_str::<serde_json::Value>(event.payload()) {
+                    let phase = status["phase"].as_str().unwrap_or_default();
+                    let active = matches!(phase, "starting" | "recording" | "stopping");
+                    let _ = stop_item.set_enabled(matches!(phase, "starting" | "recording"));
+                    let _ = record_item.set_text(match phase {
+                        "starting" => "正在准备录屏…",
+                        "recording" => "● 正在录屏…",
+                        "stopping" => "正在保存视频…",
+                        _ => "屏幕录制…",
+                    });
+                    if let Some(tray) = handle.tray_by_id("devlauncher") {
+                        let _ = tray.set_title(active.then_some(if phase == "recording" { "⏺" } else { "…" }));
+                    }
+                    if matches!(phase, "saved" | "error") {
+                        let _ = screenrecord_window::toggle_screenrecord_window(handle.clone());
+                    }
+                }
+            });
 
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("devlauncher")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("DevLauncher")
                 .menu(&menu)
@@ -382,6 +525,10 @@ pub fn run() {
                             main_window_control::MainWindowAction::Show,
                         );
                     }
+                    "screenrecord" => {
+                        let _ = screenrecord_window::toggle_screenrecord_window(app.clone());
+                    }
+                    "screenrecord-stop" => builtins::screenrecord::stop_from_tray(app),
                     "settings" => {
                         if main_window_control::dispatch(
                             app,
@@ -415,9 +562,14 @@ pub fn run() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
+                codex_remote::shutdown(&app.state::<codex_remote::Remote>());
+                builtins::screenrecord::shutdown(&app.state::<builtins::screenrecord::ScreenRecordState>());
+                operations_control::cleanup(app);
+            }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
                 let _ =
@@ -443,6 +595,18 @@ mod tests {
                 page: 1,
                 key: "Q".into(),
             })
+        );
+        assert_eq!(
+            parse_widget_deep_link("devlauncher://run?feature=codexremote"),
+            Some(WidgetDeepLinkAction::CodexRemote)
+        );
+        assert_eq!(
+            parse_widget_deep_link("devlauncher://run?feature=codexshared"),
+            Some(WidgetDeepLinkAction::CodexShared)
+        );
+        assert_eq!(
+            parse_widget_deep_link("devlauncher://run?feature=projectcanvas"),
+            None
         );
         assert_eq!(
             parse_widget_deep_link("devlauncher://run?feature=keyboard"),

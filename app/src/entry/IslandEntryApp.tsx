@@ -1,0 +1,164 @@
+import { useEffect, useState } from "react";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { BUILTIN_ICON_COMPONENTS, KeyboardIcon, SearchIcon } from "@/icons";
+import { builtinToggleCommand } from "@/launcher/actionExecutor";
+import "./island.css";
+
+export const islandShortcuts = [
+  { label: "搜索", icon: SearchIcon, command: "show_search_window" },
+  { label: "剪贴板", icon: BUILTIN_ICON_COMPONENTS.clipboard, command: builtinToggleCommand("clipboard") },
+  { label: "截图", icon: BUILTIN_ICON_COMPONENTS.screenshot, command: "show_screenshot_window" },
+  { label: "命令速查", icon: BUILTIN_ICON_COMPONENTS.quickmemory, command: "show_quickmemory_window" },
+  { label: "工作台", icon: BUILTIN_ICON_COMPONENTS.operations, command: builtinToggleCommand("operations") },
+];
+
+export function createIslandControls(
+  setExpanded: (expanded: boolean) => void,
+  setError: (message: string) => void,
+) {
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let errorTimer: ReturnType<typeof setTimeout> | undefined;
+  let desired = false;
+  let actual = false;
+  let nativeHover = false;
+  let hovered = false;
+  let pending = Promise.resolve();
+  let disposed = false;
+
+  function fail(message: string, error: unknown) {
+    if (disposed) return;
+    console.error(message, error);
+    clearTimeout(errorTimer);
+    setError(message);
+    errorTimer = setTimeout(() => setError(""), 2200);
+  }
+
+  // Serialize native window changes. A click or a quick exit can overtake a pending expansion.
+  function resize(expanded: boolean) {
+    clearTimeout(hoverTimer);
+    if (desired === expanded) return pending;
+    desired = expanded;
+    pending = pending.then(async () => {
+      if (disposed || desired !== expanded || actual === expanded) return;
+      try {
+        await invoke("set_island_expanded", { expanded });
+        actual = expanded;
+        if (!disposed) setExpanded(expanded);
+      } catch (error) {
+        desired = actual;
+        fail(expanded ? "展开失败" : "收起失败", error);
+      }
+    });
+    return pending;
+  }
+
+  return {
+    hover(inside: boolean, source: "web" | "native" = "web") {
+      if (disposed || (nativeHover && source === "web")) return;
+      // Moving from the button to the notch fires a DOM leave inside the native hot zone.
+      if (source === "native") nativeHover = true;
+      if (hovered === inside) return;
+      hovered = inside;
+      clearTimeout(hoverTimer);
+      if (inside !== desired) {
+        hoverTimer = setTimeout(() => void resize(inside), inside ? 180 : 160);
+      }
+    },
+    resize,
+    async activate(shortcut?: typeof islandShortcuts[number]) {
+      clearTimeout(errorTimer);
+      setError("");
+      const collapsed = resize(false);
+      try {
+        if (!shortcut) {
+          await invoke("control_main_window", { action: "show" });
+        } else {
+          if (shortcut.command === "show_screenshot_window") await collapsed;
+          if (!disposed) await invoke(shortcut.command);
+        }
+      } catch (error) {
+        fail(`${shortcut?.label ?? "键盘"}打开失败`, error);
+      }
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(hoverTimer);
+      clearTimeout(errorTimer);
+    },
+  };
+}
+
+export default function IslandEntryApp() {
+  const [expanded, setExpanded] = useState(false);
+  const [error, setError] = useState("");
+  const [controls] = useState(() => createIslandControls(setExpanded, setError));
+
+  useEffect(() => {
+    if (isTauri()) {
+      const onHover = new Channel<boolean>();
+      onHover.onmessage = inside => controls.hover(inside, "native");
+      void invoke("watch_island_hover", { onHover }).catch(error => {
+        console.warn("灵动岛使用网页悬停检测", error);
+      });
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") void controls.resize(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      controls.dispose();
+    };
+  }, [controls]);
+
+  return (
+    <nav
+      className="launcher-island"
+      aria-label="灵动岛"
+      data-expanded={expanded}
+      onMouseEnter={() => controls.hover(true)}
+      onMouseMove={() => controls.hover(true)}
+      onMouseLeave={() => controls.hover(false)}
+      onMouseDown={(event) => event.preventDefault()}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) void controls.resize(false);
+      }}
+    >
+      <button
+        type="button"
+        className="launcher-island-keyboard"
+        aria-label="打开虚拟键盘"
+        aria-keyshortcuts="Alt+J"
+        aria-expanded={expanded}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) void controls.resize(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") void controls.resize(true);
+        }}
+        onClick={() => void controls.activate()}
+      >
+        {error ? <span role="alert">{error}</span> : (
+          <>
+            <KeyboardIcon size={20} color="currentColor" />
+            {expanded && <span>虚拟键盘</span>}
+          </>
+        )}
+      </button>
+      {expanded && (
+        <div className="launcher-island-actions">
+          {islandShortcuts.map(shortcut => (
+            <button
+              key={shortcut.command}
+              type="button"
+              onClick={() => void controls.activate(shortcut)}
+            >
+              <shortcut.icon size={23} />
+              {shortcut.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}

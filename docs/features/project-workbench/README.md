@@ -1,6 +1,6 @@
 # 项目工作台（Project Workbench）
 
-状态：核心功能已实现
+工作台以当前项目为操作范围。选定环境后，启动步骤、服务检查、日志、任务和文件都在同一个窗口。支持从全局搜索定位最近失败，并将运行编号和结构化失败信息交给 Codex。实现范围和实测结果见[验收记录](09-refactor-acceptance.md)。
 
 开始：2026-07-28
 
@@ -12,7 +12,7 @@
 
 本功能吸收 OpenShip 的三项架构原则：多入口共用一个业务内核、平台差异经适配器隔离、每次执行保留可复核的快照。它**不**把 DevLauncher 扩展为云端 PaaS 或部署平台。
 
-## 当前基础
+## 2026 年 7 月立项时的基础
 
 - 项目任务：`app/src/builtins/projecttasks/`，目前以 Runme 命名 Markdown 任务为唯一任务来源。
 - 项目配置：`app/src/builtins/projecttasks/ProjectConfigsPanel.tsx` 与

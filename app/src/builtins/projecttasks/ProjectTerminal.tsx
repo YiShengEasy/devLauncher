@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/controls";
 import {
   forwardRef,
   useEffect,
@@ -37,6 +38,7 @@ interface TerminalDataChunk {
 
 interface ProjectTerminalTab extends ProjectTerminalSessionRef {
   title: string;
+  restored?: boolean;
 }
 
 interface PendingTaskRun {
@@ -52,6 +54,9 @@ export interface ProjectTerminalHandle {
 
 interface ProjectTerminalProps {
   cwd: string;
+  taskMode?: boolean;
+  newSessionRequest?: number;
+  launch?: { spec: ShellSpec; title: string };
 }
 
 function makeSessionId(): string {
@@ -94,13 +99,14 @@ function shellFallback(): ShellSpec {
 }
 
 export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminalProps>(
-  function ProjectTerminal({ cwd }, ref) {
+  function ProjectTerminal({ cwd, taskMode, newSessionRequest, launch }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const terminalRef = useRef<Terminal | null>(null);
     const sessionIdRef = useRef<string | null>(null);
     const readyRef = useRef(false);
     const cwdRef = useRef(cwd);
     const tabsRef = useRef<ProjectTerminalTab[]>([]);
+    const launchSpecs = useRef(new Map<string, ShellSpec>());
     const pendingRunsRef = useRef(new Map<string, PendingTaskRun>());
     const [tabs, setTabs] = useState<ProjectTerminalTab[]>([]);
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -134,11 +140,14 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       },
     }), []);
 
-    useEffect(() => {
+    useEffect(() => () => {
       for (const [sessionId, pending] of pendingRunsRef.current) {
         pending.reject(new Error("项目已切换，任务未执行"));
         pendingRunsRef.current.delete(sessionId);
       }
+    }, [cwd, newSessionRequest, launch]);
+
+    useEffect(() => {
       const projectRoot = cwd.trim();
       if (!projectRoot) {
         setTabs([]);
@@ -148,12 +157,15 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       const stored = findProjectTerminalSessions(loadStoredSessions(), projectRoot)
         .map<ProjectTerminalTab>((session, index) => ({
           ...session,
+          restored: true,
           title: session.title || `终端 ${index + 1}`,
         }));
-      const nextTabs = stored.length ? stored : [makeTab(projectRoot, "终端 1")];
+      const fresh = newSessionRequest === undefined ? undefined : makeTab(projectRoot, launch?.title ?? `终端 ${stored.length + 1}`);
+      if (fresh && launch) launchSpecs.current.set(fresh.sessionId, launch.spec);
+      const nextTabs = fresh ? [...stored, fresh] : stored.length || taskMode ? stored : [makeTab(projectRoot, "终端 1")];
       setTabs(nextTabs);
-      setActiveSessionId(nextTabs[0].sessionId);
-    }, [cwd]);
+      setActiveSessionId(fresh?.sessionId ?? nextTabs[0]?.sessionId ?? null);
+    }, [cwd, newSessionRequest, launch, taskMode]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -205,6 +217,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
 
       let disposed = false;
       let initialized = false;
+      let exited = false;
       let currentOffset = 0;
       let pendingChunks: TerminalDataChunk[] = [];
       let listenerDisposers: Array<() => void> = [];
@@ -279,6 +292,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             setClearing(false);
           }),
           listen(`terminal-exit-${tab.sessionId}`, () => {
+            exited = true;
             forgetSession(tab.cwd, tab.sessionId);
             setTerminalReady(false);
             failPendingRun(new Error("终端进程在任务执行前退出"));
@@ -361,9 +375,17 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             return;
           }
 
-          // No backend snapshot means this is a new or stale persisted tab.
-          const [cmd, args] = await invoke<ShellSpec>("get_default_shell").catch(shellFallback);
+          // Browsing a task list must never start a shell for an expired tab.
+          if (taskMode && tab.restored) {
+            if (disposed) return;
+            forgetSession(tab.cwd, tab.sessionId);
+            setTabs(items => items.filter(item => item.sessionId !== tab.sessionId));
+            setActiveSessionId(tabsRef.current.find(item => item.sessionId !== tab.sessionId)?.sessionId ?? null);
+            return;
+          }
+          const [cmd, args] = launchSpecs.current.get(tab.sessionId) ?? await invoke<ShellSpec>("get_default_shell").catch(shellFallback);
           if (disposed) return;
+          launchSpecs.current.delete(tab.sessionId);
           await invoke("terminal_spawn", {
             sessionId: tab.sessionId,
             cmd,
@@ -376,9 +398,10 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             await invoke("terminal_kill", { sessionId: tab.sessionId }).catch(() => {});
             return;
           }
-          rememberSession(tab);
           initialized = true;
           flushPending();
+          if (exited) return;
+          rememberSession(tab);
           setTerminalReady(true);
           await sendPendingCommand();
           terminal.focus();
@@ -393,6 +416,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
 
       return () => {
         disposed = true;
+        rejectPendingRun(tab.sessionId, new Error("终端已切换，任务发送已取消"));
         readyRef.current = false;
         setReady(false);
         setStarting(false);
@@ -404,7 +428,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
         terminalRef.current = null;
         sessionIdRef.current = null;
       };
-    }, [activeSessionId, cwd]);
+    }, [activeSessionId, cwd, taskMode]);
 
     const addTerminalTab = () => {
       const projectRoot = cwd.trim();
@@ -418,11 +442,16 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       const target = tabsRef.current.find((tab) => tab.sessionId === sessionId);
       if (!target) return;
       rejectPendingRun(sessionId, new Error("终端标签已关闭，任务未执行"));
-      await invoke("terminal_kill", { sessionId }).catch(() => {});
+      try {
+        await invoke("terminal_kill", { sessionId });
+      } catch (error) {
+        terminalRef.current?.write(`\r\n[关闭终端失败] ${String(error)}\r\n`);
+        return;
+      }
       forgetSession(target.cwd, sessionId);
 
       let remaining = tabsRef.current.filter((tab) => tab.sessionId !== sessionId);
-      if (!remaining.length && cwdRef.current.trim()) {
+      if (!taskMode && !remaining.length && cwdRef.current.trim()) {
         remaining = [makeTab(cwdRef.current.trim(), "终端 1")];
       }
       setTabs(remaining);
@@ -432,6 +461,8 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
     };
 
     const activeTab = tabs.find((tab) => tab.sessionId === activeSessionId);
+
+    if (taskMode && !tabs.length) return null;
 
     const clearActiveTerminal = async () => {
       if (!activeSessionId || clearing) return;
@@ -456,15 +487,20 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             <span title={cwd}>{cwd || "未选择项目"}</span>
           </div>
           <div className="projecttasks-terminal-controls">
-            <button
+            {taskMode && <Button variant="danger" density="compact" type="button"
+              title="向当前终端发送 Ctrl+C" disabled={!activeSessionId || !ready}
+              onClick={() => void invoke("terminal_write", { sessionId: activeSessionId, data: toBase64("\x03") })
+                .catch(error => terminalRef.current?.write(`\r\n[中断失败] ${String(error)}\r\n`))}>
+              停止任务
+            </Button>}
+            <Button variant="ghost" density="compact"
               type="button"
-              className="projecttasks-terminal-clear"
               onClick={() => void clearActiveTerminal()}
               disabled={!activeSessionId || starting || clearing}
             >
               {clearing ? "清空中" : "清空"}
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost" density="compact"
               type="button"
               className="projecttasks-terminal-icon-button"
               onClick={addTerminalTab}
@@ -473,7 +509,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
               aria-label="新建终端标签"
             >
               <AddIcon size={13} decorative />
-            </button>
+            </Button>
           </div>
         </header>
         <div className="projecttasks-terminal-tabs" role="tablist" aria-label="终端标签">
@@ -483,17 +519,18 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
               className="projecttasks-terminal-tab"
               data-active={tab.sessionId === activeSessionId}
             >
-              <button
+              <Button variant="plain"
                 type="button"
                 role="tab"
                 aria-selected={tab.sessionId === activeSessionId}
+                disabled={starting}
                 className="projecttasks-terminal-tab-main"
                 onClick={() => setActiveSessionId(tab.sessionId)}
                 title={tab.title}
               >
                 {tab.title}
-              </button>
-              <button
+              </Button>
+              <Button variant="plain"
                 type="button"
                 className="projecttasks-terminal-tab-close"
                 onClick={() => void closeTerminalTab(tab.sessionId)}
@@ -501,7 +538,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
                 aria-label={`关闭 ${tab.title}`}
               >
                 <CloseIcon size={10} decorative />
-              </button>
+              </Button>
             </div>
           ))}
           {!tabs.length && <span className="projecttasks-terminal-tabs-empty">未选择项目</span>}

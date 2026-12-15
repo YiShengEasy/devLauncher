@@ -37,16 +37,6 @@ export interface ProjectProfile {
   repositoryHint?: string;
 }
 
-const EMPTY_DATA: ProjectTasksData = {
-  schemaVersion: 3,
-  projectProfiles: [],
-  projects: [],
-  taskFavorites: [],
-  configFavorites: [],
-  taskArgumentPresets: [],
-  lastRoot: "",
-};
-
 function localStorageData(): ProjectTasksData {
   return {
     schemaVersion: 3,
@@ -79,8 +69,9 @@ function normalizeData(data: Partial<ProjectTasksData> | null | undefined): Proj
   };
 }
 
-export async function loadProjectTasksData(): Promise<ProjectTasksData> {
+export async function loadProjectTasksData(migrate = true): Promise<ProjectTasksData> {
   const stored = normalizeData(await invoke<ProjectTasksData>("load_projecttasks_data"));
+  if (!migrate) return stored;
   const legacy = localStorageData();
   const migrated: ProjectTasksData = {
     schemaVersion: stored.schemaVersion,
@@ -99,15 +90,28 @@ export async function loadProjectTasksData(): Promise<ProjectTasksData> {
 
 export async function saveProjectTasksData(data: ProjectTasksData): Promise<void> {
   await invoke("save_projecttasks_data", { data: normalizeData(data) });
+  cacheProjectTasksData(data);
 }
 
+// Keep the legacy fallback in sync, including when the last favorite is removed.
+export function cacheProjectTasksData(data: ProjectTasksData) {
+  localStorage.setItem(PROJECT_HISTORY_STORAGE_KEY, JSON.stringify(data.projects));
+  localStorage.setItem(LEGACY_ROOT_STORAGE_KEY, data.lastRoot);
+  localStorage.setItem(PROJECT_TASK_FAVORITES_STORAGE_KEY, JSON.stringify(data.taskFavorites));
+  localStorage.setItem(PROJECT_CONFIG_FAVORITES_STORAGE_KEY, JSON.stringify(data.configFavorites));
+}
+
+// The native API persists the entire document. Never replace unrelated fields
+// with defaults when its read failed, or let two rapid updates race each other.
+let writes: Promise<unknown> = Promise.resolve();
 export async function updateProjectTasksData(
   patch: Partial<ProjectTasksData>,
 ): Promise<ProjectTasksData> {
-  const current = normalizeData(
-    await invoke<ProjectTasksData>("load_projecttasks_data").catch(() => EMPTY_DATA),
-  );
-  const next = normalizeData({ ...current, ...patch });
-  await saveProjectTasksData(next);
-  return next;
+  const update = writes.then(async () => {
+    const next = normalizeData({ ...await loadProjectTasksData(false), ...patch });
+    await saveProjectTasksData(next);
+    return next;
+  });
+  writes = update.catch(() => undefined);
+  return update;
 }

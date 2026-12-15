@@ -3,7 +3,7 @@ use crate::builtins::quickmemory::{
     quickmemory_data_path, read_quickmemory_data_from_path, write_quickmemory_data_to_path,
     QuickMemoryData,
 };
-use crate::config::{config_path, read_config_from_path, write_config_to_path};
+use crate::config::{atomic_write, config_path, lock_config, read_config_from_path};
 use crate::types::KeyboardConfig;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -301,7 +301,7 @@ fn backup_existing_file(path: &Path) -> Result<Option<PathBuf>, String> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
-        .as_secs();
+        .as_nanos();
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -443,10 +443,99 @@ pub fn sync_upload_snapshot(app: tauri::AppHandle) -> Result<CloudSyncSnapshotMe
     Ok(envelope.snapshot)
 }
 
+fn optional_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct RestoreJournal {
+    original_revision: u64,
+    memory_backup: Option<String>,
+}
+
+// Called with the configuration writer lock. keyboard.yaml is the commit point.
+pub(crate) fn recover_restore(config: &Path) -> Result<(), String> {
+    let journal_path = config.with_extension("yaml.restore");
+    let Some(bytes) = optional_bytes(&journal_path)? else {
+        return Ok(());
+    };
+    let journal: RestoreJournal = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let revision = crate::config::read_config_unlocked(config)?.revision;
+    if revision == journal.original_revision {
+        let memory = config.with_file_name("quickmemory_data.json");
+        if let Some(name) = journal.memory_backup {
+            let stamp = name
+                .strip_prefix("quickmemory_data.json.bak-")
+                .unwrap_or("");
+            if stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("恢复记录中的备份名称无效".into());
+            }
+            let saved = fs::read(config.with_file_name(name)).map_err(|e| e.to_string())?;
+            atomic_write(&memory, &saved)?;
+        } else if memory.try_exists().map_err(|e| e.to_string())? {
+            fs::remove_file(memory).map_err(|e| e.to_string())?;
+        }
+    } else if journal.original_revision.checked_add(1) != Some(revision) {
+        return Err("恢复记录与当前配置版本不符，请核对本机备份。".into());
+    }
+    fs::remove_file(journal_path).map_err(|e| e.to_string())
+}
+
+fn restore_files(
+    config_file: &Path,
+    expected_revision: u64,
+    prior_memory: Option<&[u8]>,
+    mut restored: KeyboardConfig,
+    mut memory: QuickMemoryData,
+) -> Result<(KeyboardConfig, Vec<String>), String> {
+    let quickmemory_file = config_file.with_file_name("quickmemory_data.json");
+    let lock = lock_config(config_file)?;
+    let current = read_config_from_path(config_file)?;
+    if current.revision != expected_revision
+        || optional_bytes(&quickmemory_file)?.as_deref() != prior_memory
+    {
+        return Err("恢复期间本机配置已更新，请重新检查快照。".into());
+    }
+    if current.schema_version > 2 || restored.schema_version > 2 {
+        return Err("此版本无法恢复新版键盘配置。".into());
+    }
+    restored.revision = current.revision.checked_add(1).ok_or("配置版本号溢出")?;
+    memory.projecttasks_data = None;
+    let keyboard_backup = backup_existing_file(config_file)?;
+    let memory_backup = backup_existing_file(&quickmemory_file)?;
+    let journal = RestoreJournal {
+        original_revision: current.revision,
+        memory_backup: memory_backup
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned()),
+    };
+    let bytes = serde_json::to_vec(&journal).map_err(|e| e.to_string())?;
+    atomic_write(&config_file.with_extension("yaml.restore"), &bytes)?;
+    let write_result = write_quickmemory_data_to_path(&quickmemory_file, &memory)
+        .and_then(|()| lock.write(&restored));
+    recover_restore(config_file)?;
+    write_result?;
+    let backups = [keyboard_backup, memory_backup]
+        .into_iter()
+        .flatten()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    Ok((restored, backups))
+}
+
 #[tauri::command]
 pub fn sync_restore_latest_snapshot(
     app: tauri::AppHandle,
 ) -> Result<CloudSyncRestoreResult, String> {
+    let config_file = config_path(&app);
+    let quickmemory_file = quickmemory_data_path(&app);
+    let expected_revision = read_config_from_path(&config_file)?.revision;
+    let prior_memory = optional_bytes(&quickmemory_file)?;
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
     let url = format!("{}/api/sync/snapshots/latest", settings.base_url);
@@ -462,23 +551,17 @@ pub fn sync_restore_latest_snapshot(
         return Err(format!("不支持的同步数据版本: {}", snapshot.schema_version));
     }
 
-    let config_file = config_path(&app);
-    let quickmemory_file = quickmemory_data_path(&app);
-    let mut backup_paths = Vec::new();
-
-    if let Some(path) = backup_existing_file(&config_file)? {
-        backup_paths.push(path.to_string_lossy().to_string());
-    }
-    if let Some(path) = backup_existing_file(&quickmemory_file)? {
-        backup_paths.push(path.to_string_lossy().to_string());
-    }
-    let mut quickmemory_data = snapshot.quickmemory_data;
-    // Never restore project paths or task records from a remote snapshot.
-    quickmemory_data.projecttasks_data = None;
+    let (restored, backup_paths) = restore_files(
+        &config_file,
+        expected_revision,
+        prior_memory.as_deref(),
+        snapshot.keyboard_config,
+        snapshot.quickmemory_data,
+    )?;
     let _ignored_projecttasks_data = snapshot.projecttasks_data;
-
-    write_config_to_path(&config_file, &snapshot.keyboard_config)?;
-    write_quickmemory_data_to_path(&quickmemory_file, &quickmemory_data)?;
+    if let Err(error) = crate::widget_sync::sync_widget_snapshot(&app, &restored) {
+        eprintln!("failed to sync widget shortcuts after restore: {error}");
+    }
 
     Ok(CloudSyncRestoreResult {
         snapshot: CloudSyncSnapshotMeta {
@@ -496,6 +579,63 @@ pub fn sync_restore_latest_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_checks_local_versions_and_backs_up_both_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("keyboard.yaml");
+        let memory = dir.path().join("quickmemory_data.json");
+        let old = br#"{"customItems":[]}"#;
+        fs::write(&memory, old).unwrap();
+        let mut local = crate::config::default_config();
+        local.revision = 7;
+        lock_config(&config).unwrap().write(&local).unwrap();
+        let mut remote = local.clone();
+        remote.revision = 900;
+        remote.theme.bg_color = "#ffffff".into();
+        assert!(restore_files(&config, 6, Some(old), remote.clone(), Default::default()).is_err());
+        assert!(restore_files(&config, 7, None, remote.clone(), Default::default()).is_err());
+        let (saved, backups) =
+            restore_files(&config, 7, Some(old), remote, Default::default()).unwrap();
+        assert_eq!(saved.revision, 8);
+        assert_eq!(
+            read_config_from_path(&config).unwrap().theme.bg_color,
+            "#ffffff"
+        );
+        assert_eq!(backups.len(), 2);
+        assert_eq!(fs::read(&backups[1]).unwrap(), old);
+        assert!(!config.with_extension("yaml.restore").exists());
+    }
+
+    #[test]
+    fn next_open_recovers_interruption_on_either_side_of_commit() {
+        for committed in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("keyboard.yaml");
+            let memory = dir.path().join("quickmemory_data.json");
+            fs::write(&memory, b"old").unwrap();
+            let mut local = crate::config::default_config();
+            local.revision = if committed { 5 } else { 4 };
+            lock_config(&config).unwrap().write(&local).unwrap();
+            let backup = backup_existing_file(&memory).unwrap().unwrap();
+            let journal = RestoreJournal {
+                original_revision: 4,
+                memory_backup: Some(backup.file_name().unwrap().to_str().unwrap().into()),
+            };
+            fs::write(
+                config.with_extension("yaml.restore"),
+                serde_json::to_vec(&journal).unwrap(),
+            )
+            .unwrap();
+            fs::write(&memory, b"new").unwrap();
+            read_config_from_path(&config).unwrap();
+            assert_eq!(
+                fs::read(memory).unwrap(),
+                if committed { b"new" } else { b"old" }
+            );
+            assert!(!config.with_extension("yaml.restore").exists());
+        }
+    }
 
     #[test]
     fn normalizes_base_url() {

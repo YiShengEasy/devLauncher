@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type WheelEvent } from "react";
+import { Button, Input } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CloseIcon } from "@/icons/controlIcons";
@@ -113,7 +114,7 @@ export function PinnedScreenshotApp() {
           <span style={{ color: "rgba(255,255,255,0.78)", fontSize: 11, fontWeight: 700 }}>
             {Math.round(scale * 100)}%
           </span>
-          <input
+          <Input
             aria-label="透明度"
             type="range"
             min={0.25}
@@ -123,25 +124,15 @@ export function PinnedScreenshotApp() {
             onChange={(event) => setOpacity(Number(event.target.value))}
             style={{ width: 72 }}
           />
-          <button
+          <Button
             title="关闭"
+            aria-label="关闭贴图"
+            density="compact"
             onClick={() => void appWindow.close()}
-            style={{
-              width: 28,
-              height: 28,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              border: "1px solid rgba(255,255,255,0.14)",
-              borderRadius: 8,
-              background: "rgba(255,255,255,0.08)",
-              color: "rgba(255,255,255,0.86)",
-              cursor: "pointer",
-              padding: 0,
-            }}
+            style={{ width: 26, padding: 0 }}
           >
             <CloseIcon size={16} />
-          </button>
+          </Button>
         </div>
       )}
     </div>

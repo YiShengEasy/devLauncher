@@ -1,3 +1,4 @@
+import { Button, Select } from "@/components/ui/controls";
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -127,7 +128,7 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
   const selected = visibleRuns.find((run) => run.id === selectedId) ?? visibleRuns.at(-1);
 
   const clearHistory = async () => {
-    if (!tauriRuntime || !window.confirm("清除已结束的运行记录？正在执行的任务会保留。")) return;
+    if (!tauriRuntime || scope !== "all" || !window.confirm("清除所有项目已结束的工作流记录？正在执行的任务会保留。")) return;
     try {
       await clearWorkflowRunHistory();
       await refresh();
@@ -139,6 +140,7 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
   const copySummary = async (run: WorkflowRun) => {
     const summary = [
       `工作流：${run.workflowName}`,
+      ...(run.operationsLaunch ? [`启动环境：${run.operationsLaunch.name}`] : []),
       `状态：${statusLabel(run.status)}`,
       `启动：${formatTime(run.startedAt)}`,
       `耗时：${durationLabel(run)}`,
@@ -158,26 +160,26 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
       <aside className="projectruns-list">
         <div className="projectruns-toolbar">
           <div className="projectruns-scope" role="tablist" aria-label="运行记录范围">
-            <button type="button" data-active={scope === "current"} disabled={!projectId} onClick={() => setScope("current")}>当前项目</button>
-            <button type="button" data-active={scope === "all"} onClick={() => setScope("all")}>全部</button>
+            <Button variant="ghost" density="compact" type="button" data-active={scope === "current"} disabled={!projectId} onClick={() => setScope("current")}>当前项目</Button>
+            <Button variant="ghost" density="compact" type="button" data-active={scope === "all"} onClick={() => setScope("all")}>全部</Button>
           </div>
-          <select className="projectruns-filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} aria-label="运行状态">
+          <Select density="compact" className="projectruns-filter" value={statusFilter} onValueChange={value => setStatusFilter(value as typeof statusFilter)} aria-label="运行状态">
             <option value="all">全部状态</option>
             <option value="active">进行中</option>
             <option value="succeeded">已完成</option>
             <option value="failed">失败/中断</option>
-          </select>
-          <select className="projectruns-filter" value={triggerFilter} onChange={(event) => setTriggerFilter(event.target.value as typeof triggerFilter)} aria-label="启动方式">
+          </Select>
+          <Select density="compact" className="projectruns-filter" value={triggerFilter} onValueChange={value => setTriggerFilter(value as typeof triggerFilter)} aria-label="启动方式">
             <option value="all">全部启动</option>
             <option value="manual">手动</option>
             <option value="step">单步</option>
             <option value="schedule">定时</option>
-          </select>
-          <button type="button" className="projectruns-clear" onClick={() => void clearHistory()} disabled={!tauriRuntime || runs.length === 0}>清除</button>
+          </Select>
+          {scope === "all" && <Button variant="danger" density="compact" type="button" onClick={() => void clearHistory()} disabled={!tauriRuntime || runs.length === 0}>清除全部</Button>}
         </div>
         <div className="projecttasks-scroll projectruns-scroll">
           {[...visibleRuns].reverse().map((run) => (
-            <button
+            <Button variant="plain"
               type="button"
               className="projectruns-row"
               data-active={selected?.id === run.id}
@@ -187,11 +189,11 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
             >
               <span className="projectruns-status-dot" />
               <span className="projectruns-row-copy">
-                <strong>{run.workflowName}</strong>
+                <strong>{run.workflowName}{run.operationsLaunch && ` · ${run.operationsLaunch.name}`}</strong>
                 <small>{formatTime(run.startedAt)} · {durationLabel(run)}</small>
               </span>
               <span className="projectruns-status">{statusLabel(run.status)}</span>
-            </button>
+            </Button>
           ))}
           {visibleRuns.length === 0 && (
             <div className="projectruns-empty">暂无运行记录。通过“保存为工作流”执行项目任务后，记录会显示在这里。</div>
@@ -204,12 +206,13 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
             <header>
               <div>
                 <h2>{selected.workflowName}</h2>
+                {selected.operationsLaunch && <span>启动环境 · {selected.operationsLaunch.name}</span>}
                 <p>{formatTime(selected.startedAt)} · {durationLabel(selected)}</p>
               </div>
               <div className="projectruns-actions">
-                <button type="button" onClick={() => void copySummary(selected)}>复制摘要</button>
+                <Button type="button" onClick={() => void copySummary(selected)}>复制摘要</Button>
                 {ACTIVE_STATUSES.has(selected.status) && (
-                  <button type="button" data-danger="true" onClick={() => void cancelWorkflowRun(selected.id)}>取消运行</button>
+                  <Button variant="danger" type="button" onClick={() => void cancelWorkflowRun(selected.id)}>取消运行</Button>
                 )}
               </div>
             </header>

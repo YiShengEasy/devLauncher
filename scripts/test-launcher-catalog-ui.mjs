@@ -1,0 +1,139 @@
+// Run against a Vite build. All projects, key bindings and Tauri calls stay in memory.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve, sep } from "node:path";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const dist = resolve(process.argv[2] ?? "app/dist");
+const origin = "https://launcher.invalid";
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+try {
+  const page = await browser.newPage({ viewport: { width: 860, height: 520 }, serviceWorkers: "block" });
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    const file = resolve(dist, "." + url.pathname);
+    if (url.origin !== origin || !file.startsWith(dist + sep)) return route.abort();
+    return route.fulfill({ path: file });
+  });
+  await page.addInitScript(() => {
+    const label = new URLSearchParams(location.search).get("entry") ?? "main";
+    const base = { workflowId: "demo", group: "演示", color: "blue", favorite: false, services: [] };
+    const projects = [
+      { ...base, id: "atlas-test", name: "Atlas", environment: "test", ports: [8888], favorite: true },
+      { ...base, id: "atlas-prod", name: "Atlas API", environment: "production", ports: [9001] },
+      { ...base, id: "boreal", name: "Boreal", environment: "test", ports: [8888] },
+    ];
+    let config = {
+      pages: [{ name: "开发", keys: {
+        Q: { type: "builtin", name: "令牌生成器", feature: "totp" },
+        E: { type: "builtin", name: "格式工具", feature: "json" },
+      } }],
+      workflows: [{ id: "demo", name: "示例服务", enabled: true, steps: [] }],
+    };
+    window.calls = [];
+    window.unexpected = [];
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label }, currentWebview: { label } },
+      transformCallback: () => 1,
+      async invoke(cmd, args) {
+        window.calls.push([cmd, args]);
+        switch (cmd) {
+          case "load_config": return structuredClone(config);
+          case "get_window_pin_state": return { label, supported: true, pinned: false };
+          case "plugin:event|listen": return 1;
+          case "plugin:event|unlisten":
+          case "plugin:window|hide":
+          case "show_operations_window":
+          case "toggle_json_helper_window": return;
+          case "list_installed_plugins": return [];
+          case "operations_load": return { revision: 1, projects: structuredClone(projects) };
+          case "operations_recent_failures": return [
+            { projectId: "boreal", runId: "run-2", startedAt: Date.now() },
+            { projectId: "atlas-test", runId: "run-1", startedAt: Date.now() - 5000 },
+          ];
+          case "sync_global_binding_shortcuts": return [];
+          case "set_binding_workspace_mode": return;
+          case "save_config":
+            if (label === "main") return config = structuredClone(args.config);
+            break;
+        }
+        // Capture even rejected calls caught by the UI. Search must never start or probe a service.
+        window.unexpected.push(cmd);
+        throw new Error("Unexpected command " + cmd);
+      },
+    };
+  });
+  const calls = cmd => page.evaluate(name => window.calls.filter(([c]) => c === name).map(([, args]) => args), cmd);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const result = id => page.locator(`button[data-result-id="${id}"]`);
+  const snapshot = async name => {
+    if (process.env.LAUNCHER_PREVIEWS_DIR) await page.screenshot({
+      path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, name + ".png"), animations: "disabled",
+    });
+  };
+
+  await page.goto(origin + "/index.html?entry=search");
+  const input = page.getByLabel("搜索项目、工具或键位", { exact: true });
+  await result("project:atlas-test").waitFor();
+  await snapshot("launcher");
+  await input.fill("Atlas");
+  await result("project:boreal").waitFor({ state: "detached" });
+  await result("project:atlas-prod").waitFor();
+  await input.fill("atlas 测试 8888");
+  await result("project:atlas-prod").waitFor({ state: "detached" });
+  await result("project:atlas-test").waitFor();
+  assert.equal(await result("project:boreal").count(), 0);
+  assert.deepEqual(await calls("operations_recent_failures"), []);
+  assert.deepEqual(await calls("show_operations_window"), []);
+  await input.press("Enter");
+  assert.deepEqual(await calls("show_operations_window"), [{ projectId: "atlas-test" }]);
+  await button("最近失败").click();
+  await result("failure:boreal:run-2").waitFor();
+  await result("failure:atlas-test:run-1").waitFor();
+  await input.fill("Atlas 最近失败");
+  await result("failure:boreal:run-2").waitFor({ state: "detached" });
+  await result("failure:atlas-test:run-1").click();
+  assert.equal((await calls("operations_recent_failures")).length, 1);
+  assert.deepEqual(await calls("show_operations_window"), [
+    { projectId: "atlas-test" }, { projectId: "atlas-test", runId: "run-1" },
+  ]);
+  await button("全部工具").click();
+  await result("builtin:json").waitFor();
+  await snapshot("tools");
+  await input.fill("格式工具");
+  assert.equal(await result("builtin:json").count(), 1);
+  await result("builtin:json").click();
+  assert.equal((await calls("toggle_json_helper_window")).length, 1);
+  assert.equal((await calls("plugin:window|hide")).length, 3);
+  assert.deepEqual(await page.evaluate(() => window.unexpected), []);
+
+  await page.setViewportSize({ width: 920, height: 540 });
+  await page.goto(origin + "/index.html");
+  await button("项目工作台").click();
+  await snapshot("keyboard");
+  const key = page.getByRole("button", { name: /^Q\b/ });
+  await key.click({ button: "right" });
+  await page.setViewportSize({ width: 980, height: 680 });
+  const group = page.getByRole("radiogroup", { name: "内置工具" });
+  await group.waitFor();
+  assert.ok(await group.getByRole("radio", { name: "令牌生成器" }).isChecked());
+  await snapshot("binding");
+  await group.getByText("项目工作台", { exact: true }).click();
+  await button("保存").click();
+  await group.waitFor({ state: "detached" });
+  const [save] = await calls("save_config");
+  assert.equal(save.base.pages[0].keys.Q.feature, "totp");
+  assert.deepEqual(save.config.pages[0].keys.Q, { type: "builtin", feature: "operations", name: "项目工作台" });
+  assert.deepEqual(save.config.pages[0].keys.E, save.base.pages[0].keys.E);
+  await page.keyboard.press("q");
+  assert.equal((await calls("show_operations_window")).length, 2);
+  assert.deepEqual(await page.evaluate(() => window.unexpected), []);
+  assert.deepEqual(errors, []);
+  console.log("PASS project and failure search, lazy history, tool aliases, no service execution, keyboard binding and launch.");
+} finally {
+  await browser.close();
+}

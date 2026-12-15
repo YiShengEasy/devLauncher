@@ -3,59 +3,31 @@ import type { LauncherActionRecord } from "./actionIndex";
 const STORAGE_KEY = "devlauncher.recentActions";
 const MAX_RECENT = 20;
 
-function serializableRecord(record: LauncherActionRecord): LauncherActionRecord {
-  return {
-    id: record.id,
-    title: record.title,
-    subtitle: record.subtitle,
-    source: record.source,
-    actionKind: record.actionKind,
-    action: record.action,
-    builtinFeature: record.builtinFeature,
-    keywords: record.keywords,
-    pageName: record.pageName,
-    keyId: record.keyId,
-    lastUsedAt: record.lastUsedAt,
-  };
-}
+export type RecentAction = Pick<LauncherActionRecord, "id" | "title" | "lastUsedAt">;
 
-function isLauncherActionRecord(item: unknown): item is LauncherActionRecord {
-  return (
-    typeof item === "object" &&
-    item !== null &&
-    typeof (item as LauncherActionRecord).id === "string" &&
-    typeof (item as LauncherActionRecord).title === "string" &&
-    Array.isArray((item as LauncherActionRecord).keywords)
-  );
-}
-
-export function loadRecentActions(): LauncherActionRecord[] {
+// Read old full records as hints only. Commands, arguments and project metadata
+// always come from the current catalog, even for an existing installation.
+export function loadRecentActions(): RecentAction[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-
-    return parsed.filter(isLauncherActionRecord).slice(0, MAX_RECENT);
+    const items: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+    if (!Array.isArray(items)) return [];
+    return items.filter(item => typeof item?.id === "string" && typeof item.title === "string"
+      && Number.isFinite(item.lastUsedAt)).slice(0, MAX_RECENT)
+      .map(({ id, title, lastUsedAt }) => ({ id, title, lastUsedAt }));
   } catch {
     return [];
   }
 }
 
-export function saveRecentActions(records: LauncherActionRecord[]): void {
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(records.slice(0, MAX_RECENT).map(serializableRecord)),
-  );
-}
-
 export function recordRecentAction(record: LauncherActionRecord): void {
-  const stamped = serializableRecord({ ...record, lastUsedAt: Date.now() });
+  if (record.runId) return;
   const next = [
-    stamped,
-    ...loadRecentActions().filter((item) => item.id !== stamped.id),
+    { id: record.id, title: record.title, lastUsedAt: Date.now() },
+    ...loadRecentActions().filter(item => item.id !== record.id),
   ].slice(0, MAX_RECENT);
-
-  saveRecentActions(next);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch (error) {
+    console.warn("[DevLauncher] 保存最近使用失败", error);
+  }
 }

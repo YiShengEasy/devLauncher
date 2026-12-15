@@ -20,6 +20,7 @@ export interface BuiltinManifest {
   id: string;
   name: string;
   description: string;
+  keywords?: readonly string[];
   emoji: string;
   window: BuiltinWindowConfig;
 }

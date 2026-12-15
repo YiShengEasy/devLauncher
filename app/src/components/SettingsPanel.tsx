@@ -1,9 +1,10 @@
+import { Button, Input, Switch, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabledApi } from "@tauri-apps/plugin-autostart";
 import type { CSSProperties } from "react";
-import { loadConfig, saveConfig } from "@/api/config";
+import { loadConfig } from "@/api/config";
 import { THEME_CONFIG_CHANGED_EVENT } from "@/api/theme";
 import {
   generateCloudSyncKey,
@@ -16,6 +17,7 @@ import {
 } from "@/api/cloudSync";
 import { ActionIcon } from "@/components/ActionIcon";
 import { BindingModal } from "@/components/BindingModal";
+import { CodexRemoteSettings } from "@/components/CodexRemoteSettings";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { PluginCenter } from "@/components/PluginCenter";
@@ -24,8 +26,8 @@ import { buildKeyboardActionRecords } from "@/launcher/actionIndex";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
-import { getGlobalShortcutLabels } from "@/platform/shortcuts";
-import { useKeyboardStore } from "@/store/useKeyboardStore";
+import { getGlobalShortcutLabels, isMacPlatform } from "@/platform/shortcuts";
+import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { ACTION_TYPE_META, DEFAULT_THEME, PET_CUSTOM_ACTION_SLOT_COUNT } from "@/types/actions";
 import type { Action, KeyId, KeyMap, KeyboardConfig, ThemeConfig, UrlAction, WidgetShortcut } from "@/types/actions";
 
@@ -75,7 +77,12 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
   },
 ];
 
-type SettingsSection = "appearance" | "widget" | "webaccounts" | "entries" | "cloudSync" | "plugins";
+type SettingsSection = "appearance" | "widget" | "webaccounts" | "entries" | "cloudSync" | "plugins" | "codexRemote";
+
+interface DesktopEntries {
+  island: boolean;
+  petOnStartup: boolean;
+}
 
 interface WebAccountEntry {
   id: string;
@@ -106,8 +113,8 @@ interface ConfirmRequest {
 }
 
 const LABEL: CSSProperties = {
-  fontSize: 11,
-  color: "rgba(255,255,255,0.5)",
+  fontSize: "var(--dl-font-size-sm)",
+  color: "rgba(255,255,255,0.68)",
   fontWeight: 500,
   marginBottom: 4,
 };
@@ -117,29 +124,6 @@ const ROW: CSSProperties = {
   alignItems: "center",
   gap: 8,
   marginBottom: 12,
-};
-
-const INPUT: CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  padding: "7px 9px",
-  borderRadius: 7,
-  border: "1px solid rgba(255,255,255,0.13)",
-  background: "rgba(255,255,255,0.06)",
-  color: "rgba(255,255,255,0.86)",
-  outline: "none",
-  fontSize: 12,
-};
-
-const BUTTON: CSSProperties = {
-  padding: "6px 10px",
-  borderRadius: 7,
-  border: "1px solid rgba(255,255,255,0.13)",
-  background: "rgba(255,255,255,0.07)",
-  color: "rgba(255,255,255,0.72)",
-  cursor: "pointer",
-  fontSize: 12,
-  fontWeight: 600,
 };
 
 const panelStyle: CSSProperties = {
@@ -192,14 +176,6 @@ function editStateFromAction(action: UrlAction): EditState {
   };
 }
 
-async function persistConfig(next: KeyboardConfig) {
-  useKeyboardStore.setState((state) => ({
-    config: next,
-    theme: next.theme ?? state.theme,
-  }));
-  await saveConfig(next);
-}
-
 export function SettingsPanel({
   onClose,
   showWindowPin = true,
@@ -209,7 +185,6 @@ export function SettingsPanel({
 }) {
   const config = useKeyboardStore((s) => s.config);
   const theme = useKeyboardStore((s) => s.theme);
-  const setTheme = useKeyboardStore((s) => s.setTheme);
   const shortcutLabels = getGlobalShortcutLabels();
   const [activeSection, setActiveSection] = useState<SettingsSection>("appearance");
   const webAccounts = useMemo(() => getWebAccountEntries(config), [config]);
@@ -230,13 +205,16 @@ export function SettingsPanel({
   const [cloudSyncBackups, setCloudSyncBackups] = useState<string[]>([]);
   const [isAutostartEnabled, setIsAutostartEnabled] = useState(false);
   const [isAutostartLoading, setIsAutostartLoading] = useState(true);
+  const [desktopEntries, setDesktopEntries] = useState<DesktopEntries | null>(null);
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [entryError, setEntryError] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || confirmRequest || petMenuEditIndex !== null) return;
+      if (event.key !== "Escape" || event.defaultPrevented || isSelectPopupTarget(event.target) || confirmRequest || petMenuEditIndex !== null) return;
       event.preventDefault();
       onClose();
     };
@@ -257,6 +235,14 @@ export function SettingsPanel({
 
   useEffect(() => {
     let cancelled = false;
+
+    invoke<DesktopEntries>("get_desktop_entries")
+      .then((settings) => {
+        if (!cancelled) setDesktopEntries(settings);
+      })
+      .catch((error) => {
+        if (!cancelled) setEntryError(`读取桌面入口失败，${String(error)}`);
+      });
 
     isAutostartEnabledApi()
       .then((enabled) => {
@@ -299,13 +285,12 @@ export function SettingsPanel({
   }, []);
 
   const persistTheme = (partial: Partial<ThemeConfig>) => {
-    const nextTheme = { ...theme, ...partial };
-    setTheme(partial);
-    void emit(THEME_CONFIG_CHANGED_EVENT, nextTheme);
-    setTimeout(async () => {
-      const cfg = useKeyboardStore.getState().config;
-      if (cfg) await saveConfig(cfg);
-    }, 0);
+    const base = useKeyboardStore.getState().config;
+    if (!base) return;
+    const nextTheme = { ...theme, ...base.theme, ...partial };
+    void persistKeyboardEdit(base, { ...base, theme: nextTheme })
+      .then((saved) => emit(THEME_CONFIG_CHANGED_EVENT, saved.theme))
+      .catch((error) => setStatus(String(error)));
   };
 
   const petMenuActions = useMemo(
@@ -337,14 +322,14 @@ export function SettingsPanel({
       },
     };
 
-    await persistConfig(nextConfig);
+    await persistKeyboardEdit(config, nextConfig);
     await emit("pet-menu-config-changed", nextActions);
     setStatus(action ? "宠物菜单已更新。" : "宠物菜单绑定已清空。");
   }
 
   async function persistWidgetShortcuts(shortcuts: WidgetShortcut[]) {
     if (!config) return;
-    await persistConfig({
+    await persistKeyboardEdit(config, {
       ...config,
       widget: { shortcuts },
     });
@@ -369,15 +354,22 @@ export function SettingsPanel({
     void persistWidgetShortcuts(next).catch((error) => setStatus(String(error)));
   }
 
-  const applyPreset = (preset: VisualThemePreset) => {
-    const nextTheme = { ...theme, ...preset };
-    setTheme(nextTheme);
-    void emit(THEME_CONFIG_CHANGED_EVENT, nextTheme);
-    setTimeout(async () => {
-      const cfg = useKeyboardStore.getState().config;
-      if (cfg) await saveConfig(cfg);
-    }, 0);
-  };
+  async function updateDesktopEntry(entry: keyof DesktopEntries, enabled: boolean) {
+    setSavingEntry(true);
+    setEntryError("");
+    try {
+      setDesktopEntries(await invoke<DesktopEntries>("set_desktop_entry", { entry, enabled }));
+    } catch (error) {
+      setEntryError(`更改桌面入口失败，${String(error)}`);
+    } finally {
+      setSavingEntry(false);
+    }
+  }
+
+  function entrySwitch(entry: keyof DesktopEntries, label: string) {
+    return <Switch label={label} checked={desktopEntries?.[entry] ?? false}
+      disabled={!desktopEntries || savingEntry} onCheckedChange={enabled => void updateDesktopEntry(entry, enabled)} />;
+  }
 
   const setPetCodexEnabled = async (enabled: boolean) => {
     if (!config) return;
@@ -394,8 +386,8 @@ export function SettingsPanel({
         },
       },
     };
+    await persistKeyboardEdit(config, next);
     writePetCodexEnabled(enabled);
-    await persistConfig(next);
     setStatus(enabled ? "Codex 联动已开启。未检测到状态事件时，宠物会显示未连接。" : "Codex 联动已关闭。");
   };
 
@@ -590,7 +582,7 @@ export function SettingsPanel({
     const page = { ...pages[entry.pageIndex], keys: { ...pages[entry.pageIndex].keys } };
     page.keys[entry.keyId] = { action: nextAction };
     pages[entry.pageIndex] = page;
-    await persistConfig({ ...config, pages });
+    await persistKeyboardEdit(config, { ...config, pages });
     setEditState({ ...nextState, password: "" });
     setStatus("已保存。");
   };
@@ -615,7 +607,7 @@ export function SettingsPanel({
     const page = { ...pages[entry.pageIndex], keys: { ...pages[entry.pageIndex].keys } };
     page.keys[entry.keyId] = { action: nextAction };
     pages[entry.pageIndex] = page;
-    await persistConfig({ ...config, pages });
+    await persistKeyboardEdit(config, { ...config, pages });
     setStatus("密码已清除。");
     setConfirmRequest(null);
   };
@@ -649,7 +641,7 @@ export function SettingsPanel({
     const page = { ...pages[entry.pageIndex], keys: { ...pages[entry.pageIndex].keys } };
     page.keys[entry.keyId] = { action: null };
     pages[entry.pageIndex] = page;
-    await persistConfig({ ...config, pages });
+    await persistKeyboardEdit(config, { ...config, pages });
     setEditingId(null);
     setEditState(null);
     setStatus("绑定已移除。");
@@ -681,54 +673,11 @@ export function SettingsPanel({
         width: "100%",
         height: "100%",
         display: "grid",
-        gridTemplateColumns: "132px 1fr",
+        gridTemplateColumns: "132px minmax(0, 1fr)",
         overflow: "hidden",
         boxSizing: "border-box",
       }}
     >
-      <style>{`
-        .settings-panel input[type="range"] {
-          -webkit-appearance: none;
-          appearance: none;
-          background: transparent;
-          padding: 0 !important;
-          border: none !important;
-          outline: none !important;
-          box-shadow: none !important;
-          height: 14px;
-          min-height: 14px;
-        }
-        .settings-panel input[type="range"]::-webkit-slider-thumb {
-          -webkit-appearance: none;
-          width: 14px;
-          height: 14px;
-          border-radius: 50%;
-          background: #3b82f6;
-          cursor: pointer;
-          margin-top: -5px;
-          border: 2px solid rgba(255,255,255,0.9);
-          box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-        }
-        .settings-panel input[type="range"]::-webkit-slider-runnable-track {
-          height: 4px;
-          border-radius: 2px;
-          background: rgba(255,255,255,0.12);
-        }
-        .settings-panel input[type="color"] {
-          padding: 0 !important;
-          border: none !important;
-          background: none !important;
-          box-shadow: none !important;
-          outline: none !important;
-          -webkit-appearance: none;
-          appearance: none;
-          cursor: pointer;
-        }
-        .settings-panel input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-        .settings-panel input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
-        .settings-panel button { font-family: inherit; }
-      `}</style>
-
       <aside
         style={{
           padding: 12,
@@ -736,7 +685,7 @@ export function SettingsPanel({
           background: "rgba(0,0,0,0.10)",
         }}
       >
-        <div style={{ fontSize: 13, fontWeight: 800, color: "rgba(255,255,255,0.86)", marginBottom: 12 }}>
+        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "rgba(255,255,255,0.86)", marginBottom: 12 }}>
           设置
         </div>
 	        {[
@@ -745,14 +694,15 @@ export function SettingsPanel({
 	          ["webaccounts", "网页账号"],
 	          ["entries", "入口"],
 	          ["cloudSync", "云同步"],
+	          ["codexRemote", "Codex 远程访问"],
 	          ["plugins", "插件"],
 	        ].map(([id, label]) => (
-          <button
+          <Button variant="plain" aria-pressed={activeSection === id}
             key={id}
             onClick={() => setActiveSection(id as SettingsSection)}
             style={{
               width: "100%",
-              padding: "8px 10px",
+              padding: id === "codexRemote" ? "8px 6px" : "8px 10px",
               marginBottom: 6,
               borderRadius: 8,
               border: "1px solid rgba(255,255,255,0.08)",
@@ -760,12 +710,12 @@ export function SettingsPanel({
               color: activeSection === id ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.58)",
               cursor: "pointer",
               textAlign: "left",
-              fontSize: 12,
+              fontSize: "var(--dl-font-size-sm)",
               fontWeight: 700,
             }}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </aside>
 
@@ -781,7 +731,7 @@ export function SettingsPanel({
             borderBottom: "1px solid rgba(255,255,255,0.08)",
           }}
         >
-          <div style={{ fontSize: 13, fontWeight: 800, color: "rgba(255,255,255,0.84)" }}>
+          <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "rgba(255,255,255,0.84)" }}>
 	            {activeSection === "appearance"
 	              ? "外观设置"
 	              : activeSection === "widget"
@@ -790,6 +740,8 @@ export function SettingsPanel({
 	                ? "入口设置"
 	                : activeSection === "cloudSync"
 	                  ? "云端同步"
+	                  : activeSection === "codexRemote"
+	                    ? "Codex 远程访问"
 	                  : activeSection === "plugins"
 	                    ? "插件中心"
 	                    : "URL 与账号密码本"}
@@ -800,19 +752,20 @@ export function SettingsPanel({
         <div ref={contentRef} className="motion-scroll-area" style={{ padding: 14, minHeight: 0 }}>
           {activeSection === "appearance" ? (
             <>
+              {status && <div role="status">{status}</div>}
               <div style={LABEL}>预设主题</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {THEME_PRESETS.map((preset) => (
-                  <button key={preset.name} onClick={() => applyPreset(preset.theme)} style={BUTTON}>
+                  <Button key={preset.name} onClick={() => persistTheme(preset.theme)}>
                     {preset.name}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
               <div style={LABEL}>背景色</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {PRESET_COLORS.map((color) => (
-                  <button
+                  <Button variant="plain" aria-pressed={theme.bgColor === color}
                     key={color}
                     onClick={() => persistTheme({ bgColor: color })}
                     style={{
@@ -820,7 +773,7 @@ export function SettingsPanel({
                       height: 24,
                       borderRadius: 6,
                       background: color,
-                      border: theme.bgColor === color ? "2px solid #60a5fa" : "1px solid rgba(255,255,255,0.16)",
+                      border: theme.bgColor === color ? "2px solid var(--dl-focus)" : "1px solid rgba(255,255,255,0.16)",
                       cursor: "pointer",
                     }}
                     aria-label={`背景色 ${color}`}
@@ -840,8 +793,8 @@ export function SettingsPanel({
                     justifyContent: "center",
                   }}
                 >
-                  <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>+</span>
-                  <input
+                  <span style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.60)" }}>+</span>
+                  <Input aria-label="自定义背景色"
                     type="color"
                     value={theme.bgColor}
                     onChange={(event) => persistTheme({ bgColor: event.target.value })}
@@ -852,84 +805,47 @@ export function SettingsPanel({
 
               <div style={LABEL}>背景透明度</div>
               <div style={ROW}>
-                <input type="range" min={0.1} max={1} step={0.02} value={theme.bgOpacity} onChange={(event) => persistTheme({ bgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "monospace" }}>{Math.round(theme.bgOpacity * 100)}%</span>
+                <Input aria-label="背景透明度" type="range" min={0.1} max={1} step={0.02} value={theme.bgOpacity} onChange={(event) => persistTheme({ bgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.bgOpacity * 100)}%</span>
               </div>
 
               <div style={LABEL}>模糊强度</div>
               <div style={ROW}>
-                <input type="range" min={0} max={60} step={2} value={theme.blurRadius} onChange={(event) => persistTheme({ blurRadius: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "monospace" }}>{theme.blurRadius}px</span>
+                <Input aria-label="模糊强度" type="range" min={0} max={60} step={2} value={theme.blurRadius} onChange={(event) => persistTheme({ blurRadius: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{theme.blurRadius}px</span>
               </div>
 
               <div style={LABEL}>边框色</div>
               <div style={{ ...ROW, marginBottom: 14 }}>
-                <input type="color" value={theme.borderColor.slice(0, 7)} onChange={(event) => persistTheme({ borderColor: event.target.value + "1a" })} style={{ width: 24, height: 24, borderRadius: 6 }} />
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.45)", fontFamily: "monospace" }}>{theme.borderColor.slice(0, 7)}</span>
+                <Input aria-label="边框色" type="color" value={theme.borderColor.slice(0, 7)} onChange={(event) => persistTheme({ borderColor: event.target.value + "1a" })} style={{ width: 24, height: 24, borderRadius: 6 }} />
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", fontFamily: "var(--dl-mono)" }}>{theme.borderColor.slice(0, 7)}</span>
               </div>
 
               <div style={LABEL}>空键背景透明度</div>
               <div style={ROW}>
-                <input type="range" min={0} max={0.3} step={0.01} value={theme.keyBgOpacity} onChange={(event) => persistTheme({ keyBgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "monospace" }}>{Math.round(theme.keyBgOpacity * 100)}%</span>
+                <Input aria-label="空键背景透明度" type="range" min={0} max={0.3} step={0.01} value={theme.keyBgOpacity} onChange={(event) => persistTheme({ keyBgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.keyBgOpacity * 100)}%</span>
               </div>
 
               <div style={LABEL}>按键图标文字</div>
               <div style={{ ...ROW, justifyContent: "space-between", marginBottom: 2 }}>
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,0.62)" }}>
-                  显示图标下方的名称
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={theme.showKeyLabels}
-                  aria-label="显示图标下方的名称"
-                  onClick={() => persistTheme({ showKeyLabels: !theme.showKeyLabels })}
-                  style={{
-                    width: 38,
-                    height: 22,
-                    padding: 2,
-                    borderRadius: 11,
-                    border: theme.showKeyLabels
-                      ? "1px solid rgba(96,165,250,0.72)"
-                      : "1px solid rgba(255,255,255,0.16)",
-                    background: theme.showKeyLabels
-                      ? "rgba(59,130,246,0.58)"
-                      : "rgba(255,255,255,0.07)",
-                    boxShadow: "inset 0 1px 2px rgba(0,0,0,0.24)",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: theme.showKeyLabels ? "flex-end" : "flex-start",
-                    flexShrink: 0,
-                  }}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 16,
-                      height: 16,
-                      borderRadius: "50%",
-                      background: theme.showKeyLabels ? "#f8fbff" : "rgba(255,255,255,0.62)",
-                      boxShadow: "0 2px 5px rgba(0,0,0,0.3)",
-                    }}
-                  />
-                </button>
+                <Switch label="显示图标下方的名称" checked={theme.showKeyLabels}
+                  onCheckedChange={showKeyLabels => persistTheme({ showKeyLabels })} />
               </div>
             </>
           ) : activeSection === "widget" ? (
             <section className="motion-list" style={{ padding: 2 }}>
-              <h2 style={{ margin: "0 0 8px", fontSize: 16 }}>小组件快捷入口</h2>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.48)", lineHeight: 1.65, marginBottom: 12 }}>
+              <h2 style={{ margin: "0 0 8px", fontSize: "var(--dl-title)" }}>小组件快捷入口</h2>
+              <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.65, marginBottom: 12 }}>
                 从虚拟键盘已有绑定中任意选择。小、中、大尺寸分别最多显示 4、8、16 个；超出部分仍会保存，可通过调整顺序决定优先显示。
               </div>
 
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
                   已选择 · {widgetShortcuts.length}
                 </div>
                 {widgetShortcuts.length === 0 ? (
-                  <div style={{ padding: "12px 4px", fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
+                  <div style={{ padding: "12px 4px", fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
                     尚未选择。请从下方绑定列表添加。
                   </div>
                 ) : (
@@ -955,17 +871,17 @@ export function SettingsPanel({
                         >
                           <ActionIcon action={record.action} size={28} />
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 11, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <div style={{ fontSize: "var(--dl-caption)", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {record.title}
                             </div>
-                            <div style={{ marginTop: 3, fontSize: 10, color: "rgba(255,255,255,0.42)" }}>
+                            <div style={{ marginTop: 3, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
                               {record.subtitle}
                             </div>
                           </div>
                           <div style={{ display: "flex", gap: 5 }}>
-                            <button type="button" aria-label="上移" disabled={index === 0} onClick={() => moveWidgetShortcut(index, -1)} style={{ ...BUTTON, padding: "4px 7px" }}>↑</button>
-                            <button type="button" aria-label="下移" disabled={index === widgetShortcuts.length - 1} onClick={() => moveWidgetShortcut(index, 1)} style={{ ...BUTTON, padding: "4px 7px" }}>↓</button>
-                            <button type="button" onClick={() => toggleWidgetShortcut(shortcut.pageIndex, shortcut.keyId)} style={{ ...BUTTON, padding: "4px 7px", color: "rgba(248,113,113,0.9)" }}>移除</button>
+                            <Button density="compact" type="button" aria-label="上移" disabled={index === 0} onClick={() => moveWidgetShortcut(index, -1)}>↑</Button>
+                            <Button density="compact" type="button" aria-label="下移" disabled={index === widgetShortcuts.length - 1} onClick={() => moveWidgetShortcut(index, 1)}>↓</Button>
+                            <Button density="compact" variant="danger" type="button" onClick={() => toggleWidgetShortcut(shortcut.pageIndex, shortcut.keyId)}>移除</Button>
                           </div>
                         </div>
                       );
@@ -975,11 +891,11 @@ export function SettingsPanel({
               </div>
 
               <div style={{ ...panelStyle, padding: 12 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
                   虚拟键盘绑定
                 </div>
                 {keyboardActions.length === 0 ? (
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>当前没有可添加的绑定。</div>
+                  <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>当前没有可添加的绑定。</div>
                 ) : (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7 }}>
                     {keyboardActions.map((record) => {
@@ -989,7 +905,7 @@ export function SettingsPanel({
                         (shortcut) => shortcut.pageIndex === pageIndex && shortcut.keyId === record.keyId,
                       );
                       return (
-                        <button
+                        <Button variant="plain" aria-pressed={selected}
                           key={record.id}
                           type="button"
                           onClick={() => toggleWidgetShortcut(pageIndex, record.keyId!)}
@@ -1010,100 +926,78 @@ export function SettingsPanel({
                         >
                           <ActionIcon action={record.action} size={28} />
                           <span style={{ minWidth: 0 }}>
-                            <span style={{ display: "block", fontSize: 11, fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{record.title}</span>
-                            <span style={{ display: "block", marginTop: 3, fontSize: 10, color: "rgba(255,255,255,0.42)" }}>{record.subtitle}</span>
+                            <span style={{ display: "block", fontSize: "var(--dl-caption)", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{record.title}</span>
+                            <span style={{ display: "block", marginTop: 3, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>{record.subtitle}</span>
                           </span>
                           <span style={{ fontSize: 15, color: selected ? "#60a5fa" : "rgba(255,255,255,0.35)" }}>{selected ? "✓" : "+"}</span>
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
                 )}
               </div>
               {status && (
-                <div style={{ marginTop: 10, color: status.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", fontSize: 11 }}>
+                <div style={{ marginTop: 10, color: status.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", fontSize: "var(--dl-caption)" }}>
                   {status}
                 </div>
               )}
             </section>
           ) : activeSection === "entries" ? (
             <section className="motion-list" style={{ padding: 2 }}>
-              <h2 style={{ margin: "0 0 12px", fontSize: 16 }}>入口</h2>
+              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>入口</h2>
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>开机自启动</div>
-                    <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
-                      登录系统后自动启动 DevLauncher，保持虚拟键盘、搜索和桌面宠物入口可用。
+                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>开机自启动</div>
+                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                      登录系统后自动启动 DevLauncher，随时用快捷键打开虚拟键盘和搜索。
                     </div>
                   </div>
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      color: "rgba(255,255,255,0.66)",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      cursor: isAutostartLoading ? "default" : "pointer",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isAutostartEnabled}
-                      disabled={isAutostartLoading}
-                      onChange={(event) => setAutostartEnabled(event.target.checked)}
-                    />
-                    {isAutostartLoading ? "读取中" : "随系统启动"}
-                  </label>
+                  <Switch label={isAutostartLoading ? "读取中" : "随系统启动"} checked={isAutostartEnabled}
+                    disabled={isAutostartLoading} onCheckedChange={setAutostartEnabled} />
                 </div>
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginTop: 8, lineHeight: 1.6 }}>
+                <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 8, lineHeight: 1.6 }}>
                   macOS 使用 LaunchAgent 登录项；Windows/Linux 由 Tauri 自启动插件按平台处理。
                 </div>
               </div>
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>Search</div>
-                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
-                  快捷键：{shortcutLabels.search}。搜索键盘绑定、内置功能和最近动作。
+                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>虚拟键盘与搜索</div>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                  {shortcutLabels.keyboard} 打开虚拟键盘。按 {shortcutLabels.search} 搜索工具、按键绑定和最近动作。
                 </div>
               </div>
+              {entryError && <div role="alert" style={{ color: "#fca5a5", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>{entryError}</div>}
+              {isMacPlatform() && (
+                <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>Mac 灵动岛</div>
+                    {entrySwitch("island", "显示灵动岛")}
+                  </div>
+                  <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.62)", lineHeight: 1.6, marginTop: 6 }}>
+                    鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。
+                  </div>
+                </div>
+              )}
               <div style={{ ...panelStyle, padding: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>Desktop pet</div>
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      color: "rgba(255,255,255,0.66)",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      cursor: config ? "pointer" : "default",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(config?.pet?.codex?.enabled)}
-                      disabled={!config}
-                      onChange={(event) => setPetCodexEnabled(event.target.checked).catch((error) => setStatus(String(error)))}
-                    />
-                    Codex 联动
-                  </label>
+                  <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700, marginRight: "auto" }}>桌面宠物</div>
+                  {entrySwitch("petOnStartup", "启动时显示桌宠")}
+                  <Switch label="Codex 联动" checked={Boolean(config?.pet?.codex?.enabled)} disabled={!config}
+                    onCheckedChange={enabled => setPetCodexEnabled(enabled).catch(error => setStatus(String(error)))} />
                 </div>
-                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
-                  快捷键：{shortcutLabels.pet}。直接拖动宠物可移动并保存位置；单击展开菜单，点击扇区执行。
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                  按 {shortcutLabels.pet} 临时显示或隐藏桌宠。拖动可调整位置，单击展开菜单。
                 </div>
-                <div style={{ fontSize: 11, color: "rgba(255,255,255,0.42)", marginTop: 8, lineHeight: 1.6 }}>
-                  关闭时不会连接或探测 Codex。开启后只接收状态事件；未安装或未启动 Codex 时显示未连接，不影响启动。
+                <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 8, lineHeight: 1.6 }}>
+                  开启 Codex 联动后，桌宠会在显示期间接收任务状态。
                 </div>
                 <div style={{ marginTop: 14, borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 12 }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                  <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
                     菜单快捷入口
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
                     {petMenuActions.map((action, index) => (
-                      <button
+                      <Button variant="plain"
                         key={index}
                         type="button"
                         onClick={() => setPetMenuEditIndex(index)}
@@ -1127,28 +1021,28 @@ export function SettingsPanel({
                         {action ? (
                           <>
                             <ActionIcon action={action} size={24} />
-                            <span style={{ fontSize: 11, fontWeight: 800, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <span style={{ fontSize: "var(--dl-caption)", fontWeight: 800, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {action.name}
                             </span>
-                            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.45)" }}>
+                            <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
                               {ACTION_TYPE_META[action.type].label}
                             </span>
                           </>
                         ) : (
                           <>
                             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-                            <span style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>添加</span>
+                            <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)" }}>添加</span>
                           </>
                         )}
-                      </button>
+                      </Button>
                     ))}
                   </div>
-                  <div style={{ marginTop: 8, fontSize: 11, color: "rgba(255,255,255,0.42)", lineHeight: 1.6 }}>
+                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.6 }}>
                     宠物菜单固定保留键盘模式；这里最多添加 3 个自定义入口。
                   </div>
                 </div>
                 {status && (
-                  <div style={{ marginTop: 8, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: 11 }}>
+                  <div style={{ marginTop: 8, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: "var(--dl-caption)" }}>
                     {status}
                   </div>
                 )}
@@ -1156,17 +1050,16 @@ export function SettingsPanel({
             </section>
 	          ) : activeSection === "cloudSync" ? (
 	            <section className="motion-list" style={{ padding: 2 }}>
-	              <h2 style={{ margin: "0 0 12px", fontSize: 16 }}>云端同步</h2>
+	              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>云端同步</h2>
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-	                <div style={{ fontSize: 13, fontWeight: 700 }}>同步密钥</div>
-	                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
+	                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>同步密钥</div>
+	                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
 	                  用同步密钥连接你的私有同步服务。密钥会保存到本机凭据存储；真实密码、私钥和本地文件内容不会上传。
 	                </div>
 	                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10, marginTop: 12 }}>
 	                  <div>
 	                    <div style={LABEL}>服务地址</div>
-	                    <input
-	                      style={INPUT}
+	                    <Input aria-label="服务地址" className="w-full"
 	                      value={cloudSyncBaseUrl}
 	                      onChange={(event) => setCloudSyncBaseUrl(event.target.value)}
 	                      placeholder="http://127.0.0.1:8787"
@@ -1174,8 +1067,7 @@ export function SettingsPanel({
 	                  </div>
 	                  <div>
 	                    <div style={LABEL}>同步密钥</div>
-	                    <input
-	                      style={INPUT}
+	                    <Input aria-label="同步密钥" className="w-full"
 	                      type="text"
 	                      value={cloudSyncKey}
 	                      onChange={(event) => setCloudSyncKey(event.target.value)}
@@ -1186,61 +1078,56 @@ export function SettingsPanel({
 	                  </div>
 	                </div>
 	                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-	                  <button
+	                  <Button variant="primary"
 	                    type="button"
 	                    onClick={generateCloudSyncConnection}
 	                    disabled={cloudSyncLoading !== null}
-	                    style={{ ...BUTTON, background: "rgba(14,165,233,0.22)", color: "rgba(186,230,253,0.94)", borderColor: "rgba(125,211,252,0.28)" }}
 	                  >
 	                    {cloudSyncLoading === "generate" ? "生成中" : "生成并保存密钥"}
-	                  </button>
-	                  <button
+	                  </Button>
+	                  <Button
 	                    type="button"
 	                    onClick={saveCloudSyncConnection}
 	                    disabled={cloudSyncLoading !== null || !cloudSyncKey.trim()}
-	                    style={BUTTON}
 	                  >
 	                    {cloudSyncLoading === "save" ? "保存中" : "保存密钥"}
-	                  </button>
-	                  <button
+	                  </Button>
+	                  <Button
 	                    type="button"
 	                    onClick={refreshCloudSyncStatus}
 	                    disabled={cloudSyncLoading !== null}
-	                    style={BUTTON}
 	                  >
 	                    {cloudSyncLoading === "status" ? "刷新中" : "刷新状态"}
-	                  </button>
+	                  </Button>
 	                </div>
 	              </div>
 
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
 	                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
 	                  <div>
-	                    <div style={{ fontSize: 13, fontWeight: 700 }}>配置快照</div>
-	                    <div style={{ fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
+	                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>配置快照</div>
+	                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
 	                      上传当前 `keyboard.yaml`、QuickMemory 自定义数据与任务发现记录；恢复时会先备份本机文件再覆盖。
 	                    </div>
 	                  </div>
 	                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-	                    <button
+	                    <Button variant="primary"
 	                      type="button"
 	                      onClick={uploadCloudSync}
 	                      disabled={cloudSyncLoading !== null}
-	                      style={{ ...BUTTON, background: "rgba(37,99,235,0.70)", color: "#fff", borderColor: "rgba(96,165,250,0.32)" }}
 	                    >
 	                      {cloudSyncLoading === "upload" ? "上传中" : "上传当前配置"}
-	                    </button>
-	                    <button
+	                    </Button>
+	                    <Button variant="danger"
 	                      type="button"
 	                      onClick={restoreCloudSync}
 	                      disabled={cloudSyncLoading !== null}
-	                      style={{ ...BUTTON, borderColor: "rgba(251,191,36,0.28)", color: "rgba(253,224,71,0.9)" }}
 	                    >
 	                      {cloudSyncLoading === "restore" ? "恢复中" : "从云端恢复"}
-	                    </button>
+	                    </Button>
 	                  </div>
 	                </div>
-	                <div style={{ marginTop: 12, fontSize: 11, color: "rgba(255,255,255,0.46)", lineHeight: 1.7 }}>
+	                <div style={{ marginTop: 12, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.7 }}>
 	                  {cloudSyncLatest ? (
 	                    <>
 	                      最近快照：{new Date(cloudSyncLatest.createdAt).toLocaleString()}
@@ -1252,31 +1139,33 @@ export function SettingsPanel({
 	                  )}
 	                </div>
 	                {cloudSyncBackups.length > 0 && (
-	                  <div style={{ marginTop: 8, fontSize: 11, color: "rgba(255,255,255,0.42)", lineHeight: 1.7 }}>
+	                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.7 }}>
 	                    本机备份：{cloudSyncBackups.join(" / ")}
 	                  </div>
 	                )}
 	              </div>
 
-	              <div style={{ fontSize: 11, color: cloudSyncMessage.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", lineHeight: 1.7 }}>
+	              <div style={{ fontSize: "var(--dl-caption)", color: cloudSyncMessage.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", lineHeight: 1.7 }}>
 	                {cloudSyncMessage}
 	              </div>
 	            </section>
+	          ) : activeSection === "codexRemote" ? (
+	            <CodexRemoteSettings />
 	          ) : activeSection === "plugins" ? (
 	            <PluginCenter />
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0 }}>
               <section style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, overflow: "hidden", minHeight: 0 }}>
-                <div style={{ padding: "9px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.72)", fontSize: 12, fontWeight: 800 }}>
+                <div style={{ padding: "9px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.72)", fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>
                   已绑定账号
                 </div>
                 <div className="motion-list motion-scroll-area" style={{ maxHeight: 420 }}>
                   {webAccounts.length === 0 ? (
-                    <div style={{ padding: 12, color: "rgba(255,255,255,0.42)", fontSize: 12, lineHeight: 1.6 }}>
+                    <div style={{ padding: 12, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-font-size-sm)", lineHeight: 1.6 }}>
                       暂无 URL 账号绑定。请在按键绑定的“网址”中启用 Chrome 登录页自动填入。
                     </div>
                   ) : webAccounts.map((entry) => (
-                    <button
+                    <Button variant="plain" aria-pressed={editingEntry?.id === entry.id}
                       key={entry.id}
                       onClick={() => beginEdit(entry)}
                       style={{
@@ -1290,69 +1179,69 @@ export function SettingsPanel({
                         textAlign: "left",
                       }}
                     >
-                      <div style={{ fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entry.action.name}</div>
-                      <div style={{ marginTop: 5, fontSize: 10, color: "rgba(255,255,255,0.42)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entry.action.name}</div>
+                      <div style={{ marginTop: 5, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {entry.pageName} / {entry.keyId} / {entry.action.username || "未设置账号"}
                       </div>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </section>
 
               <section className="motion-scroll-area" style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: 12, minHeight: 0 }}>
                 {!editingEntry || !editState ? (
-                  <div style={{ color: "rgba(255,255,255,0.42)", fontSize: 12 }}>选择左侧账号进行管理。</div>
+                  <div style={{ color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-font-size-sm)" }}>选择左侧账号进行管理。</div>
                 ) : (
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
                       <div>
-                        <div style={{ fontSize: 12, color: "rgba(255,255,255,0.86)", fontWeight: 800 }}>{editingEntry.pageName} / {editingEntry.keyId}</div>
-                        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.42)", marginTop: 4 }}>{editingEntry.origin || "无有效 origin"}</div>
+                        <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.86)", fontWeight: 800 }}>{editingEntry.pageName} / {editingEntry.keyId}</div>
+                        <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 4 }}>{editingEntry.origin || "无有效 origin"}</div>
                       </div>
-                      <button onClick={() => removeBinding(editingEntry)} style={{ ...BUTTON, borderColor: "rgba(239,68,68,0.28)", color: "rgba(248,113,113,0.9)" }}>移除</button>
+                      <Button variant="danger" onClick={() => removeBinding(editingEntry)}>移除</Button>
                     </div>
 
                     <div style={LABEL}>名称</div>
-                    <input style={{ ...INPUT, marginBottom: 10 }} value={editState.name} onChange={(event) => setEditState({ ...editState, name: event.target.value })} />
+                    <Input aria-label="名称" className="w-full" style={{ marginBottom: 10 }} value={editState.name} onChange={(event) => setEditState({ ...editState, name: event.target.value })} />
                     <div style={LABEL}>网址</div>
-                    <input style={{ ...INPUT, marginBottom: 10 }} value={editState.target} onChange={(event) => setEditState({ ...editState, target: event.target.value })} />
+                    <Input aria-label="网址" className="w-full" style={{ marginBottom: 10 }} value={editState.target} onChange={(event) => setEditState({ ...editState, target: event.target.value })} />
                     <div style={LABEL}>账号</div>
-                    <input style={{ ...INPUT, marginBottom: 10 }} value={editState.username} onChange={(event) => setEditState({ ...editState, username: event.target.value })} />
+                    <Input aria-label="账号" className="w-full" style={{ marginBottom: 10 }} value={editState.username} onChange={(event) => setEditState({ ...editState, username: event.target.value })} />
                     <div style={LABEL}>重设密码</div>
-                    <input
-                      style={{ ...INPUT, marginBottom: 10 }}
+                    <Input aria-label="重设密码" className="w-full"
+                      style={{ marginBottom: 10 }}
                       type="password"
                       value={editState.password}
                       placeholder={editingEntry.action.hasPassword ? "已保存，留空不修改" : "输入后保存到系统凭据"}
                       onChange={(event) => setEditState({ ...editState, password: event.target.value })}
                     />
 
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: 12, marginBottom: 8 }}>
-                      <input type="checkbox" checked={editState.autofill} onChange={(event) => setEditState({ ...editState, autofill: event.target.checked })} />
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 8 }}>
+                      <Input type="checkbox" checked={editState.autofill} onChange={(event) => setEditState({ ...editState, autofill: event.target.checked })} />
                       启用 Chrome 自动填入
                     </label>
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: 12, marginBottom: 10 }}>
-                      <input type="checkbox" checked={editState.autoSubmit} onChange={(event) => setEditState({ ...editState, autoSubmit: event.target.checked })} />
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 10 }}>
+                      <Input type="checkbox" checked={editState.autoSubmit} onChange={(event) => setEditState({ ...editState, autoSubmit: event.target.checked })} />
                       填入后自动提交
                     </label>
 
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                       <div>
                         <div style={LABEL}>账号选择器</div>
-                        <input style={INPUT} value={editState.usernameSelector} onChange={(event) => setEditState({ ...editState, usernameSelector: event.target.value })} placeholder="可选" />
+                        <Input aria-label="账号选择器" className="w-full" value={editState.usernameSelector} onChange={(event) => setEditState({ ...editState, usernameSelector: event.target.value })} placeholder="可选" />
                       </div>
                       <div>
                         <div style={LABEL}>密码选择器</div>
-                        <input style={INPUT} value={editState.passwordSelector} onChange={(event) => setEditState({ ...editState, passwordSelector: event.target.value })} placeholder="可选" />
+                        <Input aria-label="密码选择器" className="w-full" value={editState.passwordSelector} onChange={(event) => setEditState({ ...editState, passwordSelector: event.target.value })} placeholder="可选" />
                       </div>
                     </div>
 
                     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
-                      {editingEntry.action.hasPassword && <button onClick={() => clearPassword(editingEntry)} style={BUTTON}>清除密码</button>}
-                      <button onClick={() => updateEntry(editingEntry, editState)} style={{ ...BUTTON, background: "rgba(37,99,235,0.70)", color: "#fff", borderColor: "rgba(96,165,250,0.32)" }}>保存</button>
+                      {editingEntry.action.hasPassword && <Button variant="danger" onClick={() => clearPassword(editingEntry)}>清除密码</Button>}
+                      <Button variant="primary" onClick={() => updateEntry(editingEntry, editState)}>保存</Button>
                     </div>
                     {status && (
-                      <div style={{ marginTop: 10, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: 11 }}>
+                      <div style={{ marginTop: 10, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: "var(--dl-caption)" }}>
                         {status}
                       </div>
                     )}

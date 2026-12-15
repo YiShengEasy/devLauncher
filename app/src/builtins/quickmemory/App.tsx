@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { Button, Input, Modal, Select, TextArea } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { applyThemeFromConfig } from "@/api/theme";
+import { CloseIcon } from "@/icons/controlIcons";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
@@ -39,76 +41,15 @@ type ItemFormDraft = ItemDraft & {
   priority: boolean;
 };
 
-const miniButtonStyle: CSSProperties = {
-  border: "1px solid rgba(255,255,255,0.10)",
-  background: "rgba(255,255,255,0.06)",
-  color: "rgba(248,250,252,0.76)",
-  borderRadius: 6,
-  padding: "2px 5px",
-  fontSize: 10,
-  cursor: "pointer",
-};
-
-const categoryActionButtonStyle: CSSProperties = {
-  width: "100%",
-  height: 32,
-  borderRadius: 8,
-  border: "1px solid rgba(255,255,255,0.10)",
-  background: "rgba(255,255,255,0.06)",
-  color: "#f8fafc",
-  cursor: "pointer",
-  fontSize: 12,
-  fontWeight: 700,
-};
-
-const primaryActionButtonStyle: CSSProperties = {
-  height: 32,
-  borderRadius: 8,
-  border: "1px solid rgba(94,234,212,0.38)",
-  background: "rgba(94,234,212,0.12)",
-  color: "#ccfbf1",
-  cursor: "pointer",
-  padding: "0 10px",
-  fontSize: 12,
-  fontWeight: 700,
-};
-
-const dialogBackdropStyle: CSSProperties = {
-  position: "fixed",
-  inset: 0,
+const memoryFormStyle: CSSProperties = {
   display: "grid",
-  placeItems: "center",
-  background: "rgba(2,6,23,0.62)",
-  zIndex: 9000,
-};
-
-const dialogStyle: CSSProperties = {
-  width: 420,
-  maxWidth: "calc(100vw - 36px)",
-  borderRadius: 10,
-  border: "1px solid var(--theme-border, rgba(255,255,255,0.12))",
-  background: "var(--theme-bg, rgba(15,23,42,0.98))",
-  padding: 14,
-  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
   gap: 10,
 };
 
 const dialogTitleStyle: CSSProperties = {
-  margin: 0,
   fontSize: 15,
-  color: "#f8fafc",
-};
-
-const dialogInputStyle: CSSProperties = {
-  width: "100%",
-  borderRadius: 8,
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "rgba(255,255,255,0.06)",
-  color: "#f8fafc",
-  outline: "none",
-  padding: "8px 10px",
-  fontSize: 12,
-  boxSizing: "border-box",
+  fontWeight: 600,
 };
 
 const dialogErrorStyle: CSSProperties = {
@@ -534,7 +475,7 @@ export function QuickMemoryApp() {
             background: "rgba(3,7,18,0.52)",
             color: "#e2e8f0",
             padding: "6px 8px",
-            fontFamily: "Cascadia Code, Consolas, monospace",
+            fontFamily: "var(--dl-mono)",
             fontSize: 11,
             lineHeight: 1.35,
             overflowWrap: "anywhere",
@@ -627,43 +568,26 @@ export function QuickMemoryApp() {
             onMouseDown={(event) => event.stopPropagation()}
             style={{ display: "flex", alignItems: "center", gap: 8 }}
           >
-            <input
+            <Input
               onMouseDown={(event) => event.stopPropagation()}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="搜索命令、快捷键、标签"
               placeholder="搜索命令、快捷键、标签"
-              style={{
-                width: 240,
-                height: 32,
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.12)",
-                background: "rgba(255,255,255,0.06)",
-                color: "#f8fafc",
-                outline: "none",
-                padding: "0 10px",
-                fontSize: 12,
-              }}
+              style={{ width: 240 }}
             />
             <WindowPinButton />
-            <button
+            <Button
               onMouseDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleClose}
               title="关闭 (Esc)"
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.10)",
-                background: "rgba(255,255,255,0.06)",
-                color: "rgba(248,250,252,0.72)",
-                cursor: "pointer",
-                fontSize: 18,
-                lineHeight: "24px",
-              }}
+              aria-label="关闭快捷记忆"
+              density="compact"
+              style={{ width: 28, padding: 0 }}
             >
-              ×
-            </button>
+              <CloseIcon size={16} color="currentColor" decorative />
+            </Button>
           </div>
         </div>
 
@@ -671,6 +595,7 @@ export function QuickMemoryApp() {
           <aside
             style={{
               borderRight: "1px solid rgba(255,255,255,0.08)",
+              overflowY: "auto",
               padding: 8,
               display: "flex",
               flexDirection: "column",
@@ -679,13 +604,13 @@ export function QuickMemoryApp() {
               background: "rgba(255,255,255,0.025)",
             }}
           >
-            <button
+            <Button
               onClick={openCreateCategory}
               onMouseDown={(event) => event.stopPropagation()}
-              style={categoryActionButtonStyle}
+              style={{ width: "100%" }}
             >
               新增类别
-            </button>
+            </Button>
             {categories.map((category) => {
               const selected = category.id === activeCategory;
               const count = memoryItems.filter((item) => item.category === category.id).length;
@@ -694,7 +619,7 @@ export function QuickMemoryApp() {
                   key={category.id}
                   onClick={() => setActiveCategory(category.id)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
                       setActiveCategory(category.id);
                     }
@@ -714,7 +639,6 @@ export function QuickMemoryApp() {
                     display: "grid",
                     gap: 3,
                     boxShadow: selected ? `inset 3px 0 0 ${category.accent}` : "none",
-                    outline: "none",
                   }}
                 >
                   <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -725,26 +649,26 @@ export function QuickMemoryApp() {
                   </span>
                   {category.source === "custom" && (
                     <span style={{ display: "flex", gap: 4 }}>
-                      <button
+                      <Button
                         onClick={(event) => {
                           event.stopPropagation();
                           openEditCategory(category);
                         }}
                         onMouseDown={(event) => event.stopPropagation()}
-                        style={miniButtonStyle}
+                        density="compact"
                       >
                         编辑
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         onClick={(event) => {
                           event.stopPropagation();
                           void removeCustomCategory(category.id);
                         }}
                         onMouseDown={(event) => event.stopPropagation()}
-                        style={miniButtonStyle}
+                        density="compact" variant="danger"
                       >
                         删除
-                      </button>
+                      </Button>
                     </span>
                   )}
                   <span style={{ fontSize: 10, color: "rgba(226,232,240,0.52)", lineHeight: 1.3 }}>
@@ -793,13 +717,13 @@ export function QuickMemoryApp() {
                 <span style={{ fontSize: 11, color: "rgba(226,232,240,0.42)" }}>
                   {query ? `匹配 ${filteredItems.length} 条` : "拖拽卡片交换排序"}
                 </span>
-                <button
+                <Button
                   onClick={openCreateItem}
                   onMouseDown={(event) => event.stopPropagation()}
-                  style={primaryActionButtonStyle}
+                  variant="primary"
                 >
                   新增记忆
-                </button>
+                </Button>
               </div>
             </section>
 
@@ -825,7 +749,7 @@ export function QuickMemoryApp() {
                   tabIndex={0}
                   title="点击复制，拖动排序"
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
+                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
                       handleCopy(item);
                     }
@@ -841,7 +765,6 @@ export function QuickMemoryApp() {
                     gap: 6,
                     cursor: "grab",
                     opacity: draggingId === item.id ? 0.28 : 1,
-                    outline: "none",
                     userSelect: "none",
                     transform: dropTarget === item.id ? "scale(1.015)" : "scale(1)",
                     boxShadow: dropTarget === item.id ? `0 0 18px ${activeMeta.accent}35` : "none",
@@ -890,7 +813,7 @@ export function QuickMemoryApp() {
                       color: "#e2e8f0",
                       padding: "6px 8px",
                       textAlign: "left",
-                      fontFamily: "Cascadia Code, Consolas, monospace",
+                      fontFamily: "var(--dl-mono)",
                       fontSize: 11,
                       lineHeight: 1.35,
                       overflowWrap: "anywhere",
@@ -922,26 +845,26 @@ export function QuickMemoryApp() {
                     </div>
                     {item.source === "custom" && (
                       <span style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                        <button
+                        <Button
                           onClick={(event) => {
                             event.stopPropagation();
                             openEditItem(item);
                           }}
                           onMouseDown={(event) => event.stopPropagation()}
-                          style={miniButtonStyle}
+                          density="compact"
                         >
                           编辑
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           onClick={(event) => {
                             event.stopPropagation();
                             void removeCustomItem(item.id);
                           }}
                           onMouseDown={(event) => event.stopPropagation()}
-                          style={miniButtonStyle}
+                          density="compact" variant="danger"
                         >
                           删除
-                        </button>
+                        </Button>
                       </span>
                     )}
                     <span style={{ fontSize: 10, color: copiedId === item.id ? activeMeta.accent : "rgba(226,232,240,0.38)", flexShrink: 0 }}>
@@ -969,95 +892,97 @@ export function QuickMemoryApp() {
               )}
               {renderDragGhost()}
               {categoryDialog && (
-                <div className="theme-modal-backdrop" style={dialogBackdropStyle}>
-                  <div className="theme-dialog-surface" style={dialogStyle}>
-                    <h2 style={dialogTitleStyle}>{categoryDialog.mode === "create" ? "新增类别" : "编辑类别"}</h2>
-                    <input
+                <Modal aria-labelledby="memory-category-title" dismiss={() => setCategoryDialog(null)} style={{ width: "min(420px, 92vw)" }}>
+                  <form style={memoryFormStyle} onSubmit={(event) => { event.preventDefault(); void saveCategoryDraft(); }}>
+                    <h2 id="memory-category-title" style={dialogTitleStyle}>{categoryDialog.mode === "create" ? "新增类别" : "编辑类别"}</h2>
+                    <Input
+                      aria-label="类别名称"
                       value={categoryDraft.name}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, name: event.target.value }))}
                       placeholder="类别名称"
-                      style={dialogInputStyle}
                     />
-                    <input
+                    <Input
+                      aria-label="类别说明"
                       value={categoryDraft.subtitle}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, subtitle: event.target.value }))}
                       placeholder="说明"
-                      style={dialogInputStyle}
                     />
-                    <input
+                    <Input
+                      aria-label="类别颜色"
                       value={categoryDraft.accent}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, accent: event.target.value }))}
                       placeholder="#5eead4"
-                      style={dialogInputStyle}
                     />
-                    {formError && <div style={dialogErrorStyle}>{formError}</div>}
+                    {formError && <div role="alert" style={dialogErrorStyle}>{formError}</div>}
                     <div style={dialogActionsStyle}>
-                      <button onClick={() => setCategoryDialog(null)} style={miniButtonStyle}>取消</button>
-                      <button onClick={() => void saveCategoryDraft()} style={primaryActionButtonStyle}>保存</button>
+                      <Button onClick={() => setCategoryDialog(null)}>取消</Button>
+                      <Button type="submit" variant="primary">保存</Button>
                     </div>
-                  </div>
-                </div>
+                  </form>
+                </Modal>
               )}
               {itemDialog && (
-                <div className="theme-modal-backdrop" style={dialogBackdropStyle}>
-                  <div className="theme-dialog-surface" style={dialogStyle}>
-                    <h2 style={dialogTitleStyle}>{itemDialog.mode === "create" ? "新增记忆" : "编辑记忆"}</h2>
-                    <select
+                <Modal aria-labelledby="memory-item-title" dismiss={() => setItemDialog(null)} style={{ width: "min(420px, 92vw)" }}>
+                  <form style={memoryFormStyle} onSubmit={(event) => { event.preventDefault(); void saveItemDraft(); }}>
+                    <h2 id="memory-item-title" style={dialogTitleStyle}>{itemDialog.mode === "create" ? "新增记忆" : "编辑记忆"}</h2>
+                    <Select
+                      aria-label="记忆类别"
                       value={itemDraft.category}
-                      onChange={(event) => setItemDraft((draft) => ({ ...draft, category: event.target.value }))}
-                      style={dialogInputStyle}
+                      onValueChange={value => setItemDraft((draft) => ({ ...draft, category: value }))}
                     >
                       {categories.map((category) => (
                         <option key={category.id} value={category.id}>{category.name}</option>
                       ))}
-                    </select>
-                    <input
+                    </Select>
+                    <Input
+                      aria-label="记忆标题"
                       value={itemDraft.title}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, title: event.target.value }))}
                       placeholder="标题"
-                      style={dialogInputStyle}
                     />
-                    <textarea
+                    <TextArea
+                      aria-label="命令或快捷键"
                       value={itemDraft.value}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, value: event.target.value }))}
                       placeholder="命令或快捷键"
-                      style={{ ...dialogInputStyle, minHeight: 70, resize: "vertical" }}
+                      style={{ fontFamily: "var(--dl-mono)", minHeight: 70, resize: "vertical" }}
                     />
-                    <textarea
+                    <TextArea
+                      aria-label="记忆说明"
                       value={itemDraft.detail}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, detail: event.target.value }))}
                       placeholder="说明"
-                      style={{ ...dialogInputStyle, minHeight: 60, resize: "vertical" }}
+                      style={{ minHeight: 60, resize: "vertical" }}
                     />
-                    <select
+                    <Select
+                      aria-label="记忆类型"
                       value={itemDraft.kind}
-                      onChange={(event) => setItemDraft((draft) => ({ ...draft, kind: event.target.value as "command" | "shortcut" }))}
-                      style={dialogInputStyle}
+                      onValueChange={value => setItemDraft((draft) => ({ ...draft, kind: value as "command" | "shortcut" }))}
                     >
                       <option value="command">命令</option>
                       <option value="shortcut">快捷键</option>
-                    </select>
-                    <input
+                    </Select>
+                    <Input
+                      aria-label="标签"
                       value={itemDraft.tagsText}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, tagsText: event.target.value }))}
                       placeholder="标签，用逗号或空格分隔"
-                      style={dialogInputStyle}
                     />
                     <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "rgba(226,232,240,0.72)" }}>
-                      <input
+                      <Input
                         type="checkbox"
                         checked={itemDraft.priority}
                         onChange={(event) => setItemDraft((draft) => ({ ...draft, priority: event.target.checked }))}
                       />
                       置顶
                     </label>
-                    {formError && <div style={dialogErrorStyle}>{formError}</div>}
+                    {formError && <div role="alert" style={dialogErrorStyle}>{formError}</div>}
                     <div style={dialogActionsStyle}>
-                      <button onClick={() => setItemDialog(null)} style={miniButtonStyle}>取消</button>
-                      <button onClick={() => void saveItemDraft()} style={primaryActionButtonStyle}>保存</button>
+                      <Button onClick={() => setItemDialog(null)}>取消</Button>
+                      <Button type="submit" variant="primary">保存</Button>
                     </div>
-                  </div>
-                </div>
+                  </form>
+                </Modal>
               )}
             </section>
           </main>

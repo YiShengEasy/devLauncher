@@ -98,8 +98,14 @@ export async function loadConfig(): Promise<KeyboardConfig> {
   return normalizeConfig(raw);
 }
 
-export async function saveConfig(config: KeyboardConfig): Promise<void> {
-  await invoke("save_config", { config: toRawConfig(config) });
+// Keep rapid edits from one window in input order. Each carries its own edit baseline.
+let pendingSave: Promise<void> = Promise.resolve();
+
+export function saveConfig(base: KeyboardConfig, next: KeyboardConfig): Promise<KeyboardConfig> {
+  const args = { base: toRawConfig(base), config: toRawConfig(next) };
+  const saving = pendingSave.then(() => invoke<RawConfig>("save_config", args)).then(normalizeConfig);
+  pendingSave = saving.then(() => {}, () => {});
+  return saving;
 }
 
 export async function getConfigPath(): Promise<string> {

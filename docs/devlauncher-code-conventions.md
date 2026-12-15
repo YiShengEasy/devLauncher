@@ -1,6 +1,6 @@
 # DevLauncher Code Conventions
 
-Last updated: 2026-07-18
+Last updated: 2026-12-15
 
 These conventions keep DevLauncher extensions consistent with the current app style and execution model. Update this file with every architectural or workflow convention that future feature work should preserve.
 
@@ -14,7 +14,7 @@ These conventions keep DevLauncher extensions consistent with the current app st
 
 ## Frontend
 
-- Use existing inline style constants in the component when a file already uses them.
+- Use the shared [Base UI controls](desktop-controls.md) from `@/components/ui/controls` for desktop forms. Keep layout local and common appearance in `controls.css`.
 - Match the current DevLauncher dark, compact, small-radius style.
 - Keep controls stable in height and width; status, errors, and loading states should not shift the layout dramatically.
 - Use short command labels such as `运行`, `保存`, `导入`, `导出`, `复制`.

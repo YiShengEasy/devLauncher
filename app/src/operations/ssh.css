@@ -1,0 +1,25 @@
+.ops-ssh { width: min(1000px, calc(100vw - 32px)); height: min(740px, calc(100vh - 32px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; border: 1px solid var(--theme-border-color, #424854); box-shadow: none; }
+.ops-ssh header, .ops-ssh-tools { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #ffffff16; }
+.ops-ssh header strong, .ops-ssh-tools span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-ssh form { display: grid; grid-template-columns: minmax(150px, 2fr) minmax(100px, 1fr) 90px auto; gap: 12px; padding: 16px 20px; align-items: end; }
+.ops-ssh label { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ops-ssh input.dl-field { width: 100%; min-width: 0; box-sizing: border-box; }
+.ops-ssh-terminal { flex: 1; min-height: 120px; overflow: hidden; padding: 10px; background: #0b1017; }
+.ops-ssh-terminal .xterm { height: 100%; }
+.ops-ssh footer { padding: 10px 20px; font-size: var(--dl-font-size-sm); color: #aab6c5; }
+.ops-ssh-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 0; flex: 1; }
+.ops-ssh-layout > main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ops-host-profiles { min-height: 0; padding: 14px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid #ffffff16; overflow: auto; }
+.ops-host-heading { display: flex; gap: 8px; align-items: center; }
+.ops-host-heading strong { flex: 1; }
+.ops-host-profiles nav { flex: 1; min-height: 80px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.ops-host-profiles nav .dl-button { display: flex; align-items: center; gap: 8px; text-align: left; flex-shrink: 0; padding: 10px; }
+.ops-host-profiles nav span { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ops-host-profiles nav strong, .ops-host-profiles nav small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-host-profiles nav small { color: #aab6c5; font-size: var(--dl-font-size-sm); }
+.ops-host-profiles nav [aria-pressed="true"] { background: #2373ad35; border-color: #488bd0; }
+.ops-host-profiles .dl-select { width: 100%; min-width: 0; }
+.ops-host-profiles p { font-size: var(--dl-font-size-sm); overflow-wrap: anywhere; }
+@media (max-width: 820px) { .ops-ssh-layout { grid-template-columns: 190px minmax(0, 1fr); } .ops-ssh form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 560px) { .ops-ssh-layout { display: flex; flex-direction: column; overflow: auto; } .ops-host-profiles { flex: 0 0 260px; border-right: 0; border-bottom: 1px solid #ffffff16; } .ops-ssh-layout > main { flex: 0 0 500px; } }
+@media (max-width: 600px) { .ops-ssh form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ops-ssh-tools { flex-wrap: wrap; } }

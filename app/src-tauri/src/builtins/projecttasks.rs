@@ -6,9 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::Manager;
 
-use crate::window_pinning;
 
 const MAX_MARKDOWN_FILES: usize = 512;
 const MAX_MARKDOWN_BYTES: u64 = 1024 * 1024;
@@ -655,7 +654,11 @@ pub fn resolve_project_task_command_with_arguments(
     name: &str,
     arguments: &[String],
 ) -> Result<String, String> {
-    validate_task_arguments(arguments)?;
+    let root = task_root(data_path, project_id)?;
+    task_command_in(&root, provider, source_key, file, name, arguments)
+}
+
+fn task_root(data_path: &Path, project_id: &str) -> Result<PathBuf, String> {
     let data = read_projecttasks_data_from_path(data_path)?;
     let profile = data
         .project_profiles
@@ -665,20 +668,100 @@ pub fn resolve_project_task_command_with_arguments(
     if profile.status != "ready" {
         return Err("项目需要重新定位后才能执行任务".to_string());
     }
-    let root = canonical_directory(&profile.root)?;
+    canonical_directory(&profile.root)
+}
+
+pub(crate) fn managed_task_command(
+    data_path: &Path,
+    project_id: &str,
+    provider: &str,
+    source_key: &str,
+    file: &str,
+    name: &str,
+    arguments: &[String],
+) -> Result<(&'static str, String), String> {
+    let root = task_root(data_path, project_id)?;
+    let command = task_command_in(&root, provider, source_key, file, name, arguments)?;
+    if cfg!(windows) && provider == "package" {
+        let quote = |value: &str| format!("'{}'", value.replace('\'', "''"));
+        let mut tokens = vec!["run".to_string(), quote(source_key)];
+        if !arguments.is_empty() {
+            if package_manager(&root) == "npm" {
+                tokens.push("--".into());
+            }
+            tokens.extend(arguments.iter().map(|arg| quote(arg)));
+        }
+        return Ok((
+            "powershell",
+            format!(
+                "Set-Location -LiteralPath {} -ErrorAction Stop; & {} {}; exit $LASTEXITCODE",
+                quote(&root.to_string_lossy()),
+                package_manager(&root),
+                tokens.join(" ")
+            ),
+        ));
+    }
+    if provider == "runme" {
+        let root = root.to_string_lossy();
+        let directory = if cfg!(windows) {
+            git_bash_program()?;
+            root.trim_start_matches(r"\\?\").replace('\\', "/")
+        } else {
+            root.into_owned()
+        };
+        let shell = if cfg!(windows) {
+            "git_bash"
+        } else {
+            "terminal"
+        };
+        return Ok((
+            shell,
+            format!("cd {} && (\n{}\n)", shell_quote(&directory), command),
+        ));
+    }
+    Ok(("terminal", command))
+}
+
+pub(crate) fn git_bash_program() -> Result<String, String> {
+    for directory in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(directory) {
+            let base = PathBuf::from(base);
+            let path = if directory == "LOCALAPPDATA" {
+                base.join("Programs")
+            } else {
+                base
+            }
+            .join("Git/bin/bash.exe");
+            if path.is_file() {
+                return Ok(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Err("Runme Shell 任务需要 Git for Windows 的 Bash".into())
+}
+
+fn task_command_in(
+    root: &Path,
+    provider: &str,
+    source_key: &str,
+    file: &str,
+    name: &str,
+    arguments: &[String],
+) -> Result<String, String> {
+    validate_task_arguments(arguments)?;
     match provider {
         "runme" if source_key == name => {
-            runme_task_command_for_root_with_arguments(&root, file, name, arguments)
+            runme_task_command_for_root_with_arguments(root, file, name, arguments)
         }
         "runme" => Err("Runme 任务引用无效".to_string()),
         "package" => {
-            package_task_command_for_root_with_arguments(&root, source_key, file, name, arguments)
+            package_task_command_for_root_with_arguments(root, source_key, file, name, arguments)
         }
         _ => Err(format!("不支持的项目任务来源：{provider}")),
     }
 }
 
-fn validate_task_arguments(arguments: &[String]) -> Result<(), String> {
+pub(crate) fn validate_task_arguments(arguments: &[String]) -> Result<(), String> {
     if arguments.len() > 64 {
         return Err("单次执行最多支持 64 个参数".to_string());
     }
@@ -771,35 +854,7 @@ fn runme_task_command_for_root_with_arguments(
 
 #[tauri::command]
 pub fn toggle_projecttasks_window(app: tauri::AppHandle) -> Result<(), String> {
-    let window = if let Some(window) = app.get_webview_window("projecttasks") {
-        window
-    } else {
-        WebviewWindowBuilder::new(
-            &app,
-            "projecttasks",
-            WebviewUrl::App("index.html?view=projecttasks".into()),
-        )
-        .title("DevLauncher 项目任务")
-        .inner_size(1180.0, 720.0)
-        .resizable(true)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(false)
-        .skip_taskbar(true)
-        .visible(false)
-        .build()
-        .map_err(|error| error.to_string())?
-    };
-
-    if window.is_visible().unwrap_or(false) {
-        window.hide().map_err(|error| error.to_string())?;
-    } else {
-        window_pinning::apply_window_pin_state(&app, "projecttasks")?;
-        window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    crate::operations::show_operations_window(app, None, None, Some("tasks".into()))
 }
 
 fn canonical_directory(root: &str) -> Result<PathBuf, String> {
@@ -973,7 +1028,11 @@ fn package_task_command_for_root_with_arguments(
         shell_quote(source_key),
     );
     if !arguments.is_empty() {
-        command.push_str(" -- ");
+        if package_manager(root) == "npm" {
+            command.push_str(" -- ");
+        } else {
+            command.push(' ');
+        }
         command.push_str(
             &arguments
                 .iter()
@@ -1496,6 +1555,45 @@ mod tests {
         assert_eq!(migrated.schema_version, 3);
         assert_eq!(migrated.task_argument_presets.len(), 1);
         assert_eq!(migrated.task_argument_presets[0].last_used_at, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_launch_uses_the_bound_project_and_revalidates_its_task() {
+        let directory = tempdir().unwrap();
+        let root = directory.path().join("project with spaces");
+        fs::create_dir(&root).unwrap();
+        fs::write(
+            root.join("TASKS.md"),
+            "\n```sh { name=launch }\ncat config.toml; printf '%s'\n```\n",
+        )
+        .unwrap();
+        fs::write(root.join("config.toml"), "toml:").unwrap();
+        let data_path = directory.path().join("tasks.json");
+        let mut data = super::ProjectTasksData::default();
+        let profile = super::ensure_project_profile(&mut data, &root, 1, 1);
+        super::write_projecttasks_data_to_path(&data_path, &data).unwrap();
+        let args = vec!["联调 A".to_owned()];
+        let resolve = || {
+            super::managed_task_command(
+                &data_path,
+                &profile.id,
+                "runme",
+                "launch",
+                "TASKS.md",
+                "launch",
+                &args,
+            )
+        };
+        let (_, command) = resolve().unwrap();
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &command])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "toml:联调 A");
+        fs::write(root.join("TASKS.md"), "# renamed").unwrap();
+        assert!(resolve().is_err());
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { loadConfig, saveConfig } from "@/api/config";
 import { create } from "zustand";
 import type { KeyboardConfig, Page, KeyId, Action, ThemeConfig } from "@/types/actions";
 import { DEFAULT_THEME } from "@/types/actions";
@@ -130,3 +131,22 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
       };
     }),
 }));
+
+/** Keep the latest edit responsive while disk saves for this window finish in order. */
+export async function persistKeyboardEdit(base: KeyboardConfig, next: KeyboardConfig) {
+  const apply = (config: KeyboardConfig) => useKeyboardStore.setState((state) => ({
+    config,
+    theme: config.theme ?? state.theme,
+    activePageIndex: Math.min(state.activePageIndex, Math.max(0, config.pages.length - 1)),
+  }));
+  apply(next);
+  try {
+    const saved = await saveConfig(base, next);
+    if (useKeyboardStore.getState().config === next) apply(saved);
+    return saved;
+  } catch (error) {
+    const current = await loadConfig();
+    if (useKeyboardStore.getState().config === next) apply(current);
+    throw error;
+  }
+}
