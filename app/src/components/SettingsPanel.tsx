@@ -1,3 +1,6 @@
+import { Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer } from "lucide-react";
+import "./settingsNav.css";
+import { WebAccountHelp } from "@/builtins/webaccounts/Help";
 import { Button, Input, Switch, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -77,7 +80,16 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
   },
 ];
 
-type SettingsSection = "appearance" | "widget" | "webaccounts" | "entries" | "cloudSync" | "plugins" | "codexRemote";
+const sections = {
+  appearance: { title: "外观设置", label: "外观", icon: Palette },
+  entries: { title: "入口设置", label: "入口", icon: SquareMousePointer },
+  widget: { title: "桌面小组件", label: "小组件", icon: LayoutGrid },
+  webaccounts: { title: "网页账号", label: "网页账号", icon: KeyRound },
+  cloudSync: { title: "云端同步", label: "云同步", icon: Cloud },
+  codexRemote: { title: "Codex 远程访问", label: "Codex 远程访问", icon: MonitorSmartphone },
+  plugins: { title: "插件中心", label: "插件", icon: Puzzle },
+};
+type SettingsSection = keyof typeof sections;
 
 interface DesktopEntries {
   island: boolean;
@@ -249,14 +261,19 @@ function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: nu
 export function SettingsPanel({
   onClose,
   showWindowPin = true,
+  accountRequest = 0,
 }: {
   onClose: () => void;
   showWindowPin?: boolean;
+  accountRequest?: number;
 }) {
   const config = useKeyboardStore((s) => s.config);
   const theme = useKeyboardStore((s) => s.theme);
   const shortcutLabels = getGlobalShortcutLabels();
-  const [activeSection, setActiveSection] = useState<SettingsSection>("appearance");
+  const [activeSection, setActiveSection] = useState<SettingsSection>(accountRequest ? "webaccounts" : "appearance");
+  useEffect(() => {
+    if (accountRequest) setActiveSection("webaccounts");
+  }, [accountRequest]);
   const webAccounts = useMemo(() => getWebAccountEntries(config), [config]);
   const keyboardActions = useMemo(() => buildKeyboardActionRecords(config), [config]);
   const widgetShortcuts = config?.widget?.shortcuts ?? [];
@@ -753,51 +770,22 @@ export function SettingsPanel({
         width: "100%",
         height: "100%",
         display: "grid",
-        gridTemplateColumns: "132px minmax(0, 1fr)",
+        gridTemplateColumns: "156px minmax(0, 1fr)",
         overflow: "hidden",
         boxSizing: "border-box",
       }}
     >
-      <aside
-        style={{
-          padding: 12,
-          overflowY: "auto",
-          borderRight: "1px solid rgba(255,255,255,0.08)",
-          background: "rgba(0,0,0,0.10)",
-        }}
-      >
-        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "rgba(255,255,255,0.86)", marginBottom: 12 }}>
-          设置
-        </div>
-	        {[
-	          ["appearance", "外观"],
-	          ["widget", "小组件"],
-	          ["webaccounts", "网页账号"],
-	          ["entries", "入口"],
-	          ["cloudSync", "云同步"],
-	          ["codexRemote", "Codex 远程访问"],
-	          ["plugins", "插件"],
-	        ].map(([id, label]) => (
-          <Button variant="plain" aria-pressed={activeSection === id}
-            key={id}
-            onClick={() => setActiveSection(id as SettingsSection)}
-            style={{
-              width: "100%",
-              padding: id === "codexRemote" ? "8px 6px" : "8px 10px",
-              marginBottom: 6,
-              borderRadius: 8,
-              border: "1px solid rgba(255,255,255,0.08)",
-              background: activeSection === id ? "rgba(59,130,246,0.22)" : "rgba(255,255,255,0.04)",
-              color: activeSection === id ? "rgba(255,255,255,0.92)" : "rgba(255,255,255,0.58)",
-              cursor: "pointer",
-              textAlign: "left",
-              fontSize: "var(--dl-font-size-sm)",
-              fontWeight: 700,
-            }}
-          >
-            {label}
-          </Button>
-        ))}
+      <aside className="dl-settings-nav" aria-label="设置分类">
+        <h2>设置</h2>
+        {(Object.keys(sections) as SettingsSection[]).map(id => {
+          const { label, icon: Icon } = sections[id];
+          return (
+            <Button variant="ghost" key={id} aria-pressed={activeSection === id}
+              onClick={() => setActiveSection(id)}>
+              <Icon size={16} aria-hidden="true" />{label}
+            </Button>
+          );
+        })}
       </aside>
 
       <main style={{ minHeight: 0, display: "flex", flexDirection: "column" }}>
@@ -813,19 +801,7 @@ export function SettingsPanel({
           }}
         >
           <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "rgba(255,255,255,0.84)" }}>
-	            {activeSection === "appearance"
-	              ? "外观设置"
-	              : activeSection === "widget"
-	                ? "桌面小组件"
-	              : activeSection === "entries"
-	                ? "入口设置"
-	                : activeSection === "cloudSync"
-	                  ? "云端同步"
-	                  : activeSection === "codexRemote"
-	                    ? "Codex 远程访问"
-	                  : activeSection === "plugins"
-	                    ? "插件中心"
-	                    : "URL 与账号密码本"}
+            {sections[activeSection].title}
           </div>
           <MacWindowControls onClose={onClose} closeTitle="关闭设置" showPin={showWindowPin} />
         </header>
@@ -1237,17 +1213,20 @@ export function SettingsPanel({
 	          ) : activeSection === "plugins" ? (
 	            <PluginCenter />
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0 }}>
+            webAccounts.length === 0 ? (
+              <section className="dl-account-empty">
+                <h2>尚未绑定网页账号</h2>
+                <p>右键点击虚拟键盘上的按键，选择「网址」并启用 Chrome 自动填入。保存后就能在这里管理账号。</p>
+                <WebAccountHelp />
+              </section>
+            ) : <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0 }}>
               <section style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, overflow: "hidden", minHeight: 0 }}>
                 <div style={{ padding: "9px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.72)", fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>
                   已绑定账号
                 </div>
+                <WebAccountHelp />
                 <div className="motion-list motion-scroll-area" style={{ maxHeight: 420 }}>
-                  {webAccounts.length === 0 ? (
-                    <div style={{ padding: 12, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-font-size-sm)", lineHeight: 1.6 }}>
-                      暂无 URL 账号绑定。请在按键绑定的“网址”中启用 Chrome 登录页自动填入。
-                    </div>
-                  ) : webAccounts.map((entry) => (
+                  {webAccounts.map((entry) => (
                     <Button variant="plain" aria-pressed={editingEntry?.id === entry.id}
                       key={entry.id}
                       onClick={() => beginEdit(entry)}

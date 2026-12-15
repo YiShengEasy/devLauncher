@@ -56,7 +56,19 @@ try {
             ];
             return args.query === "昨天的 PDF"
             ? [{ id: 72, name: "交付说明.pdf", project: "Atlas", kind: "文档", created: Date.now() }] : [];
-          case "hub_action": return;
+          case "hub_action":
+          case "copy_clipboard_entry":
+          case "set_clipboard_text": return;
+          case "search_clipboard_entries":
+            return [
+              { id: "c1", kind: "文本", title: "项目联调备忘", favorite: false },
+              { id: "c2", kind: "图片", title: "图片 800 × 600", favorite: true },
+              { id: "c3", kind: "文件", title: "报告.pdf", favorite: true },
+            ].filter(item => (!args.favoritesOnly || item.favorite) && item.title.includes(args.query));
+          case "load_quickmemory_data": return { customItems: [
+            { id: "demo-command", category: "git", title: "查看本地修改", kind: "command",
+              tags: ["变更"], value: "git diff --stat", detail: "本地改动" },
+          ] };
           case "list_installed_plugins": return [];
           case "operations_load": return { revision: 1, projects: structuredClone(projects) };
           case "operations_recent_projects": return [
@@ -159,6 +171,41 @@ try {
   await input.press("Enter");
   assert.deepEqual(await calls("hub_action"), ["preview", "reveal", "open"].map(action => ({ ids: [72], action })));
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
+  // Ordinary project, tool and file searches never fetch private history.
+  assert.deepEqual(await calls("search_clipboard_entries"), []);
+  assert.deepEqual(await calls("load_quickmemory_data"), []);
+  const fileRequests = (await calls("hub_search")).length;
+  await input.press("Alt+4");
+  await result("clipboard:c1").waitFor();
+  await button("仅收藏").click();
+  await result("clipboard:c1").waitFor({ state: "detached" });
+  await result("clipboard:c2").waitFor();
+  assert.deepEqual((await calls("search_clipboard_entries")).at(-1), { query: "", favoritesOnly: true });
+  assert.ok(await page.locator(".launcher-search-bar").evaluate(el => el.scrollWidth <= el.clientWidth));
+  await snapshot("launcher-clipboard");
+  await input.press("Enter");
+  await button("剪贴记录").click();
+  await result("clipboard:c3").click();
+  await input.fill("剪贴板：联调");
+  await result("clipboard:c1").waitFor();
+  await input.press("Enter");
+  assert.deepEqual(await calls("copy_clipboard_entry"), [{ id: "c2" }, { id: "c3" }, { id: "c1" }]);
+  await input.press("Alt+5");
+  await result("memory:linux-ls").waitFor();
+  await input.fill("命令：查看本地修改");
+  await result("memory:demo-command").waitFor();
+  await snapshot("launcher-command");
+  await input.press("Enter");
+  assert.deepEqual(await calls("set_clipboard_text"), [{ text: "git diff --stat", suppressHistory: true }]);
+  assert.equal((await calls("load_quickmemory_data")).length, 1);
+  assert.equal((await calls("hub_search")).length, fileRequests);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem("devlauncher.recentActions") || ""), /clipboard:|memory:|项目联调备忘|查看本地修改/);
+  await input.press("Alt+4");
+  await result("clipboard:c1").waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await result("clipboard:c1").waitFor({ state: "detached" });
+  assert.equal(await input.inputValue(), "");
+  assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   await page.setViewportSize({ width: 920, height: 540 });
   await page.goto(origin + "/index.html");
   await button("项目工作台").click();
@@ -204,7 +251,7 @@ try {
   assert.equal((await calls("show_operations_window")).length, 2);
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   assert.deepEqual(errors, []);
-  console.log("PASS project and failure search, lazy history, tool aliases, no service execution, keyboard binding and launch.");
+  console.log("PASS clipboard and command copy, project and failure search, lazy history, tool aliases, no service execution, keyboard binding and launch.");
 } finally {
   await browser.close();
 }

@@ -28,8 +28,8 @@ interface Props {
 }
 
 type Panel = "configs" | "history";
-function TaskPanel({ panel, root, projectId, onClose }: {
-  panel: Panel; root: string; projectId?: string; onClose: () => void;
+export function TaskPanel({ panel, root, projectId, targetRunId, onClose }: {
+  panel: Panel; root: string; projectId?: string; targetRunId?: string; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [dirty, setDirty] = useState(false);
@@ -47,7 +47,7 @@ function TaskPanel({ panel, root, projectId, onClose }: {
     <header><strong>{title}</strong><Button variant="ghost" onClick={close} aria-label={"关闭" + title}><X size={16}/></Button></header>
     {panel === "configs"
       ? <ProjectConfigsPanel initialRoot={root} onEditingChange={setDirty}/>
-      : <RunHistoryPanel projectId={projectId} tauriRuntime/>}
+      : <RunHistoryPanel projectId={projectId} targetRunId={targetRunId} tauriRuntime/>}
   </dialog>, document.body);
 }
 

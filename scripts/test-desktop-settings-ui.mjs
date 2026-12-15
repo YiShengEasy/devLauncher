@@ -24,7 +24,8 @@ try {
     let snapshot = { tokens: [{ id: "a", name: "演示账号" }], revision: "1" };
     const callbacks = new Map();
     let sequence = 0;
-    let restoreHandler;
+    let restoreHandler, settingsHandler;
+    window.openAccounts = () => callbacks.get(settingsHandler)({event: "open-settings", payload: "webaccounts"});
     window.restoreTokens = () => {
       snapshot = { tokens: [{ id: "cloud", name: "云端账号" }], revision: "restored" };
       callbacks.get(restoreHandler)({ event: "totp-restored", payload: null });
@@ -41,6 +42,7 @@ try {
           case "load_config": return structuredClone(config);
           case "get_window_pin_state": return { label, supported: true, pinned: false };
           case "plugin:event|listen":
+            if (args.event === "open-settings") settingsHandler = args.handler;
             if (args.event === "totp-restored") restoreHandler = args.handler;
             return args.handler;
           case "plugin:event|unlisten": callbacks.delete(args.eventId); return;
@@ -97,6 +99,14 @@ try {
   await page.reload();
   await button("设置").click();
   assert.equal(await slider.inputValue(), String(saved));
+  await page.evaluate(() => window.openAccounts());
+  await page.getByText("Chrome 自动填入设置").click();
+  await page.getByText("com.devlauncher.webaccounts", { exact: true }).waitFor();
+  assert.equal(await button("网页账号").getAttribute("aria-pressed"), "true");
+  await shot("accounts");
+  await button("外观").click();
+  await page.evaluate(() => window.openAccounts());
+  await page.getByText("Chrome 自动填入设置").waitFor();
   await page.setViewportSize({ width: 400, height: 560 });
   await page.goto(origin + "/index.html?view=totp");
   await page.getByText("123 456").waitFor();

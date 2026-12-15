@@ -1,0 +1,53 @@
+.dl-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 9px;
+  overflow-y: auto;
+  border-right: 1px solid var(--dl-border);
+  background: rgb(0 0 0 / 10%);
+  font-family: var(--dl-font);
+}
+.dl-settings-nav h2 {
+  margin: 0 8px 8px;
+  color: var(--dl-text);
+  font-size: var(--dl-font-size);
+  font-weight: 700;
+}
+.dl-settings-nav .dl-button {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 9px;
+  min-height: 34px;
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+}
+.dl-settings-nav .dl-button[aria-pressed="true"] {
+  color: var(--dl-text);
+  background: var(--dl-highlight);
+}
+.dl-settings-nav .dl-button[aria-pressed="true"] svg { color: var(--dl-focus); }
+
+.dl-account-help {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--dl-border);
+  color: var(--dl-muted);
+  line-height: 1.65;
+  font-size: var(--dl-font-size-sm);
+  overflow-wrap: anywhere;
+}
+.dl-account-help summary { color: var(--dl-focus); cursor: pointer; }
+.dl-account-help ol { padding-left: 16px; list-style: decimal; }
+.dl-account-help li { margin: 6px 0; }
+.dl-account-help code { font-family: var(--dl-mono); color: var(--dl-text); }
+.dl-account-empty {
+  margin: 10px;
+  padding: 20px;
+  color: var(--dl-muted);
+  font-size: var(--dl-font-size);
+  line-height: 1.7;
+  border: 1px solid var(--dl-border);
+  border-radius: var(--dl-radius);
+}
+.dl-account-empty h2 { color: var(--dl-text); font-size: var(--dl-title); margin-bottom: 6px; }
+.dl-account-empty details { margin-top: 16px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--dl-border); }

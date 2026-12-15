@@ -28,6 +28,8 @@ try {
       { projectId: "cloud", name: "云平台", running: false, startedAt: Date.now(), failedRunId: "run-7" },
     ];
     window.queries = 0;
+    window.stops = 0;
+    window.recording = { phase: "recording", elapsedMs: 65000 };
     window.opens = [];
     window.send = (event, payload) => callbacks.get(events.get(event))({ event, payload });
     window.subscribed = key => events.has(key);
@@ -44,6 +46,10 @@ try {
             if (events.get(args.event) === args.eventId) events.delete(args.event);
             callbacks.delete(args.eventId);
             return;
+          case "screenrecord_status": return window.recording;
+          case "screenrecord_stop":
+            window.stops++;
+            return window.recording = { phase: "stopping", elapsedMs: 66000 };
           case "operations_island_activity":
             window.queries++;
             return structuredClone(window.projects);
@@ -65,32 +71,65 @@ try {
     assert.equal(await page.getByRole("button", { name: "文件库" }).count(), 1);
   };
   await keyboard.waitFor();
+  await page.getByRole("status", { name: "正在录屏" }).waitFor();
+  const stop = page.getByRole("button", { name: "停止录屏并保存" });
+  assert.equal(await stop.count(), 0);
   assert.equal(await page.evaluate(() => window.queries), 0);
   await keyboard.hover();
   await running.waitFor();
   await failed.waitFor();
   await checkBounds();
+  await stop.waitFor();
+  assert.match(await stop.innerText(), /^01:\d\d$/);
+  const hub = await page.getByRole("button", { name: "文件库" }).boundingBox();
+  const stopBounds = await stop.boundingBox();
+  const label = await page.locator(".launcher-island-keyboard span").boundingBox();
+  assert.ok(label.x + label.width < stopBounds.x && stopBounds.x + stopBounds.width <= hub.x);
   if (process.env.LAUNCHER_PREVIEWS_DIR) await page.screenshot({
     path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, "island-activity.png"), animations: "disabled",
   });
   await page.evaluate(() => window.send("tauri://drag-enter", { paths: ["sample.png"], position: { x: 35, y: 55 } }));
   await page.getByText("松开以智能归档").waitFor();
-  await page.waitForFunction(() => !window.subscribed("workflow-run-status"));
+  assert.equal(await stop.count(), 0);
+  await page.waitForFunction(() => !window.subscribed("project-run-summary"));
   assert.equal(await page.locator(".island-activity").count(), 0);
   await page.evaluate(() => window.send("tauri://drag-leave"));
+  await stop.click();
+  await page.getByText("保存中").waitFor();
+  assert.equal(await page.evaluate(() => window.stops), 1);
+  await page.evaluate(() => {
+    window.recording = { phase: "saved", elapsedMs: 66000 };
+    window.send("screenrecord-status", window.recording);
+  });
+  await page.getByText("保存中").waitFor({ state: "detached" });
   await failed.click();
-  await page.waitForFunction(() => window.opens.length === 1 && !window.subscribed("workflow-run-status"));
+  await page.waitForFunction(() => window.opens.length === 1 && !window.subscribed("project-run-summary"));
   await keyboard.hover();
   await running.waitFor();
   await page.evaluate(() => {
     window.projects.pop();
-    window.send("workflow-run-status", {});
+    window.send("project-run-summary", {});
   });
   await failed.waitFor({ state: "detached" });
   await checkBounds();
   await running.click();
-  await page.waitForFunction(() => window.opens.length === 2 && !window.subscribed("workflow-run-status"));
+  await page.waitForFunction(() => window.opens.length === 2 && !window.subscribed("project-run-summary"));
   assert.deepEqual(await page.evaluate(() => window.opens), [{ projectId: "cloud", runId: "run-7" }, { projectId: "device" }]);
+  await page.evaluate(() => {
+    window.projects.push({ name: "编译与检查", running: true, startedAt: Date.now(),
+      progress: { runId: "job-4", step: 2, total: 4, waiting: false, startedAt: Date.now() } });
+  });
+  await keyboard.hover();
+  const workflow = page.getByRole("button", { name: /编译与检查 · 执行 2\/4/ });
+  await workflow.waitFor();
+  await checkBounds();
+  await page.evaluate(() => {
+    window.projects[1].progress.waiting = true;
+    window.send("project-run-summary", {});
+  });
+  await page.getByRole("button", { name: /编译与检查 · 等待 2\/4/ }).click();
+  await page.waitForFunction(() => window.opens.length === 3);
+  assert.deepEqual(await page.evaluate(() => window.opens[2]), { section: "tasks", runId: "job-4" });
   assert.deepEqual(errors, []);
   console.log("PASS island status, navigation, workflow refresh, file drag and collapsed idle");
 } finally {

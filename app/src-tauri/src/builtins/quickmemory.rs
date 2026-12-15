@@ -4,12 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-use crate::window_pinning;
-
-fn apply_pin_state(app: &tauri::AppHandle, label: &str) {
-    let _ = window_pinning::apply_window_pin_state(app, label);
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickMemoryData {
@@ -92,25 +86,14 @@ pub fn save_quickmemory_data(app: tauri::AppHandle, data: QuickMemoryData) -> Re
     write_quickmemory_data_to_path(&path, &data)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn show_quickmemory_window(app: tauri::AppHandle) -> Result<(), String> {
-    let win = app
-        .get_webview_window("quickmemory")
-        .ok_or("找不到命令速查窗口")?;
-    apply_pin_state(&app, "quickmemory");
-    win.show().map_err(|e| e.to_string())?;
-    win.unminimize().map_err(|e| e.to_string())?;
-    win.set_focus().map_err(|e| e.to_string())
+    super::open_tool(&app, "quickmemory", false)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_quickmemory_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("quickmemory") {
-        if win.is_visible().unwrap_or(false) {
-            return win.hide().map_err(|e| e.to_string());
-        }
-    }
-    show_quickmemory_window(app)
+    super::open_tool(&app, "quickmemory", true)
 }
 
 #[cfg(test)]

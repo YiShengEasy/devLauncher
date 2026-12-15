@@ -1,13 +1,13 @@
 import ReactDOM from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { BUILTIN_REGISTRY } from "./builtins/_registry";
-import { SearchEntryApp } from "./entry/SearchEntryApp";
-import { PluginHostApp } from "./plugins/PluginHostApp";
-import { PinnedScreenshotApp } from "./builtins/screenshot/PinnedScreenshotApp";
 import { ThemeRuntime } from "./components/ThemeRuntime";
 import "./index.css";
 import "./components/ui/controls.css";
 
+const SearchEntryApp = lazy(() => import("./entry/SearchEntryApp").then(m => ({ default: m.SearchEntryApp })));
+const PluginHostApp = lazy(() => import("./plugins/PluginHostApp").then(m => ({ default: m.PluginHostApp })));
+const PinnedScreenshotApp = lazy(() => import("./builtins/screenshot/PinnedScreenshotApp").then(m => ({ default: m.PinnedScreenshotApp })));
 const App = lazy(() => import("./App"));
 const IslandEntryApp = lazy(() => import("./entry/IslandEntryApp"));
 const PetEntryApp = lazy(() => import("./entry/PetEntryApp").then(m => ({ default: m.PetEntryApp })));
@@ -37,7 +37,7 @@ function RoutedApp() {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <>
-    {entry !== "island" && <ThemeRuntime />}
+    {entry !== "island" && <ThemeRuntime load={Boolean(entry || view || preview)} />}
     <Suspense fallback={null}><RoutedApp /></Suspense>
   </>,
 );

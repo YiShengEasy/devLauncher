@@ -66,7 +66,7 @@ def resolve(project, args):
             require(config.suffix.lower() in binding["extensions"], "配置文件类型与该入口不匹配")
     services, ports = [], set()
     used = False
-    for item in plan["services"]:
+    for index, item in enumerate(plan["services"], 1):
         s = dict(item)
         cwd = (root / Path(s.get("cwd", ".")).expanduser()).resolve(strict=True)
         require(cwd.is_dir(), f"{s['name']} 工作目录无效")
@@ -74,8 +74,11 @@ def resolve(project, args):
             stat = cwd.stat()
             require([stat.st_dev, stat.st_ino] == s["identity"],
                     f"{s['name']} 目录标识已变更，请检查工作树后重新绑定")
-        for path in s.get("requires", []):
-            require((cwd / path).exists(), f"{s['name']} 缺少 {path}")
+        # A healthy reused service only needs its runtime verification. Its
+        # build dependencies must not prevent another service from starting.
+        if not getattr(args, "verify", False) and getattr(args, "service", None) in (None, index):
+            for path in s.get("requires", []):
+                require((cwd / path).exists(), f"{s['name']} 缺少 {path}")
         s["cwd"] = cwd
         s["ports"] = s.get("ports", [s.get("port")])
         for port in s["ports"]:

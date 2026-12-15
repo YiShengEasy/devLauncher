@@ -54,6 +54,8 @@ function LocalSource({ project, plan, label, onFiles, disabled }: {
 }) {
   const [checked, setChecked] = useState<{ plan: LaunchPlan; project: OperationsProject; source: LocalPlan; file?: LocalConfigFile }>();
   const [error, setError] = useState("");
+  const [revision, recheck] = useState(0);
+  const retry = <Button density="compact" disabled={disabled} onClick={() => recheck(r => r + 1)}>重查依赖</Button>;
   const target = plan.target;
   useEffect(() => {
     let disposed = false;
@@ -70,16 +72,19 @@ function LocalSource({ project, plan, label, onFiles, disabled }: {
       if (!disposed && listing && listedConfigFile(file, listing.entries)) setChecked({ project, plan, source, file });
     }).catch(e => { if (!disposed) setError(String(e)); });
     return () => { disposed = true; };
-  }, [plan, project]);
+  }, [plan, project, revision]);
   if (target.type !== "local") return null;
   if (!checked || checked.project !== project || checked.plan !== plan) {
-    return <p role={error ? "alert" : "status"}>{error || "正在核对本机方案…"}</p>;
+    return <p role={error ? "alert" : "status"}>{error || "正在核对本机方案…"}{error && retry}</p>;
   }
   const { source } = checked;
   const file = target.config ?? source.configFile;
-  return <div className="ops-source-line"><details className="ops-source">
+  const issues = source.services.flatMap(service =>
+    service.issues?.length ? [service.name + " · " + service.issues.join("、")] : []);
+  return <><div className="ops-source-line"><details className="ops-source">
     <summary>{label} · {source.profile} / {source.plan} · {file || "项目默认"}{source.configEnv && ` · ${source.configEnv}`}</summary>
     <p>{source.note}</p>
+    {!issues.length && <div className="ops-source-line">启动依赖检查通过 {retry}</div>}
     {source.services.map(s => <div key={s.stepId}>
       <p>{s.name} · {s.worktree}</p><code>{s.command.replaceAll("{config}", () => file ?? "{config}")}</code>
       {s.reuse && !target.config && <p>允许复用同目录、接口身份一致的服务，原进程仍由原启动方管理。</p>}
@@ -87,7 +92,12 @@ function LocalSource({ project, plan, label, onFiles, disabled }: {
   </details>
     {checked.file && <Button density="compact" disabled={disabled} title={checked.file.path} aria-label={label + " · 查看配置"}
       onClick={() => onFiles(checked.file)}>查看配置</Button>}
-  </div>;
+  </div>
+  {issues.length > 0 && <div className="ops-incident" role="alert">
+    <div><strong>启动前需补齐依赖</strong>{issues.map((issue, i) => <p key={i}>{issue}</p>)}
+      <p>已确认可复用的服务无需重新启动。</p></div>
+    {retry}
+  </div>}</>;
 }
 
 

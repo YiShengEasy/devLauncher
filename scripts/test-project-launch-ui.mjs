@@ -79,6 +79,10 @@ try {
           case "take_operations_navigation": { const request = navigation; navigation = null; return request; }
           case "operations_project_history": return args.projectId === "second" ? [historical] : structuredClone(attempts);
           case "list_workflow_capabilities": return [];
+          case "list_workflow_runs": return [
+            { ...historical, id: "job-4", status: "running", workflowName: "编译与检查", trigger: "manual" },
+            { ...historical, id: "job-5", workflowName: "另一条记录", trigger: "manual" },
+          ];
           case "load_projecttasks_data": return { schemaVersion: 3, projects: [], projectProfiles: [], lastRoot: "" };
           case "discover_project_tasks": return { projectId: "task-demo", projectName: "Demo", root: args.root, warnings: [], scannedFiles: 1,
             tasks: [{ id: "script", name: "verify-demo", provider: "package", providerLabel: "npm", sourceKey: "verify-demo",
@@ -100,6 +104,10 @@ try {
             if (window.offline) throw new Error("探测超时");
             return structuredClone(desktop.projects.map(p => p.id === "demo" ? status : { projectId: p.id, activeSessions: 0, ports: [] }));
           case "local_launch_catalog": return [local];
+          case "local_launch_inspect":
+            return { ...local, services: local.services.map(s => ({
+              ...s, issues: window.dependencyReady ? [] : ["缺少依赖 node_modules"],
+            })) };
           case "plugin:dialog|open": return "/mock/demo/etc/other.yaml";
           case "operations_save": desktop = structuredClone(args.desktop); desktop.revision++; return desktop;
           case "operations_select_plan":
@@ -193,6 +201,16 @@ try {
   assert.equal((await calls("operations_prepare_environment")).length, 0);
   const showConfig = button("配置来源 · 查看配置");
   await showConfig.waitFor();
+  await page.getByText("后端 · 缺少依赖 node_modules").waitFor();
+  assert.deepEqual((await calls("local_launch_inspect")).at(-1)[1], {
+    catalog: "/mock/profiles.local.json", profile: "demo", plan: "sl", digest: "fixture",
+  });
+  await snapshot("dependencies");
+  await page.evaluate(() => { window.dependencyReady = true; });
+  await button("重查依赖").click();
+  await page.getByText("后端 · 缺少依赖 node_modules").waitFor({ state: "detached" });
+  await showConfig.waitFor();
+  assert.equal((await calls("operations_prepare_environment")).length, 0);
   // The previous file cannot be opened between selecting a plan and receiving its checks.
   await page.evaluate(() => { window.holdSelection = true; });
   const planMenu = page.getByLabel("下次启动", { exact: true });
@@ -302,6 +320,9 @@ try {
   await page.evaluate(() => window.navigate({ section: "workflows" }));
   await page.getByRole("region", { name: "管理工作流" }).waitFor();
   await button("返回").click();
+  await page.evaluate(() => window.navigate({ section: "tasks", runId: "job-4" }));
+  await page.getByRole("heading", { name: "编译与检查", exact: true }).waitFor();
+  await button("关闭工作流记录").click();
   await page.evaluate(() => window.navigate({ section: "tasks" }));
   await page.getByRole("region", { name: "项目任务" }).waitFor();
   assert.deepEqual(errors, []);

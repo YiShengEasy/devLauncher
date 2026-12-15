@@ -5,6 +5,11 @@ mod storage;
 pub(crate) use storage::{for_upload, write_tokens, Token, FILE};
 pub use storage::{Change, Codes, Snapshot};
 
+#[cfg(test)]
+pub(crate) fn test_codes_from_path(path: &std::path::Path) -> Result<Codes, String> {
+    storage::codes(path)
+}
+
 fn path(window: &WebviewWindow, visible: bool) -> Result<PathBuf, String> {
     if window.label() != "totp" || (visible && !window.is_visible().unwrap_or(false)) {
         return Err("请先打开令牌生成器".into());
@@ -44,16 +49,7 @@ pub async fn change_totp_tokens(
         .map_err(|_| "无法保存令牌".to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_totp_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("totp") {
-        if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            let _ = crate::window_pinning::apply_window_pin_state(&app, "totp");
-            win.show().map_err(|e| e.to_string())?;
-            win.set_focus().map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    super::open_tool(&app, "totp", true)
 }

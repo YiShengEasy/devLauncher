@@ -45,6 +45,7 @@
       },
       {
         "label": "json-helper",
+        "create": false,
         "url": "index.html?view=json",
         "title": "DevLauncher JSON Helper",
         "width": 700,
@@ -61,6 +62,7 @@
       },
       {
         "label": "totp",
+        "create": false,
         "url": "index.html?view=totp",
         "title": "DevLauncher TOTP",
         "width": 400,
@@ -76,6 +78,7 @@
       },
       {
         "label": "remotedesk",
+        "create": false,
         "url": "index.html?view=remotedesk",
         "title": "DevLauncher 远程桌面",
         "width": 580,
@@ -91,6 +94,7 @@
       },
       {
         "label": "terminal",
+        "create": false,
         "url": "index.html?view=terminal",
         "title": "DevLauncher 终端",
         "width": 860,
@@ -106,6 +110,7 @@
       },
       {
         "label": "screenshotai",
+        "create": false,
         "url": "index.html?view=screenshotai",
         "title": "DevLauncher AI Screenshot Annotator",
         "width": 1180,
@@ -136,22 +141,8 @@
         "visible": false
       },
       {
-        "label": "webaccounts",
-        "url": "index.html?view=webaccounts",
-        "title": "DevLauncher Web Accounts",
-        "width": 560,
-        "height": 620,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": false,
-        "center": true,
-        "skipTaskbar": true,
-        "visible": false
-      },
-      {
         "label": "quickmemory",
+        "create": false,
         "url": "index.html?view=quickmemory",
         "title": "DevLauncher 命令速查",
         "width": 1040,
@@ -180,6 +171,7 @@
       },
       {
         "label": "plugin-host",
+        "create": false,
         "url": "index.html?entry=plugin-host",
         "title": "DevLauncher Plugin",
         "width": 860,

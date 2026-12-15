@@ -1,3 +1,8 @@
+begin;
+set local lock_timeout = '15s';
+-- Concurrent replicas must not race to create the same tables.
+select pg_advisory_xact_lock(hashtext('devlauncher.sync.schema'));
+
 create table if not exists sync_keys (
   id uuid primary key,
   key_hash text not null unique,
@@ -28,3 +33,5 @@ alter table sync_snapshots
 
 create index if not exists sync_snapshots_key_created_idx
   on sync_snapshots(sync_key_id, created_at desc);
+
+commit;

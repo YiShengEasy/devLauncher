@@ -1,14 +1,14 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
-use crate::window_pinning;
+use crate::platform::{current_platform, default_shell_spec, shell_run_spec};
 
 /// Safety: portable-pty's concrete MasterPty implementations
 /// (ConPtyMaster on Windows, UnixMasterPty on Unix) use thread-safe
@@ -26,8 +26,9 @@ pub struct PtySession {
 pub struct TerminalState {
     pub sessions: Arc<Mutex<HashMap<String, PtySession>>>,
     outputs: Arc<Mutex<HashMap<String, Arc<Mutex<Vec<u8>>>>>>,
-    /// Command staged by `terminal_run`; consumed once by `terminal_take_pending_cmd`.
-    pub pending_cmd: Arc<Mutex<Option<String>>>,
+    // Only the standalone terminal consumes this queue. Workflow and task PTYs
+    // are independent, even while the terminal webview is still loading.
+    pending: Mutex<VecDeque<Arc<str>>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -51,12 +52,8 @@ pub fn setup(app: &mut tauri::App) {
     app.manage(TerminalState {
         sessions: Arc::new(Mutex::new(HashMap::new())),
         outputs: Arc::new(Mutex::new(HashMap::new())),
-        pending_cmd: Arc::new(Mutex::new(None)),
+        pending: Mutex::new(VecDeque::new()),
     });
-}
-
-fn apply_pin_state(app: &tauri::AppHandle, label: &str) {
-    let _ = window_pinning::apply_window_pin_state(app, label);
 }
 
 /// Spawn a PTY process and begin streaming its output as Tauri events.
@@ -365,48 +362,172 @@ pub fn terminal_kill(
     Ok(())
 }
 
-/// Stage a command and show the terminal window; the frontend polls once on mount.
-#[tauri::command]
+pub(crate) fn stage_terminal_command(
+    app: &tauri::AppHandle,
+    state: &TerminalState,
+    command: String,
+) -> Result<(), String> {
+    // Stage BEFORE creating the view: the initial handshake can finish before
+    // show/focus returns. Do not hold a mutex across any native window call.
+    let item: Arc<str> = command.into();
+    state.pending.lock().map_err(|e| e.to_string())?.push_back(item.clone());
+    let result = super::open_tool(app, "terminal", false).and_then(|()| {
+        // Only send a wake-up. The script itself stays in the native FIFO.
+        app.emit_to("terminal", "terminal-commands-ready", ())
+            .map_err(|e| e.to_string())
+    });
+    if let Err(error) = result {
+        let mut queue = state.pending.lock().map_err(|e| e.to_string())?;
+        // A concurrent mount may already have accepted this command. If it
+        // hasn't, withdraw this exact submission (even for duplicate text).
+        if withdraw(&mut queue, &item) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn withdraw(queue: &mut VecDeque<Arc<str>>, item: &Arc<str>) -> bool {
+    queue.iter().position(|other| Arc::ptr_eq(other, item))
+        .and_then(|i| queue.remove(i)).is_some()
+}
+
+#[tauri::command(async)]
 pub fn terminal_run(
     app: tauri::AppHandle,
     cmd: String,
     state: tauri::State<'_, TerminalState>,
 ) -> Result<(), String> {
-    *state.pending_cmd.lock().unwrap() = Some(cmd);
-    if let Some(win) = app.get_webview_window("terminal") {
-        if !win.is_visible().unwrap_or(false) {
-            apply_pin_state(&app, "terminal");
-            win.show().map_err(|e| e.to_string())?;
-        }
-        win.set_focus().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    stage_terminal_command(&app, &state, cmd)
 }
 
-/// Take (and clear) any pending command staged by `terminal_run`.
 #[tauri::command]
 pub fn terminal_take_pending_cmd(state: tauri::State<'_, TerminalState>) -> Option<String> {
-    state.pending_cmd.lock().unwrap().take()
+    state.pending.lock().ok()?.pop_front().map(|item| item.to_string())
 }
 
-/// Toggle terminal window visibility.
-#[tauri::command]
-pub fn toggle_terminal_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("terminal") {
-        if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            apply_pin_state(&app, "terminal");
-            win.show().map_err(|e| e.to_string())?;
-            win.set_focus().map_err(|e| e.to_string())?;
-        }
+fn deliver_pending(
+    queue: &mut VecDeque<Arc<str>>,
+    active: bool,
+    spawn: impl FnOnce(Option<&str>) -> Result<(), String>,
+    mut write: impl FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    // Keep the cold command until the PTY accepts the spawn. Repeated wakeups
+    // see the existing session and cannot send that first command a second time.
+    if !active {
+        spawn(queue.front().map(AsRef::as_ref))?;
+        queue.pop_front();
+    }
+    while let Some(command) = queue.front() {
+        write(command)?;
+        queue.pop_front();
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn terminal_ready(
+    window: tauri::WebviewWindow,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    if window.label() != "terminal" || !session_id.starts_with("console-") {
+        return Err("终端会话不匹配".into());
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<TerminalState>();
+        let mut queue = state.pending.lock().map_err(|e| e.to_string())?;
+        let active = state.sessions.lock().map_err(|e| e.to_string())?.contains_key(&session_id);
+        deliver_pending(
+            &mut queue,
+            active,
+            |first| {
+                let platform = current_platform();
+                let spec = match first {
+                    Some(command) => shell_run_spec(platform, command),
+                    None => default_shell_spec(platform),
+                };
+                spawn_pty_process(
+                    app.clone(), &state, session_id.clone(), spec.program, spec.args, cols, rows,
+                ).map(|_| ())
+            },
+            |command| {
+                let mut sessions = state.sessions.lock().map_err(|e| e.to_string())?;
+                let session = sessions.get_mut(&session_id).ok_or("终端已退出")?;
+                session.writer.write_all(format!("{command}\r").as_bytes()).map_err(|e| e.to_string())?;
+                session.writer.flush().map_err(|e| e.to_string())
+            },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn toggle_terminal_window(app: tauri::AppHandle) -> Result<(), String> {
+    super::open_tool(&app, "terminal", true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_window_open_withdraws_only_its_own_pending_submission() {
+        let first: Arc<str> = "same".into();
+        let second: Arc<str> = "same".into();
+        let mut pending = VecDeque::from([first.clone(), second.clone()]);
+        assert!(withdraw(&mut pending, &second));
+        assert!(Arc::ptr_eq(&pending.pop_front().unwrap(), &first));
+        assert!(!withdraw(&mut pending, &first));
+    }
+
+    #[test]
+    fn console_delivers_cold_and_warm_commands_once_in_order() {
+        let mut pending = VecDeque::from(["first".into(), "second".into(), "second".into()]);
+        let mut sends = Vec::new();
+        deliver_pending(
+            &mut pending,
+            false,
+            |first| {
+                assert_eq!(first, Some("first"));
+                Ok(())
+            },
+            |next| {
+                sends.push(next.to_owned());
+                Ok(())
+            },
+        ).unwrap();
+        assert_eq!(sends, ["second", "second"]);
+        assert!(pending.is_empty());
+        deliver_pending(&mut pending, true, |_| panic!(), |_| panic!()).unwrap();
+        pending.push_back("third".into());
+        deliver_pending(&mut pending, true, |_| panic!(), |next| {
+            assert_eq!(next, "third");
+            Ok(())
+        }).unwrap();
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn console_manual_open_has_no_command_and_failed_spawn_can_retry() {
+        let mut pending = VecDeque::new();
+        deliver_pending(&mut pending, false, |first| {
+            assert!(first.is_none());
+            Ok(())
+        }, |_| panic!()).unwrap();
+        pending.push_back("one".into());
+        pending.push_back("two".into());
+        let failed = deliver_pending(&mut pending, false, |_| Err("spawn".into()), |_| panic!());
+        assert!(failed.is_err());
+        assert_eq!(pending.len(), 2);
+        let failed = deliver_pending(&mut pending, false, |_| Ok(()), |_| Err("closed".into()));
+        assert!(failed.is_err());
+        assert_eq!(pending.len(), 1);
+        assert_eq!(&*pending[0], "two");
+    }
 
     #[test]
     fn workflow_stop_closes_all_its_sessions_and_keeps_other_runs() {
@@ -439,7 +560,7 @@ mod tests {
         TerminalState {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             outputs: Arc::new(Mutex::new(HashMap::new())),
-            pending_cmd: Arc::new(Mutex::new(None)),
+            pending: Mutex::new(VecDeque::new()),
         }
     }
 

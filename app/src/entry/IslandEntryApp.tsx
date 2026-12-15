@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -7,6 +8,7 @@ import { builtinToggleCommand } from "@/launcher/actionExecutor";
 import { hub } from "@/builtins/filehub/api";
 import { createFileTransfers, FileTransferPanel, type FilePanel } from "./IslandEntryApp.files";
 import { IslandActivity, type ProjectTarget } from "./IslandEntryApp.activity";
+import { RecordingControl, useIslandRecording } from "./IslandEntryApp.recording";
 import "./island.css";
 
 export const islandShortcuts = [
@@ -87,7 +89,7 @@ export function createIslandControls(
       try {
         if (!shortcut) {
           await invoke("control_main_window", { action: "show" });
-        } else if ("projectId" in shortcut) {
+        } else if (!("command" in shortcut)) {
           await invoke("show_operations_window", shortcut);
         } else {
           if (shortcut.command === "show_screenshot_window" || shortcut.command === "toggle_screenrecord_window") {
@@ -96,7 +98,7 @@ export function createIslandControls(
           if (!disposed) await invoke(shortcut.command);
         }
       } catch (error) {
-        const label = shortcut ? "projectId" in shortcut ? "项目" : shortcut.label : "键盘";
+        const label = shortcut ? "command" in shortcut ? shortcut.label : "项目" : "键盘";
         fail(`${label}打开失败`, error);
       }
     },
@@ -109,6 +111,7 @@ export function createIslandControls(
 }
 
 export default function IslandEntryApp() {
+  const recording = useIslandRecording();
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [controls] = useState(() => createIslandControls(setExpanded, setError));
@@ -166,7 +169,7 @@ export default function IslandEntryApp() {
         <FileTransferPanel panel={panel} transfers={transfers} open={openHub} />
       ) : (
         <>
-          <button
+          <Button variant="plain"
             type="button"
             className="launcher-island-keyboard"
             aria-label="打开虚拟键盘"
@@ -182,29 +185,32 @@ export default function IslandEntryApp() {
           >
             {error ? <span role="alert">{error}</span> : (
               <>
+                {!expanded && recording.sample && <span className="island-recording-dot" role="status"
+                  aria-label={recording.sample.phase === "stopping" ? "正在保存录屏" : "正在录屏"} />}
                 <KeyboardIcon size={20} color="currentColor" />
                 {expanded && <span>虚拟键盘</span>}
               </>
             )}
-          </button>
+          </Button>
+          {expanded && !error && <RecordingControl {...recording} />}
           {expanded && !error && <IslandActivity open={target => void controls.activate(target)} />}
-          {expanded && <button
+          {expanded && <Button variant="plain"
             className="island-open-hub"
             type="button"
             title="打开文件库，或将文件拖入灵动岛"
             onClick={() => openHub()}
-          ><FolderOpen size={14} />文件库</button>}
+          ><FolderOpen size={14} />文件库</Button>}
           {expanded && (
             <div className="launcher-island-actions">
               {islandShortcuts.map(shortcut => (
-                <button
+                <Button variant="plain"
                   key={shortcut.command}
                   type="button"
                   onClick={() => void controls.activate(shortcut)}
                 >
                   <shortcut.icon size={23} />
                   {shortcut.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}

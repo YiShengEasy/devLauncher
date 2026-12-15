@@ -43,6 +43,16 @@ export async function executeLauncherAction(
   record: LauncherActionRecord,
   deps: ActionExecutorDeps,
 ): Promise<void> {
+  if (record.actionKind === "copy-entry") {
+    if (!record.clipboardId) throw new Error("找不到剪贴记录");
+    await deps.invoke("copy_clipboard_entry", { id: record.clipboardId });
+    return;
+  }
+  if (record.actionKind === "copy-command") {
+    if (!record.copyValue) throw new Error("找不到命令内容");
+    await deps.invoke("set_clipboard_text", { text: record.copyValue, suppressHistory: true });
+    return;
+  }
   if (record.actionKind === "open-file") {
     if (!record.fileId) throw new Error("找不到文件记录");
     await deps.invoke("hub_action", { ids: [record.fileId], action: "open" });

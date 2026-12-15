@@ -13,12 +13,14 @@ import {
   activityTime,
   recentSearchFilter,
   searchRecentProjects,
+  searchActionRecords,
   mergeActionRecords,
   searchRecentFailures,
   type LauncherActionRecord,
   type RecentFailure,
   type RecentProject,
 } from "@/launcher/actionIndex";
+import { commandRecords, searchClipboard } from "@/launcher/copySearch";
 import { executeLauncherAction } from "@/launcher/actionExecutor";
 import { loadRecentActions, recordRecentAction } from "@/launcher/recentActions";
 import { listInstalledPlugins } from "@/plugins/api";
@@ -34,6 +36,7 @@ export function SearchEntryApp() {
   const [query, setQuery] = useState("");
   const [revision, setRevision] = useState(0);
   const [history, setHistory] = useState<
+    { filter: "常用命令"; items: LauncherActionRecord[] } |
     { filter: "最近失败"; items: RecentFailure[] } | { filter: "最近项目"; items: RecentProject[] }
   >();
   const [loading, setLoading] = useState(true);
@@ -43,19 +46,30 @@ export function SearchEntryApp() {
   const scope = recentSearchFilter(query);
   const filter = scope?.filter;
   const term = scope?.term ?? "";
-  const historyFilter = filter === "最近文件" ? undefined : filter;
-  const [fileResults, setFileResults] = useState<{ query: string; items: LauncherActionRecord[] }>();
-  const fileQuery = historyFilter ? "" : query.trim();
+  const searchClipboardOnly = filter === "剪贴记录";
+  const historyFilter = filter === "最近文件" || searchClipboardOnly ? undefined : filter;
+  const [asyncResults, setAsyncResults] = useState<{ query: string; items: LauncherActionRecord[] }>();
+  const asyncQuery = historyFilter ? "" : query.trim();
   useEffect(() => {
-    setFileResults(undefined);
-    if (!fileQuery) return;
+    setAsyncResults(undefined);
+    if (!asyncQuery) return;
     let active = true;
     const timer = window.setTimeout(() => {
+      if (searchClipboardOnly) {
+        void searchClipboard(term).then(items => {
+          if (active) setAsyncResults({ query: asyncQuery, items });
+        }).catch(reason => {
+          if (!active) return;
+          setAsyncResults({ query: asyncQuery, items: [] });
+          setError("剪贴记录加载失败 · " + String(reason));
+        });
+        return;
+      }
       const recent = filter === "最近文件";
-      const text = recent ? term : fileQuery.replace(/^(文件|file)[：:]\s*/i, "");
+      const text = recent ? term : asyncQuery.replace(/^(文件|file)[：:]\s*/i, "");
       void hub.search(text, recent).then(files => {
         if (!active) return;
-        setFileResults({ query: fileQuery, items: files.map(f => ({
+        setAsyncResults({ query: asyncQuery, items: files.map(f => ({
           id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
           title: f.name, subtitle: [
             recent ? "使用 " + activityTime(f.used) : undefined, f.project, f.source, f.kind,
@@ -65,12 +79,24 @@ export function SearchEntryApp() {
         })) });
       }).catch(reason => {
         if (!active) return;
-        setFileResults({ query: fileQuery, items: [] });
+        setAsyncResults({ query: asyncQuery, items: [] });
         setError(`文件检索失败 · ${String(reason)}`);
       });
-    }, filter === "最近文件" && !term ? 0 : 120);
+    }, (filter === "最近文件" || searchClipboardOnly) && !term ? 0 : 120);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [fileQuery, filter, term, revision]);
+  }, [asyncQuery, filter, term, revision, searchClipboardOnly]);
+
+  useEffect(() => {
+    if (!searchClipboardOnly && filter !== "常用命令") return;
+    const clear = () => { setQuery(""); setError(""); };
+    const onVisibility = () => { if (document.hidden) clear(); };
+    window.addEventListener("blur", clear);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", clear);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [searchClipboardOnly, filter]);
 
   useEffect(() => {
     const refresh = () => setRevision(current => current + 1);
@@ -115,7 +141,9 @@ export function SearchEntryApp() {
     let disposed = false;
     async function readHistory() {
       try {
-        const next = historyFilter === "最近失败"
+        const next = historyFilter === "常用命令"
+          ? { filter: historyFilter, items: await commandRecords() } as const
+          : historyFilter === "最近失败"
           ? { filter: historyFilter, items: await invoke<RecentFailure[]>("operations_recent_failures") } as const
           : { filter: "最近项目", items: await invoke<RecentProject[]>("operations_recent_projects") } as const;
         if (!disposed) setHistory(next);
@@ -130,15 +158,18 @@ export function SearchEntryApp() {
     return () => { disposed = true; };
   }, [revision, historyFilter]);
 
-  const files = fileResults?.query === fileQuery ? fileResults.items : undefined;
+  const matches = asyncResults?.query === asyncQuery ? asyncResults.items : undefined;
   const recentResults = useMemo(() => {
     if (!filter) return null;
-    if (filter === "最近文件") return files ?? [];
+    if (filter === "最近文件" || filter === "剪贴记录") return matches ?? [];
     if (history?.filter !== filter) return [];
+    if (history.filter === "常用命令") {
+      return term ? searchActionRecords(history.items, term, history.items.length).map(hit => hit.record) : history.items;
+    }
     return history.filter === "最近项目"
       ? searchRecentProjects(records, history.items, term)
       : searchRecentFailures(records, history.items, "最近失败 " + term);
-  }, [filter, term, records, history, files]);
+  }, [filter, term, records, history, matches]);
 
   function close() {
     setQuery("");
@@ -163,7 +194,7 @@ export function SearchEntryApp() {
   return (
     <SearchPanel
       records={records}
-      fileResults={files}
+      fileResults={searchClipboardOnly ? undefined : matches}
       onFileAction={(id, action) => {
         void hub.action([id], action).then(() => {
           if (action !== "preview") close();
@@ -174,7 +205,7 @@ export function SearchEntryApp() {
       onQueryChange={value => { setQuery(value); setError(""); }}
       filter={filter}
       recentResults={recentResults}
-      loading={filter === "最近文件" ? !files : loading || (!!historyFilter && history?.filter !== historyFilter)}
+      loading={filter === "最近文件" || searchClipboardOnly ? !matches : loading || (!!historyFilter && history?.filter !== historyFilter)}
       executing={executing}
       error={error || loadError}
       onExecute={execute}

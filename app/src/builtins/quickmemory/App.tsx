@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { Button, Input, Modal, Select, TextArea } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyThemeFromConfig } from "@/api/theme";
 import { CloseIcon } from "@/icons/controlIcons";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -99,10 +98,6 @@ export function QuickMemoryApp() {
   const memoryItems = mergedData.items;
   const orderState = mergedData.order;
   const copyCounts = mergedData.copyCounts;
-
-  useEffect(() => {
-    applyThemeFromConfig();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

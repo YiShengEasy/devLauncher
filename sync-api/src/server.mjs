@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { promisify } from "node:util";
 import pg from "pg";
@@ -16,7 +17,20 @@ if (!DATABASE_URL) {
   process.exit(1);
 }
 
-const pool = new Pool({ connectionString: DATABASE_URL });
+const pool = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 10000 });
+const migrateOnly = process.argv.includes("--migrate-only");
+try {
+  if (migrateOnly || process.env.SYNC_API_AUTO_MIGRATE !== "0") {
+    const schema = await readFile(new URL("../schema.sql", import.meta.url), "utf8");
+    await pool.query(schema);
+  }
+  // An application role without DDL rights may rely on a deployment migration.
+  await pool.query("select projecttasks_data, totp_tokens from sync_snapshots limit 0");
+} catch (err) {
+  console.error("Sync database setup failed. Check database access and schema.", err.code ?? "");
+  await pool.end();
+  process.exit(1);
+}
 
 function json(res, status, body) {
   const payload = JSON.stringify(body);
@@ -167,6 +181,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`DevLauncher sync API listening on ${PORT}`);
-});
+if (migrateOnly) {
+  await pool.end();
+  console.log("Sync database schema is ready");
+} else {
+  server.listen(PORT, process.env.SYNC_API_HOST ?? "0.0.0.0", () => {
+    console.log(`DevLauncher sync API listening on ${server.address().port}`);
+  });
+}

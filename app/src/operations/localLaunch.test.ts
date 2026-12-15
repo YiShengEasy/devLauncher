@@ -80,10 +80,10 @@ describe("local configuration shortcuts", () => {
   });
 
   it("checks the catalog again on entry and fails if the digest changed", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce([source]).mockResolvedValueOnce([{ ...source, digest: "v2" }]);
+    vi.mocked(invoke).mockResolvedValueOnce(source).mockResolvedValueOnce({ ...source, digest: "v2" });
     await expect(currentLocalSource(plan())).resolves.toEqual(source);
     await expect(currentLocalSource(plan())).rejects.toThrow("已变更");
-    expect(vi.mocked(invoke).mock.calls).toEqual(Array(2).fill(["local_launch_catalog", { catalog: source.catalog }]));
+    expect(vi.mocked(invoke).mock.calls).toEqual(Array(2).fill(["local_launch_inspect", { catalog: source.catalog, profile: "demo", plan: "local", digest: "v1" }]));
   });
 });
 

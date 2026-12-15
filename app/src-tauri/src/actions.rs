@@ -1,6 +1,4 @@
-use tauri::{Emitter, Manager};
-
-use crate::builtins::terminal::TerminalState;
+use crate::builtins::terminal::{stage_terminal_command, TerminalState};
 use crate::platform::{
     app_launch_spec, chrome_candidates, current_platform, folder_open_spec, shell_run_spec,
     spawn_spec, system_command_spec, unsupported_on_macos, Platform,
@@ -106,24 +104,6 @@ fn open_url_action(action: &serde_json::Value, target: &str) -> Result<(), Strin
     open::that(url).map_err(|e| e.to_string())
 }
 
-fn stage_terminal_command(
-    app: &tauri::AppHandle,
-    term_state: &TerminalState,
-    command: String,
-) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("terminal") {
-        if !win.is_visible().unwrap_or(false) {
-            win.show().map_err(|e| e.to_string())?;
-        }
-        win.set_focus().map_err(|e| e.to_string())?;
-        app.emit_to("terminal", "terminal-execute", command.clone())
-            .map_err(|e| e.to_string())?;
-    } else {
-        *term_state.pending_cmd.lock().unwrap() = Some(command);
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub fn save_ssh_password(key: String, password: String) -> Result<(), String> {
     let entry = keyring::Entry::new("DevLauncher", &key).map_err(|e| e.to_string())?;
@@ -186,7 +166,7 @@ pub fn delete_web_password(origin: String, username: String) -> Result<(), Strin
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn execute_action(
     app: tauri::AppHandle,
     action: serde_json::Value,
