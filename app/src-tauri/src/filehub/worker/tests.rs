@@ -1,0 +1,413 @@
+use super::*;
+use tempfile::TempDir;
+
+struct Fixture {
+    dir: TempDir,
+    h: Hub,
+    db: Connection,
+    rx: mpsc::Receiver<Job>,
+}
+impl Fixture {
+    fn new() -> Res<Self> {
+        let dir = tempfile::tempdir()?;
+        let (h, rx) = Hub::create(dir.path().join("index"), dir.path().join("资料库"))?;
+        let db = h.connect()?;
+        Ok(Self { dir, h, db, rx })
+    }
+    fn write(&self, name: &str, text: &str) -> Res<PathBuf> {
+        let path = self.dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(&path, text)?;
+        Ok(path.canonicalize()?)
+    }
+    fn watch(&self) -> Res<Folder> {
+        let folder = self.dir.path().join("inbox");
+        fs::create_dir_all(&folder)?;
+        let f = Folder {
+            path: store::display(&folder.canonicalize()?)?,
+            source: "Codex".into(),
+            project: "SL".into(),
+        };
+        let mut s = self.h.settings(&self.db)?;
+        s.folders.push(f.clone());
+        s.content = true;
+        s.ai = true;
+        configure(&self.h, &self.db, s)?;
+        Ok(f)
+    }
+    fn add(&self, path: &Path, mode: &str) -> Res<store::Undo> {
+        store::import(&self.db, &self.h.settings(&self.db)?, path, mode, "")
+    }
+}
+#[test]
+fn archive_deduplicates_without_clobber_and_undo_checks_both_files() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("src/需求文档.md", "第一版")?;
+    let step = f.add(&path, "archive")?;
+    let a = store::get(&f.db, step.id())?;
+    assert!(a.archived && a.path.ends_with("需求文档.md") && a.path.contains("Archive"));
+    let other = f.write("src/duplicate.md", "第一版")?;
+    let same = f.add(&other, "archive")?;
+    assert_eq!(same.id(), step.id());
+    store::undo(&f.db, &same)?;
+    let new = f.write("next/需求文档.md", "第二版")?;
+    let next = f.add(&new, "archive")?;
+    let b = store::get(&f.db, next.id())?;
+    assert!(b.path.ends_with("需求文档 (1).md"));
+    let versions = search::find(&f.db, "", false)?;
+    assert_eq!(versions.len(), 2);
+    assert!(!versions[0].version.is_empty() && versions[0].version == versions[1].version);
+    store::undo(&f.db, &next)?;
+    assert!(!Path::new(&b.path).exists() && new.exists());
+    fs::write(&path, "原件更改")?;
+    assert!(store::undo(&f.db, &step).is_err());
+    fs::write(&path, "第一版")?;
+    fs::write(&a.path, "修改副本")?;
+    assert!(store::undo(&f.db, &step).is_err());
+    assert_eq!(fs::read_to_string(&a.path)?, "修改副本");
+    Ok(())
+}
+
+#[test]
+fn scoped_search_content_ai_and_revocation() -> Res<()> {
+    let f = Fixture::new()?;
+    let folder = f.watch()?;
+    let path = f.write(
+        "inbox/报告.md",
+        "请于周五之前完成。\n提交差旅发票和机票。\n财务确认金额后再付款。\n请记得开窗。",
+    )?;
+    f.write("inbox/node_modules/foo/index.js", "ignored")?;
+    f.write("inbox/secrets.json", "ignored")?;
+    f.write("inbox/.env", "ignored")?;
+    f.write("inbox/notes.txt", "api-key = EXAMPLE")?;
+    assert_eq!(discover(&f.h, &f.db, &folder, path.parent().unwrap())?, 0);
+    let files = search::find(&f.db, "", false)?;
+    assert_eq!(files.len(), 2);
+    for file in &files {
+        index(&f.h, &f.db, file.id)?;
+    }
+    for q in [
+        "Codex 生成的报告",
+        "SL 差旅",
+        "周五之前完成",
+        "project:SL #财务",
+        "今天的文档",
+        "发票",
+        "发票和",
+    ] {
+        let results = search::find(&f.db, q, true)?;
+        assert_eq!(results.len(), 1, "{q}");
+        assert!(results[0].indexed && !results[0].summary.is_empty());
+    }
+    assert!(search::find(&f.db, "EXAMPLE", false)?.is_empty());
+    assert!(search::find(&f.db, "报销", true)?.is_empty());
+    assert!(search::find(&f.db, "发票 报销", false)?.is_empty());
+    let mut settings = f.h.settings(&f.db)?;
+    settings.content = false;
+    configure(&f.h, &f.db, settings.clone())?;
+    assert!(search::find(&f.db, "周五之前", false)?.is_empty());
+    assert!(search::find(&f.db, "#财务", false)?.is_empty());
+    assert!(search::find(&f.db, "", false)?
+        .iter()
+        .all(|f| !f.indexed && f.summary.is_empty()));
+    settings.folders.clear();
+    configure(&f.h, &f.db, settings)?;
+    assert!(search::find(&f.db, "", false)?.is_empty());
+    assert!(path.is_file());
+    Ok(())
+}
+#[test]
+fn project_paths_and_sensitive_sources_are_guarded() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write(".aws/profile.json", "test")?;
+    let settings = f.h.settings(&f.db)?;
+    assert!(store::import(&f.db, &settings, &path, "project", "../escape").is_err());
+    let item = store::import(&f.db, &settings, &path, "project", "SL")?;
+    let file = store::get(&f.db, item.id())?;
+    assert!(file.sensitive && file.path.contains("Projects/SL/Code"));
+    assert!(search::find(&f.db, "profile", true)?.is_empty());
+    #[cfg(unix)]
+    {
+        let link = f.dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&path, &link)?;
+        assert!(f.add(&link, "temporary").is_err());
+        std::os::unix::fs::symlink(f.dir.path(), Path::new(&settings.root).join("Archive"))?;
+        let input = f.write("report.md", "different")?;
+        assert!(f.add(&input, "archive").is_err());
+    }
+    Ok(())
+}
+#[test]
+fn temporary_and_favorite_preserve_sources_detect_duplicates_and_missing_files() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("a.txt", "sample")?;
+    let second = f.write("b.txt", "sample")?;
+    let a = f.add(&path, "favorite")?;
+    let temp = f.add(&path, "temporary")?;
+    assert_eq!(a.id(), temp.id());
+    assert!(store::get(&f.db, a.id())?.temporary);
+    store::undo(&f.db, &temp)?;
+    let old = store::get(&f.db, a.id())?;
+    assert!(old.favorite && !old.temporary && !old.archived);
+    let b = f.add(&second, "temporary")?;
+    index(&f.h, &f.db, a.id())?;
+    index(&f.h, &f.db, b.id())?;
+    assert!(search::find(&f.db, "", false)?.iter().all(|f| f.duplicate));
+    fs::rename(&path, path.with_extension("old"))?;
+    reconcile(&f.h, &f.db, None)?;
+    assert!(store::get(&f.db, a.id())?.missing);
+    assert!(!search::find(&f.db, "", true)?[0].duplicate);
+    store::forget(&f.db, b.id(), true)?;
+    assert!(second.exists());
+    Ok(())
+}
+
+#[test]
+fn watcher_delivers_changes_and_refreshes_existing_text() -> Res<()> {
+    let f = Fixture::new()?;
+    let folder = f.watch()?;
+    let _watcher = observe(&f.h, &f.h.settings(&f.db)?)?;
+    let path = f.write("inbox/今天.txt", "旧版说明")?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    let mut delivered = false;
+    while let Ok(job) =
+        f.rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+    {
+        if let Job::Changed(paths) = job {
+            if paths.iter().any(|p| p == &path || path.starts_with(p)) {
+                delivered = true;
+                break;
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+    }
+    assert!(delivered, "没有收到目录事件");
+    discover(&f.h, &f.db, &folder, &path)?;
+    let id = search::find(&f.db, "", false)?[0].id;
+    index(&f.h, &f.db, id)?;
+    assert_eq!(search::find(&f.db, "旧版说明", false)?.len(), 1);
+    fs::write(&path, "新的项目文档")?;
+    discover(&f.h, &f.db, &folder, &path)?;
+    index(&f.h, &f.db, id)?;
+    assert!(search::find(&f.db, "旧版说明", false)?.is_empty());
+    assert_eq!(search::find(&f.db, "新的项目", false)?.len(), 1);
+    store::forget(&f.db, id, true)?;
+    discover(&f.h, &f.db, &folder, &path)?;
+    assert!(search::find(&f.db, "", false)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn launcher_limits_results_and_preserves_rare_matches_across_large_catalogs() -> Res<()> {
+    let f = Fixture::new()?;
+    let tx = f.db.unchecked_transaction()?;
+    for id in 1..=5000 {
+        tx.execute(
+            "INSERT INTO files(id,path,meta) VALUES(?1,?2,'{}')",
+            params![id, format!("/demo/{id}")],
+        )?;
+        let file = File {
+            id,
+            name: format!("报告-{id}.pdf"),
+            project: "中文项目".into(),
+            created: id,
+            note: if id == 5 {
+                "跨端演示".into()
+            } else {
+                String::new()
+            },
+            ..File::default()
+        };
+        store::save(&tx, &file)?;
+    }
+    tx.commit()?;
+    let start = std::time::Instant::now();
+    let results = search::find(&f.db, "中文项目 跨端演示", true)?;
+    eprintln!("5000 条目录检索 {:?}", start.elapsed());
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, 5);
+    let newest = search::find(&f.db, "PDF", true)?;
+    assert_eq!(newest.len(), 18);
+    assert_eq!(newest[0].id, 5000);
+    Ok(())
+}
+
+#[test]
+fn archive_keeps_metadata_and_mixed_batch_reports_invalid_paths() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("文档/交付清单.md", "清单正文")?;
+    let step = f.add(&path, "temporary")?;
+    store::update(
+        &f.db,
+        step.id(),
+        serde_json::from_str(r#"{"project":"演示","tags":["交付"],"note":"第一期"}"#)?,
+    )?;
+    let result = import_many(
+        &f.h,
+        &f.db,
+        vec![store::display(&path)?, "missing".into()],
+        "archive",
+        "",
+    )?;
+    assert_eq!(result.ids.len(), 1);
+    assert_eq!(result.errors.len(), 1);
+    let f2 = store::get(&f.db, result.ids[0])?;
+    assert!(f2.archived && f2.tags == ["交付"] && f2.project == "演示" && f2.note == "第一期");
+    assert!(!result.undo.is_empty());
+    Ok(())
+}
+
+#[test]
+fn shared_project_document_keeps_both_associations_and_undo_restores_the_first() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("shared.md", "共享资料")?;
+    let settings = f.h.settings(&f.db)?;
+    let a = store::import(&f.db, &settings, &path, "project", "SL")?;
+    let b = store::import(&f.db, &settings, &path, "project", "Demo")?;
+    assert_eq!(a.id(), b.id());
+    for name in ["SL", "Demo"] {
+        assert_eq!(search::find(&f.db, &format!("项目:{name}"), true)?.len(), 1);
+        assert_eq!(search::find(&f.db, name, true)?.len(), 1);
+    }
+    store::undo(&f.db, &b)?;
+    assert_eq!(search::find(&f.db, "SL", true)?.len(), 1);
+    assert!(search::find(&f.db, "Demo", true)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn upgrades_existing_index_without_losing_files_text_or_saved_filters() -> Res<()> {
+    let f = Fixture::new()?;
+    let file = f.write("计划.txt", "交付材料")?;
+    let id = f.add(&file, "favorite")?.id();
+    let mut settings = f.h.settings(&f.db)?;
+    settings.content = true;
+    settings.collections.push(Collection {
+        name: "交付".into(),
+        filter: r#"{"section":"favorite","query":"交付","semantic":true,"tag":"项目"}"#.into(),
+    });
+    configure(&f.h, &f.db, settings)?;
+    index(&f.h, &f.db, id)?;
+    f.db.execute_batch(
+        "ALTER TABLE files ADD COLUMN vector BLOB; UPDATE files SET vector=zeroblob(256);
+         ALTER TABLE files DROP COLUMN excerpt;",
+    )?;
+    store::init(&f.db)?;
+    store::init(&f.db)?;
+    assert!(!f
+        .db
+        .prepare("SELECT * FROM files")?
+        .column_names()
+        .contains(&"vector"));
+    let results = search::find(&f.db, "交付材料", true)?;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, id);
+    assert!(results[0].favorite);
+    assert!(!f
+        .db
+        .query_row("SELECT done FROM files WHERE id=?", [id], |r| r
+            .get::<_, bool>(0))?);
+    index(&f.h, &f.db, id)?;
+    assert_eq!(
+        preview::load(&f.h, &f.db, id, preview::Size::Detail)?.text,
+        "交付材料"
+    );
+    assert_eq!(
+        f.h.settings(&f.db)?.collections[0].filter,
+        r#"{"section":"favorite","query":"交付","tag":"项目"}"#
+    );
+    assert_eq!(fs::read_to_string(file)?, "交付材料");
+    Ok(())
+}
+
+#[test]
+fn preview_only_shows_current_indexed_original_text() -> Res<()> {
+    let f = Fixture::new()?;
+    let source = format!("const MyID = 'ＡＢＣ';\n{}", "示例".repeat(1200));
+    let path = f.write("report.ts", &source)?;
+    let id = f.add(&path, "favorite")?.id();
+    let detail = || preview::load(&f.h, &f.db, id, preview::Size::Detail);
+    index(&f.h, &f.db, id)?;
+    assert!(detail()?.text.is_empty());
+    let mut settings = f.h.settings(&f.db)?;
+    settings.content = true;
+    configure(&f.h, &f.db, settings.clone())?;
+    index(&f.h, &f.db, id)?;
+    assert_eq!(
+        detail()?.text,
+        source.chars().take(1200).collect::<String>()
+    );
+    assert!(preview::load(&f.h, &f.db, id, preview::Size::Grid)?
+        .text
+        .is_empty());
+    settings.content = false;
+    configure(&f.h, &f.db, settings.clone())?;
+    assert!(detail()?.text.is_empty());
+    let stored: String =
+        f.db.query_row("SELECT excerpt FROM files WHERE id=?", [id], |r| r.get(0))?;
+    assert!(stored.is_empty());
+    settings.content = true;
+    configure(&f.h, &f.db, settings)?;
+    index(&f.h, &f.db, id)?;
+    fs::write(&path, "password = example")?;
+    assert!(detail()?.text.is_empty());
+    reconcile(&f.h, &f.db, None)?;
+    index(&f.h, &f.db, id)?;
+    assert!(store::get(&f.db, id)?.sensitive);
+    assert!(detail()?.text.is_empty());
+    Ok(())
+}
+
+#[test]
+fn preview_bounds_images_and_hides_missing_or_sensitive_files() -> Res<()> {
+    use base64::Engine;
+    let f = Fixture::new()?;
+    let path = f.dir.path().join("example.png");
+    image::RgbImage::new(900, 600).save(&path)?;
+    let id = f.add(&path.canonicalize()?, "favorite")?.id();
+    let load = |size| preview::load(&f.h, &f.db, id, size);
+    for (size, expected) in [
+        (preview::Size::Detail, (720, 480)),
+        (preview::Size::Grid, (240, 160)),
+    ] {
+        let p = load(size)?;
+        assert!(p.text.is_empty());
+        let data = p.image.strip_prefix("data:image/png;base64,").unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+        let image = image::load_from_memory(&bytes)?;
+        assert_eq!((image.width(), image.height()), expected);
+    }
+    let mut s = f.h.settings(&f.db)?;
+    s.content = true;
+    s.ocr = true;
+    configure(&f.h, &f.db, s)?;
+    assert!(load(preview::Size::Detail)?.image.is_empty());
+    let mut file = store::get(&f.db, id)?;
+    file.indexed = true;
+    store::save(&f.db, &file)?;
+    f.db.execute(
+        "UPDATE files SET done=1,excerpt='OCR Text' WHERE id=?",
+        [id],
+    )?;
+    assert_eq!(load(preview::Size::Detail)?.text, "OCR Text");
+    file.sensitive = true;
+    store::save(&f.db, &file)?;
+    let p = load(preview::Size::Detail)?;
+    assert!(p.image.is_empty() && p.text.is_empty());
+    file.sensitive = false;
+    store::save(&f.db, &file)?;
+    let mut s = f.h.settings(&f.db)?;
+    s.ocr = false;
+    configure(&f.h, &f.db, s)?;
+    let p = load(preview::Size::Detail)?;
+    assert!(!p.image.is_empty() && p.text.is_empty());
+    image::RgbImage::new(16385, 1).save(&path)?;
+    reconcile(&f.h, &f.db, None)?;
+    assert!(load(preview::Size::Detail)?.image.is_empty());
+    fs::remove_file(path)?;
+    let p = load(preview::Size::Detail)?;
+    assert!(p.image.is_empty() && p.text.is_empty());
+    Ok(())
+}

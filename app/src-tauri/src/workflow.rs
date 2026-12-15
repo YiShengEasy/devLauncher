@@ -1344,8 +1344,9 @@ fn execute_action(app: &AppHandle, action: &Action) -> Result<(), String> {
             "screenshot" => crate::builtins::screenshot::toggle_screenshot_window(app.clone()),
             "screenrecord" => crate::screenrecord_window::toggle_screenrecord_window(app.clone()),
             "webaccounts" => crate::builtins::webaccounts::toggle_webaccounts_window(app.clone()),
+            "filehub" => crate::filehub::show(app, None),
             "quickmemory" => crate::builtins::quickmemory::toggle_quickmemory_window(app.clone()),
-            "operations" => crate::operations::show_operations_window(app.clone(), None, None, None),
+            "operations" => crate::operations::show_operations_window(app.clone(), None, None, None, None),
             crate::builtins::codexremote::LABEL => {
                 crate::builtins::codexremote::toggle_codexremote_window(app.clone())
             }

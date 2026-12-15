@@ -195,6 +195,9 @@ pub fn screenrecord_start(
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     macos::record(&handle, &worker, &display_id, &directory)
                 }));
+                if let Ok(Ok((path, _))) = &result {
+                    crate::filehub::generated(&handle, path, "录屏");
+                }
                 worker.update(&handle, |session| match result {
                     Ok(Ok((path, warning))) => session.finish(Some(path), warning),
                     Ok(Err(error)) => session.finish(None, Some(error)),

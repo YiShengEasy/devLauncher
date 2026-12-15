@@ -57,6 +57,7 @@ fn builtin_symbol(feature: &str) -> &'static str {
         "screenshot" | "screenshotai" => "camera.viewfinder",
         "screenrecord" => "record.circle",
         "webaccounts" => "person.badge.key.fill",
+        "filehub" => "folder.fill",
         "quickmemory" => "brain.head.profile",
         "projecttasks" => "checklist",
         "operations" => "square.grid.2x2.fill",

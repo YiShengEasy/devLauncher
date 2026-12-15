@@ -82,6 +82,14 @@
 .ops-project-actions label { display: inline-flex; gap: 8px; align-items: center; font-size: var(--dl-font-size-sm); color: #b6c7da; }
 .ops-project-actions .dl-select { max-width: clamp(128px, 16vw, 240px); }
 .ops-project-header { padding-block: 16px 4px; }
+.ops-plan-preview {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 6px 26px; padding: 10px 14px; max-height: 28%; overflow: auto; flex-shrink: 0;
+  background: #388eed15; border: 1px solid #74bdff40; border-radius: 9px;
+}
+.ops-plan-preview > div { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.ops-plan-preview > div > span { color: #b6c7da; font-size: var(--dl-font-size-sm); }
+.ops-plan-preview strong { display: block; color: #bfe2ff; font-size: var(--dl-font-size); }
 .ops-sidebar[inert] { opacity: 0.6; }
 .ops-project-header .ops-state, .ops-project-header p { font-size: var(--dl-font-size); }
 .ops-detail-nav { flex-shrink: 0; padding: 0 26px; gap: 22px; border-bottom: 1px solid #ffffff18; }

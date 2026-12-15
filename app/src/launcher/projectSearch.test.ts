@@ -36,6 +36,59 @@ const records = mergeActionRecords([...projects, ...tools], buildKeyboardActionR
 ]);
 
 describe("project search", () => {
+  const plans: OperationsProject["launchPlans"] = [
+    { id: "local", name: "本地 · 服务", target: { type: "workflow", workflowId: "wf" } },
+    { id: "shared", name: "SL · 共享服务", target: {
+      type: "local", catalog: "/private/catalog", profile: "demo", plan: "stage", digest: "private",
+    } },
+  ];
+  const catalog = buildProjectActionRecords([{ ...project, launchPlans: plans }], config);
+
+  it("previews only the uniquely named plan without changing the project's normal result", () => {
+    for (const query of ["demo sl", "  DEMO   前后端  sL ", "stage Demo", "demo 共享服务"]) {
+      const results = searchActionRecords(catalog, query);
+      expect(results).toHaveLength(1);
+      expect(results[0].record, query).toMatchObject({
+        id: "project:a", projectId: "a", planId: "shared", planName: "SL · 共享服务",
+        subtitle: "启动方案 · SL · 共享服务", actionKind: "open-project",
+      });
+    }
+    expect(searchActionRecords(catalog, "demo 本地")[0].record.planId).toBe("local");
+    for (const query of ["demo", project.name, "sl", "demo s", "demo 测试", "demo 服务", "8888 sl"]) {
+      const result = searchActionRecords(catalog, query)[0].record;
+      expect(result.planId, query).toBeUndefined();
+      expect(result.planName, query).toBeUndefined();
+    }
+    expect(catalog).toHaveLength(1);
+    expect(catalog[0].subtitle).toContain("本地 · 服务 / SL · 共享服务");
+    expect(JSON.stringify(catalog)).not.toContain("private");
+  });
+
+  it("leaves the plan open for shared terms or multiple matching projects even at a result limit", () => {
+    const ambiguous = buildProjectActionRecords([{ ...project, launchPlans: [
+      ...plans, { id: "second", name: "SL · 备用", target: { type: "workflow", workflowId: "alt" } },
+    ] }], config);
+    expect(searchActionRecords(ambiguous, "demo sl")[0].record.planId).toBeUndefined();
+    expect(searchActionRecords(ambiguous, "demo sl 备用")[0].record.planId).toBe("second");
+    const another = { ...catalog[0], id: "project:b", projectId: "b", title: "Demo 备用" };
+    expect(searchActionRecords([...catalog, another], "demo sl", 1)[0].record.planId).toBeUndefined();
+  });
+
+  it("prefers the project's own plan over a dependency mentioned by another plan", () => {
+    const other = { ...project, id: "b", name: "Console", launchPlans: [
+      { ...plans[1], name: "SL · 远端 Demo" },
+    ] };
+    const options = [...buildProjectActionRecords([other], config), ...catalog];
+    expect(searchActionRecords(options, "demo sl")[0].record).toMatchObject({ projectId: "a", planId: "shared" });
+  });
+
+  it("keeps failure navigation tied to the original run even when a plan name matches", () => {
+    const [match] = searchRecentFailures(catalog, [{ projectId: "a", runId: "failed", startedAt: 1 }], "最近失败 demo sl");
+    expect(match).toMatchObject({ projectId: "a", runId: "failed" });
+    expect(match.planId).toBeUndefined();
+    expect(match.planName).toBeUndefined();
+  });
+
   it("indexes projects without service URLs, local paths or config contents", () => {
     for (const query of ["demo 前后端", "demo 测试 8888", "API demo", "8080 集成", "staging test", "本机启动 测试"]) {
       expect(searchActionRecords(records, query)[0]?.record.id, query).toBe("project:a");

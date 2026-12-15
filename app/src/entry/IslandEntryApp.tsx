@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { FolderOpen } from "lucide-react";
 import { BUILTIN_ICON_COMPONENTS, KeyboardIcon, SearchIcon } from "@/icons";
 import { builtinToggleCommand } from "@/launcher/actionExecutor";
+import { hub } from "@/builtins/filehub/api";
+import { createFileTransfers, FileTransferPanel, type FilePanel } from "./IslandEntryApp.files";
 import "./island.css";
 
 export const islandShortcuts = [
   { label: "搜索", icon: SearchIcon, command: "show_search_window" },
   { label: "剪贴板", icon: BUILTIN_ICON_COMPONENTS.clipboard, command: builtinToggleCommand("clipboard") },
   { label: "截图", icon: BUILTIN_ICON_COMPONENTS.screenshot, command: "show_screenshot_window" },
+  { label: "录屏", icon: BUILTIN_ICON_COMPONENTS.screenrecord, command: builtinToggleCommand("screenrecord") },
+  { label: "令牌", icon: BUILTIN_ICON_COMPONENTS.totp, command: builtinToggleCommand("totp") },
   { label: "命令速查", icon: BUILTIN_ICON_COMPONENTS.quickmemory, command: "show_quickmemory_window" },
   { label: "工作台", icon: BUILTIN_ICON_COMPONENTS.operations, command: builtinToggleCommand("operations") },
 ];
@@ -22,6 +28,7 @@ export function createIslandControls(
   let actual = false;
   let nativeHover = false;
   let hovered = false;
+  let pinned = false;
   let pending = Promise.resolve();
   let disposed = false;
 
@@ -36,7 +43,7 @@ export function createIslandControls(
   // Serialize native window changes. A click or a quick exit can overtake a pending expansion.
   function resize(expanded: boolean) {
     clearTimeout(hoverTimer);
-    if (desired === expanded) return pending;
+    if (disposed || (pinned && !expanded) || desired === expanded) return pending;
     desired = expanded;
     pending = pending.then(async () => {
       if (disposed || desired !== expanded || actual === expanded) return;
@@ -60,20 +67,29 @@ export function createIslandControls(
       if (hovered === inside) return;
       hovered = inside;
       clearTimeout(hoverTimer);
+      if (pinned) return;
       if (inside !== desired) {
         hoverTimer = setTimeout(() => void resize(inside), inside ? 180 : 160);
       }
+    },
+    pin(active: boolean) {
+      pinned = active;
+      return resize(active || hovered);
     },
     resize,
     async activate(shortcut?: typeof islandShortcuts[number]) {
       clearTimeout(errorTimer);
       setError("");
+      // Removing the shortcut row under the pointer can skip the DOM mouseleave event.
+      if (shortcut && !nativeHover) hovered = false;
       const collapsed = resize(false);
       try {
         if (!shortcut) {
           await invoke("control_main_window", { action: "show" });
         } else {
-          if (shortcut.command === "show_screenshot_window") await collapsed;
+          if (shortcut.command === "show_screenshot_window" || shortcut.command === "toggle_screenrecord_window") {
+            await collapsed;
+          }
           if (!disposed) await invoke(shortcut.command);
         }
       } catch (error) {
@@ -92,24 +108,42 @@ export default function IslandEntryApp() {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [controls] = useState(() => createIslandControls(setExpanded, setError));
+  const [panel, setPanel] = useState<FilePanel | null>(null);
+  const [transfers] = useState(() => createFileTransfers(setPanel, controls.pin));
+
+  function openHub(view = "") {
+    transfers.dismiss();
+    void controls.resize(false);
+    void hub.show(view).catch(transfers.failure);
+  }
 
   useEffect(() => {
+    let listener: Promise<() => void> | undefined;
     if (isTauri()) {
       const onHover = new Channel<boolean>();
       onHover.onmessage = inside => controls.hover(inside, "native");
       void invoke("watch_island_hover", { onHover }).catch(error => {
         console.warn("灵动岛使用网页悬停检测", error);
       });
+      listener = Promise.resolve().then(() => getCurrentWebview().onDragDropEvent(({ payload }) => {
+        void transfers.handle(payload, window.innerWidth);
+      }));
+      void listener.catch(transfers.failure);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") void controls.resize(false);
+      if (event.key === "Escape") {
+        transfers.dismiss();
+        void controls.resize(false);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      void listener?.then(unlisten => unlisten(), () => {});
+      transfers.dispose();
       controls.dispose();
     };
-  }, [controls]);
+  }, [controls, transfers]);
 
   return (
     <nav
@@ -124,40 +158,52 @@ export default function IslandEntryApp() {
         if (!event.currentTarget.contains(event.relatedTarget)) void controls.resize(false);
       }}
     >
-      <button
-        type="button"
-        className="launcher-island-keyboard"
-        aria-label="打开虚拟键盘"
-        aria-keyshortcuts="Alt+J"
-        aria-expanded={expanded}
-        onFocus={(event) => {
-          if (event.currentTarget.matches(":focus-visible")) void controls.resize(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") void controls.resize(true);
-        }}
-        onClick={() => void controls.activate()}
-      >
-        {error ? <span role="alert">{error}</span> : (
-          <>
-            <KeyboardIcon size={20} color="currentColor" />
-            {expanded && <span>虚拟键盘</span>}
-          </>
-        )}
-      </button>
-      {expanded && (
-        <div className="launcher-island-actions">
-          {islandShortcuts.map(shortcut => (
-            <button
-              key={shortcut.command}
-              type="button"
-              onClick={() => void controls.activate(shortcut)}
-            >
-              <shortcut.icon size={23} />
-              {shortcut.label}
-            </button>
-          ))}
-        </div>
+      {expanded && panel ? (
+        <FileTransferPanel panel={panel} transfers={transfers} open={openHub} />
+      ) : (
+        <>
+          <button
+            type="button"
+            className="launcher-island-keyboard"
+            aria-label="打开虚拟键盘"
+            aria-keyshortcuts="Alt+J"
+            aria-expanded={expanded}
+            onFocus={(event) => {
+              if (event.currentTarget.matches(":focus-visible")) void controls.resize(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown") void controls.resize(true);
+            }}
+            onClick={() => void controls.activate()}
+          >
+            {error ? <span role="alert">{error}</span> : (
+              <>
+                <KeyboardIcon size={20} color="currentColor" />
+                {expanded && <span>虚拟键盘</span>}
+              </>
+            )}
+          </button>
+          {expanded && <button
+            className="island-open-hub"
+            type="button"
+            title="打开文件库，或将文件拖入灵动岛"
+            onClick={() => openHub()}
+          ><FolderOpen size={14} />文件库</button>}
+          {expanded && (
+            <div className="launcher-island-actions">
+              {islandShortcuts.map(shortcut => (
+                <button
+                  key={shortcut.command}
+                  type="button"
+                  onClick={() => void controls.activate(shortcut)}
+                >
+                  <shortcut.icon size={23} />
+                  {shortcut.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </nav>
   );

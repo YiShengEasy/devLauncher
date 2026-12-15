@@ -17,6 +17,8 @@ interface SearchPanelProps {
   records: LauncherActionRecord[];
   quickActions: LauncherActionRecord[];
   failureResults: LauncherActionRecord[] | null;
+  fileResults?: LauncherActionRecord[];
+  onFileAction?: (id: number, action: "reveal" | "copy" | "preview" | "path") => void;
   query: string;
   onQueryChange: (query: string) => void;
   loading: boolean;
@@ -28,6 +30,7 @@ interface SearchPanelProps {
 
 function ResultIcon({ record }: { record: LauncherActionRecord }) {
   if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
+  if (record.fileId) return <BuiltinIcon feature="filehub" size={22} />;
   if (record.projectId) return <Folder size={21} color="#8dcaff" aria-hidden />;
   if (record.builtinFeature) return <BuiltinIcon feature={record.builtinFeature} size={22} />;
   const Icon = record.action && ACTION_ICON_COMPONENTS[record.action.type];
@@ -35,6 +38,7 @@ function ResultIcon({ record }: { record: LauncherActionRecord }) {
 }
 
 function actionLabel(record: LauncherActionRecord) {
+  if (record.fileId) return "打开文件";
   if (record.runId) return "查看失败";
   if (record.projectId) return "打开项目";
   if (record.bindings?.length) return record.bindings.join(" · ");
@@ -43,7 +47,7 @@ function actionLabel(record: LauncherActionRecord) {
 }
 
 export function SearchPanel({
-  records, quickActions, query, onQueryChange, failureResults, loading, executing, error, onExecute, onClose,
+  records, quickActions, query, onQueryChange, failureResults, fileResults, onFileAction, loading, executing, error, onExecute, onClose,
 }: SearchPanelProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,8 +56,13 @@ export function SearchPanel({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const home = !query.trim();
-  const results = useMemo(() => failureResults ?? (home ? defaultSearchRecords(records, quickActions)
-    : searchActionRecords(records, query).map(({ record }) => record)), [home, records, quickActions, query, failureResults]);
+  const results = useMemo(() => {
+    if (failureResults) return failureResults;
+    if (home) return defaultSearchRecords(records, quickActions);
+    if (/^(文件|file)[：:]/i.test(query.trim())) return fileResults ?? [];
+    const actions = searchActionRecords(records, query).map(({ record }) => record);
+    return [...actions, ...(fileResults ?? [])];
+  }, [home, records, quickActions, query, failureResults, fileResults]);
   const hasHome = records.some(record => record.projectId || (record.lastUsedAt && !quickActions.some(q => q.id === record.id)));
   const showTools = home && (toolsOpen || !hasHome);
   const selected = !showTools && !loading ? results[selectedIndex] : undefined;
@@ -96,6 +105,18 @@ export function SearchPanel({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || loading || executing || showTools) return;
+    if (selected?.fileId && onFileAction && !event.repeat) {
+      const modifier = event.metaKey || event.ctrlKey;
+      const action = modifier && event.key === "Enter" ? "reveal"
+        : modifier && event.key.toLowerCase() === "c" && event.currentTarget.selectionStart === event.currentTarget.selectionEnd
+          ? event.shiftKey ? "path" : "copy"
+          : event.key === " " && event.altKey ? "preview" : undefined;
+      if (action) {
+        event.preventDefault();
+        onFileAction(selected.fileId, action);
+        return;
+      }
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -113,14 +134,14 @@ export function SearchPanel({
     </Button>;
   }
 
-  const heading = showTools ? "全部工具" : home ? "项目与最近使用" : failureResults ? "最近失败" : "搜索结果";
+  const heading = showTools ? "内置工具" : home ? "项目与最近使用" : failureResults ? "最近失败" : "搜索结果";
   return (
     <div ref={shellRef} className="theme-window-surface launcher-search">
       <header data-tauri-drag-region>
         <label>
           <Search size={20} aria-hidden />
-          <Input density="plain" ref={inputRef} autoFocus value={query} aria-label="搜索项目、工具或键位"
-            placeholder="搜索项目、环境、端口、工具或键位" onChange={event => changeQuery(event.target.value)}
+          <Input density="plain" ref={inputRef} autoFocus value={query} aria-label="搜索项目、文件、工具或键位"
+            placeholder="搜索项目、文件、工具或键位" onChange={event => changeQuery(event.target.value)}
             onKeyDown={handleKeyDown} />
           {query && <Button variant="plain" type="button" aria-label="清空搜索" onClick={() => changeQuery("")}><X size={16} /></Button>}
         </label>
@@ -129,9 +150,10 @@ export function SearchPanel({
       {error && <div className="launcher-search-error" role="alert" title={error}>{error}</div>}
       <div className="launcher-search-bar">
         <h2>{heading}</h2>
+        {selected?.fileId && <span>⌥ 空格预览 · ⌘ ↵ 定位</span>}
         {home && !showTools && <>
           <Button variant="plain" type="button" onClick={() => changeQuery("最近失败")}><CircleAlert size={14} />最近失败</Button>
-          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />全部工具</Button>
+          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />内置工具</Button>
         </>}
         {(!home || (showTools && hasHome)) &&
           <Button variant="plain" type="button" onClick={() => changeQuery("")}><ArrowLeft size={14} />返回</Button>}
@@ -144,7 +166,7 @@ export function SearchPanel({
               toolButton(records.find(item => item.builtinFeature === feature)!))}</div>
           </section>
         )) : results.length === 0 ? <p role="status">
-          {failureResults ? "没有匹配的失败记录" : "没有匹配项，试试项目名、端口或工具名"}
+          {failureResults ? "没有匹配的失败记录" : !fileResults && onFileAction ? "正在搜索文件…" : "没有匹配项，试试项目名、文件名或工具名"}
         </p> : results.map(record => (
           <Button variant="plain" type="button" key={record.id} data-result-id={record.id} className="launcher-result"
             aria-current={record === selected || undefined} disabled={executing} onClick={() => onExecute(record)}>

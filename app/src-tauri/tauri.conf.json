@@ -153,7 +153,7 @@
       {
         "label": "quickmemory",
         "url": "index.html?view=quickmemory",
-        "title": "DevLauncher 快捷记忆",
+        "title": "DevLauncher 命令速查",
         "width": 1040,
         "height": 720,
         "resizable": true,

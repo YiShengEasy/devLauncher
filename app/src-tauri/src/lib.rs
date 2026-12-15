@@ -5,6 +5,7 @@ mod codex_remote;
 pub mod config;
 mod desktop_entries;
 mod entries;
+mod filehub;
 mod global_shortcuts;
 mod island;
 mod keyboard_control_tap;
@@ -347,6 +348,7 @@ pub fn run() {
             builtins::clipboard::toggle_clipboard_window,
             builtins::clipboard::show_clipboard_window,
             builtins::clipboard::get_clipboard_favorites,
+            builtins::clipboard::preview_clipboard_favorite,
             builtins::clipboard::add_favorite,
             builtins::clipboard::remove_favorite,
             builtins::clipboard::clear_favorites,
@@ -401,6 +403,18 @@ pub fn run() {
             builtins::screenshot::create_pinned_screenshot_window,
             builtins::screenshot::get_pinned_screenshot,
             builtins::webaccounts::toggle_webaccounts_window,
+            filehub::show_filehub_window,
+            filehub::toggle_filehub_window,
+            filehub::hub_state,
+            filehub::hub_import,
+            filehub::hub_search,
+            filehub::hub_action,
+            filehub::hub_thumbnail,
+            filehub::hub_preview,
+            filehub::hub_settings,
+            filehub::hub_scan,
+            filehub::hub_update,
+            filehub::hub_undo,
             builtins::quickmemory::load_quickmemory_data,
             builtins::quickmemory::save_quickmemory_data,
             builtins::quickmemory::toggle_quickmemory_window,
@@ -455,6 +469,7 @@ pub fn run() {
             builtins::remotedesk::setup(app);
             builtins::remotedesk_rdp::setup(app);
             builtins::terminal::setup(app);
+            filehub::setup(app.handle());
             builtins::screenshot::setup(app);
             builtins::clipboard::setup(app);
             video_tools::setup(app);

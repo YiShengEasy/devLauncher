@@ -854,7 +854,7 @@ fn runme_task_command_for_root_with_arguments(
 
 #[tauri::command]
 pub fn toggle_projecttasks_window(app: tauri::AppHandle) -> Result<(), String> {
-    crate::operations::show_operations_window(app, None, None, Some("tasks".into()))
+    crate::operations::show_operations_window(app, None, None, Some("tasks".into()), None)
 }
 
 fn canonical_directory(root: &str) -> Result<PathBuf, String> {

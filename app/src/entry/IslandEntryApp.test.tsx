@@ -79,6 +79,15 @@ describe("Mac island entry", () => {
     expect(setExpanded).toHaveBeenLastCalledWith(true);
   });
 
+  it("accepts a new web hover when the clicked action disappears without a leave event", async () => {
+    controls.hover(true);
+    await vi.advanceTimersByTimeAsync(180);
+    await controls.activate(islandShortcuts.find(action => action.label === "录屏"));
+    controls.hover(true);
+    await vi.advanceTimersByTimeAsync(180);
+    expect(setExpanded.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
   it("serializes window changes when clicked during expansion", async () => {
     let finish!: () => void;
     vi.mocked(invoke).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
@@ -93,7 +102,7 @@ describe("Mac island entry", () => {
     expect(setExpanded).toHaveBeenLastCalledWith(false);
   });
 
-  it("routes existing tools and collapses before taking a screenshot", async () => {
+  it("routes all seven tools and collapses before opening capture controls", async () => {
     for (const shortcut of islandShortcuts) {
       await controls.resize(true);
       await controls.activate(shortcut);
@@ -102,10 +111,12 @@ describe("Mac island entry", () => {
     const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
     expect(commands.filter(command => command !== "set_island_expanded")).toEqual([
       "show_search_window", "show_clipboard_window", "show_screenshot_window",
-      "show_quickmemory_window", "show_operations_window",
+      "toggle_screenrecord_window", "toggle_totp_window", "show_quickmemory_window", "show_operations_window",
     ]);
-    expect(vi.mocked(invoke).mock.calls[commands.indexOf("show_screenshot_window") - 1])
-      .toEqual(["set_island_expanded", { expanded: false }]);
+    for (const command of ["show_screenshot_window", "toggle_screenrecord_window"]) {
+      expect(vi.mocked(invoke).mock.calls[commands.indexOf(command) - 1])
+        .toEqual(["set_island_expanded", { expanded: false }]);
+    }
   });
 
   it("recovers from a failed resize and clears an action error", async () => {

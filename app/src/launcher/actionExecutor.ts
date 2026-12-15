@@ -43,11 +43,16 @@ export async function executeLauncherAction(
   record: LauncherActionRecord,
   deps: ActionExecutorDeps,
 ): Promise<void> {
+  if (record.actionKind === "open-file") {
+    if (!record.fileId) throw new Error("找不到文件记录");
+    await deps.invoke("hub_action", { ids: [record.fileId], action: "open" });
+    return;
+  }
   if (record.actionKind === "open-project") {
     if (!record.projectId) throw new Error(`Missing project for ${record.id}`);
     await deps.invoke("show_operations_window", {
       projectId: record.projectId,
-      ...(record.runId ? { runId: record.runId } : {}),
+      ...(record.runId ? { runId: record.runId } : record.planId ? { planId: record.planId } : {}),
     });
     return;
   }

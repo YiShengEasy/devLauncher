@@ -59,7 +59,7 @@ mod macos {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
     const COMPACT: (f64, f64) = (92.0, 24.0);
-    const EXPANDED: (f64, f64) = (360.0, 88.0);
+    const EXPANDED: (f64, f64) = (490.0, 88.0);
 
     thread_local! {
         static HOVER_TIMER: RefCell<Option<Retained<NSTimer>>> = const { RefCell::new(None) };
@@ -244,7 +244,9 @@ mod macos {
                 assert!(hit(900., 1110.));
                 assert!(!hit(1000., 1150.));
                 assert!(!hit(900., 1170.));
-                assert_eq!(hit(1040., 1050.), expanded);
+                assert_eq!(hit(690., 1050.), expanded);
+                assert_eq!(hit(1110., 1050.), expanded);
+                assert!(!hit(1146., 1050.));
                 assert!(!hit(900., 1041.));
             }
         }
@@ -260,7 +262,7 @@ mod macos {
             );
             assert_eq!(
                 expanded,
-                NSRect::new(NSPoint::new(576., 862.), NSSize::new(360., 88.))
+                NSRect::new(NSPoint::new(511., 862.), NSSize::new(490., 88.))
             );
         }
 
@@ -268,7 +270,7 @@ mod macos {
         fn respects_a_side_dock_and_odd_work_area_width() {
             let area = NSRect::new(NSPoint::new(65., 0.), NSSize::new(1375., 875.));
             assert_eq!(frame(area, false).origin, NSPoint::new(706., 851.));
-            assert_eq!(frame(area, true).origin, NSPoint::new(572., 787.));
+            assert_eq!(frame(area, true).origin, NSPoint::new(507., 787.));
         }
     }
 }

@@ -10,6 +10,7 @@ import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
+import { copyCurrentCode, watchCodes, type CodeBatch } from "./clock";
 
 interface TotpToken {
   id: string;
@@ -41,10 +42,7 @@ function base32Decode(str: string): Uint8Array {
 }
 
 // ── Generate TOTP code using Web Crypto API ──
-async function generateTOTP(secret: string): Promise<string> {
-  const epoch = Math.floor(Date.now() / 1000);
-  const timeStep = Math.floor(epoch / 30);
-
+async function generateTOTP(secret: string, timeStep: number): Promise<string> {
   // 8-byte big-endian time buffer
   const timeBuffer = new ArrayBuffer(8);
   const timeView = new DataView(timeBuffer);
@@ -79,10 +77,6 @@ async function generateTOTP(secret: string): Promise<string> {
   return (code % 1000000).toString().padStart(6, "0");
 }
 
-function getRemainingSeconds(): number {
-  return 30 - (Math.floor(Date.now() / 1000) % 30);
-}
-
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
@@ -91,15 +85,14 @@ export function TotpApp() {
   const rootRef = useRef<HTMLDivElement>(null);
   const tokenListRef = useRef<HTMLDivElement>(null);
   const [tokens, setTokens] = useState<TotpToken[]>([]);
-  const [codes, setCodes] = useState<Record<string, string>>({});
-  const [remaining, setRemaining] = useState(getRemainingSeconds());
+  const [batch, setBatch] = useState<CodeBatch | null>(null);
+  const [remaining, setRemaining] = useState(30);
   const [editingToken, setEditingToken] = useState<TotpToken | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [formName, setFormName] = useState("");
   const [formSecret, setFormSecret] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reducedMotion = useReducedMotion();
   const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
 
@@ -128,27 +121,20 @@ export function TotpApp() {
     load();
   }, []);
 
-  // Refresh codes every second
-  useEffect(() => {
-    const refresh = async () => {
-      setRemaining(getRemainingSeconds());
-      const newCodes: Record<string, string> = {};
-      for (const token of tokens) {
-        try {
-          newCodes[token.id] = await generateTOTP(token.secret);
-        } catch {
-          newCodes[token.id] = "------";
-        }
+  useEffect(() => watchCodes(async step => {
+    const codes: Record<string, string> = {};
+    for (const token of tokens) {
+      try {
+        codes[token.id] = await generateTOTP(token.secret, step);
+      } catch {
+        codes[token.id] = "";
       }
-      setCodes(newCodes);
-    };
-
-    refresh();
-    timerRef.current = setInterval(refresh, 1000);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [tokens]);
+    }
+    return codes;
+  }, next => {
+    setBatch(next);
+    if (!next) setCopiedId(null);
+  }, setRemaining), [tokens]);
 
   // Persist tokens
   const persistTokens = useCallback(async (updated: TotpToken[]) => {
@@ -219,13 +205,13 @@ export function TotpApp() {
   }, []);
 
   // Copy code
-  const copyCode = useCallback(async (id: string, code: string) => {
+  const copyCode = useCallback(async (id: string) => {
     try {
-      await invoke("set_clipboard_text", { text: code });
+      if (!await copyCurrentCode(batch, id)) return;
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 1200);
     } catch {}
-  }, []);
+  }, [batch]);
 
   const progress = ((30 - remaining) / 30) * 100;
 
@@ -330,7 +316,7 @@ export function TotpApp() {
           )}
 
           {tokens.map(token => {
-            const code = codes[token.id] || "------";
+            const code = batch?.codes[token.id] || "------";
             const isCopied = copiedId === token.id;
             return (
               <div key={token.id} style={{
@@ -365,7 +351,8 @@ export function TotpApp() {
                     {code.slice(0, 3)} {code.slice(3)}
                   </span>
                   <Button
-                    onClick={() => copyCode(token.id, code)}
+                    onClick={() => copyCode(token.id)}
+                    disabled={!batch?.codes[token.id]}
                     density="compact"
                     style={isCopied ? { color: "#86efac" } : undefined}
                   >{isCopied ? "已复制" : "复制"}</Button>

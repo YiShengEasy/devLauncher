@@ -5,7 +5,7 @@ import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { SettingsIcon } from "@/icons";
-import { DEFAULT_THEME, type KeyboardConfig } from "@/types/actions";
+import { BUILTIN_FEATURES, DEFAULT_THEME, type KeyboardConfig } from "@/types/actions";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
 
 const PREVIEW_CONFIG: KeyboardConfig = {
@@ -16,7 +16,7 @@ const PREVIEW_CONFIG: KeyboardConfig = {
       keys: {
         "1": { action: { type: "builtin", name: "截图", feature: "screenshot" } },
         "2": { action: { type: "builtin", name: "剪贴板", feature: "clipboard" } },
-        "3": { action: { type: "builtin", name: "快捷记忆", feature: "quickmemory" } },
+        "3": { action: { type: "builtin", name: BUILTIN_FEATURES.quickmemory.name, feature: "quickmemory" } },
         Q: { action: { type: "app", name: "Visual Studio Code", target: "/Applications/Visual Studio Code.app" } },
         W: { action: { type: "folder", name: "项目", target: "/Users/demo/Projects", openWith: "vscode" } },
         E: { action: { type: "url", name: "GitHub", target: "https://github.com" } },

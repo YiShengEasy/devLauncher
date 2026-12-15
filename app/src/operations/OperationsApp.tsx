@@ -21,7 +21,7 @@ import "./service-health.css";
 const ProjectWorkflowEditor = lazy(() => import("./ProjectWorkflowEditor").then(m => ({ default: m.ProjectWorkflowEditor })));
 
 const preview = new URLSearchParams(location.search).get("preview") === "operations";
-interface Navigation { projectId?: string; runId?: string; section?: "tasks" | "workflows"; serial: number }
+interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows"; serial: number }
 type Panel = { type: "import" }
   | { type: "files"; file?: LocalConfigFile }
   | { type: "tool"; tool: Tool; port?: number }
@@ -74,7 +74,11 @@ export function OperationsApp() {
     let disposed = false;
     void reloadCatalog().then(next => {
       if (disposed) return;
-      if (navigation.projectId && !next.projects.some(item => item.id === navigation.projectId)) throw new Error("所选项目已移除，请重新搜索");
+      const destination = next.projects.find(item => item.id === navigation.projectId);
+      if (navigation.projectId && !destination) throw new Error("所选项目已移除，请重新搜索");
+      if (navigation.planId && (!destination || !nextLaunchPlan(destination, navigation.planId))) {
+        throw new Error("所选方案已移除，请重新搜索");
+      }
       if (navigation.projectId) setSelected(navigation.projectId);
       if (navigation.section === "workflows") setPanel({ type: "workflow" });
       setView(navigation.section === "tasks" ? "tasks" : "services");
@@ -98,6 +102,11 @@ export function OperationsApp() {
   const project = desktop.projects.find(p => p.id === selected);
   const status = statuses.find(s => s.projectId === selected);
   const plan = project && nextLaunchPlan(project, status?.nextPlanId);
+  const requested = target?.projectId === selected ? target.planId : undefined;
+  const dismissPlan = () => setTarget(current => current && { ...current, planId: undefined });
+  useEffect(() => {
+    if (requested && status?.nextPlanId === requested) dismissPlan();
+  }, [requested, status?.nextPlanId]);
   const run = status?.run;
   const workflow = workflows.find(w => w.id === run?.workflowId);
   const manualStep = run?.steps.find(s => s.status === "waiting" &&
@@ -180,7 +189,11 @@ export function OperationsApp() {
       <ProjectList key={listVersion} projects={desktop.projects} workflows={workflows} statuses={statuses}
         locked={blocked}
         loading={loading || !!stale} selected={selected} onAdd={environment => setPanel({ type: "editor", environment })}
-        onSelect={id => { setView("services"); setSelected(id); setTarget(undefined); }}/>
+        onSelect={(id, planId) => {
+          setView("services");
+          setSelected(id);
+          setTarget(planId ? { projectId: id, planId, serial: 0 } : undefined);
+        }}/>
       {panel?.type === "files" && project ?
         <ProjectFiles key={JSON.stringify([selected, project.localDirectory, panel.file])}
           project={project} initialFile={panel.file} preview={preview} onClose={close}
@@ -194,6 +207,7 @@ export function OperationsApp() {
       onPort={port => setPanel({ type: "tool", tool: "ports", port })}
       workflows={workflows} lastChecked={lastChecked} hasProjects={desktop.projects.length > 0}
       targetRunId={target?.projectId === selected ? target.runId : undefined}
+      requestedPlanId={requested} onDismissPlan={dismissPlan}
       onFiles={file => setPanel(project ? { type: "files", file } : { type: "editor" })} onAdd={() => setPanel({ type: "editor" })} onMessage={setNotice}
       onWorkflow={workflowId => setPanel({ type: "workflow", workflowId })}
       onFavorite={() => void persist({ ...desktop, projects: desktop.projects.map(p =>
@@ -205,7 +219,10 @@ export function OperationsApp() {
           .then(() => setNotice("已复制诊断信息，可粘贴到 Codex")).catch(reason => setError(String(reason)));
       }}
       onStop={() => control("stop")} onRestart={() => control("restart")}
-      onPlan={planId => void execute(selected, { type: "select_plan", planId })} onVisit={visit}
+      onPlan={planId => {
+        if (requested && planId !== requested) dismissPlan();
+        void execute(selected, { type: "select_plan", planId });
+      }} onVisit={visit}
       onEdit={checks => setPanel({ type: "editor", project, checks })}
       onPrepare={runId => plan && void execute(selected, runId ? { type: "reverify", runId }
         : { type: "prepare_environment", planId: plan.id })}/>

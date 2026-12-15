@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from "react";
-import { BUILTIN_FEATURES, BUILTIN_GROUPS, type BuiltinFeature } from "./catalog";
+import { BUILTIN_FEATURES, type BuiltinFeature } from "./catalog";
 import type { BuiltinManifest } from "./types";
 
 export interface BuiltinPlugin {
@@ -10,6 +10,7 @@ export interface BuiltinPlugin {
 // Keep view components out of the shared catalog used by bindings and search.
 const workbench = lazy(() => import("@/operations/OperationsApp").then(m => ({ default: m.OperationsApp })));
 const apps: Record<BuiltinFeature, ComponentType> = {
+  filehub: lazy(() => import("./filehub/App")),
   operations: workbench,
   projecttasks: workbench,
   terminal: lazy(() => import("./terminal/App").then(m => ({ default: m.TerminalApp }))),
@@ -25,8 +26,8 @@ const apps: Record<BuiltinFeature, ComponentType> = {
   totp: lazy(() => import("./totp/App").then(m => ({ default: m.TotpApp }))),
 };
 
-export const BUILTIN_REGISTRY: BuiltinPlugin[] = BUILTIN_GROUPS.flatMap(({ features }) =>
-  features.map(id => ({ manifest: BUILTIN_FEATURES[id], App: apps[id] })),
+export const BUILTIN_REGISTRY: BuiltinPlugin[] = (Object.keys(BUILTIN_FEATURES) as BuiltinFeature[]).map(
+  id => ({ manifest: BUILTIN_FEATURES[id], App: apps[id] }),
 );
 
 export function findPlugin(id: string): BuiltinPlugin | undefined {
