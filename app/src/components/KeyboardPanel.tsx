@@ -5,12 +5,12 @@ import { ACTION_TYPE_META } from "@/types/actions";
 import { KeyCell } from "./KeyCell";
 import { ActionIcon } from "./ActionIcon";
 import { nextKeyboardHoverKey } from "./keyboardHoverState";
-import { useKeyboardStore } from "@/store/useKeyboardStore";
-import { saveConfig } from "@/api/config";
+import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 
 interface KeyboardPanelProps {
   keys: KeyMap;
   onKeyClick?: (keyId: KeyId) => void;
+  onSaveError: (error: string) => void;
   onKeyBind?: (keyId: KeyId) => void;
 }
 
@@ -21,7 +21,7 @@ const KEY_HEIGHT = 68;
 const KEY_GAP = 8;
 const KEY_ICON_SIZE = 32;
 
-export function KeyboardPanel({ keys, onKeyClick, onKeyBind }: KeyboardPanelProps) {
+export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: KeyboardPanelProps) {
   const [dragKey, setDragKey] = useState<KeyId | null>(null);
   const [dropTarget, setDropTarget] = useState<KeyId | null>(null);
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
@@ -34,12 +34,12 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind }: KeyboardPanelProp
   const { swapKeys, activePageIndex } = useKeyboardStore();
 
   const handleSwap = useCallback((from: KeyId, to: KeyId) => {
+    const base = useKeyboardStore.getState().config;
+    if (!base) return;
     swapKeys(activePageIndex, from, to);
-    setTimeout(async () => {
-      const cfg = useKeyboardStore.getState().config;
-      if (cfg) await saveConfig(cfg);
-    }, 0);
-  }, [swapKeys, activePageIndex]);
+    const next = useKeyboardStore.getState().config;
+    if (next) void persistKeyboardEdit(base, next).catch((error) => onSaveError(String(error)));
+  }, [swapKeys, activePageIndex, onSaveError]);
 
   const handleHoverChange = useCallback((keyId: KeyId, hovered: boolean) => {
     setHoverKey((current) => (

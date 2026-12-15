@@ -52,7 +52,8 @@ export function markPermissionFeatureUsed(feature: PermissionFeatureId) {
 export function recordConfiguredPermissionFeatures(config: KeyboardConfig | null) {
   if (!config) return;
   const hasScreenshot = config.pages.some((page) =>
-    Object.values(page.keys).some((binding) => actionUsesFeature(binding.action, "screenshot")),
+    Object.values(page.keys).some(({ action }) => actionUsesFeature(action, "screenshot")
+      || (action?.type === "builtin" && action.feature === "screenrecord")),
   );
   if (hasScreenshot) markPermissionFeatureUsed("screenshot");
 }
@@ -78,8 +79,8 @@ export async function getPermissionHealthIssue(): Promise<PermissionHealthIssue 
       return {
         feature: "screenshot",
         permission: "screenRecording",
-        title: "截图权限需要修复",
-        description: "截图功能需要屏幕录制权限。可能是系统升级、App 重装或签名变化导致授权失效。",
+        title: "截图与录屏需要屏幕录制权限",
+        description: "请在系统设置中允许 DevLauncher 录制屏幕，授权后重新打开应用。",
       };
     }
   }

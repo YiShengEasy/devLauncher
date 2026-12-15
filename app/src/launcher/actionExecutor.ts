@@ -1,4 +1,5 @@
 import type { Action, BuiltinFeature } from "@/types/actions";
+import { isBuiltinFeature } from "@/builtins/catalog";
 import type { LauncherActionRecord } from "./actionIndex";
 
 export interface ActionExecutorDeps {
@@ -6,6 +7,8 @@ export interface ActionExecutorDeps {
 }
 
 export function builtinToggleCommand(feature: BuiltinFeature): string {
+  if (!isBuiltinFeature(feature)) throw new Error("该工具不可用，请重新绑定按键。");
+  if (feature === "operations") return "show_operations_window";
   if (feature === "clipboard") return "show_clipboard_window";
   if (feature === "screenshotai") return "show_screenshotai_window";
   return feature === "json" ? "toggle_json_helper_window" : `toggle_${feature}_window`;
@@ -40,6 +43,15 @@ export async function executeLauncherAction(
   record: LauncherActionRecord,
   deps: ActionExecutorDeps,
 ): Promise<void> {
+  if (record.actionKind === "open-project") {
+    if (!record.projectId) throw new Error(`Missing project for ${record.id}`);
+    await deps.invoke("show_operations_window", {
+      projectId: record.projectId,
+      ...(record.runId ? { runId: record.runId } : {}),
+    });
+    return;
+  }
+
   if (record.actionKind === "execute-action") {
     if (!record.action) throw new Error(`Missing action for ${record.id}`);
     await executeAction(record.action, deps);

@@ -65,4 +65,17 @@ describe("recentActions", () => {
     expect(loadRecentActions()).toHaveLength(20);
     expect(loadRecentActions()[0].title).toBe("Action 23");
   });
+
+  it("does not store commands, indexed arguments or failure navigation", () => {
+    recordRecentAction(base);
+    recordRecentAction({ ...base, id: "failure:a:b", projectId: "a", runId: "b", actionKind: "open-project" });
+    expect(JSON.parse(storage.get("devlauncher.recentActions")!)).toEqual([
+      { id: base.id, title: base.title, lastUsedAt: Date.now() },
+    ]);
+  });
+
+  it("discards obsolete command payloads when reading a legacy history", () => {
+    localStorage.setItem("devlauncher.recentActions", JSON.stringify([{ ...base, lastUsedAt: 5 }, null, {}]));
+    expect(loadRecentActions()).toEqual([{ id: base.id, title: base.title, lastUsedAt: 5 }]);
+  });
 });

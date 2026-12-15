@@ -207,7 +207,7 @@ export function TerminalApp() {
         }}
         data-tauri-drag-region
       >
-        <span style={{ fontSize: 12, color: "#888", fontFamily: "sans-serif" }}>
+        <span style={{ fontSize: 12, color: "#888", fontFamily: "var(--dl-font)" }}>
           🖥️ {title}
         </span>
         <MacWindowControls

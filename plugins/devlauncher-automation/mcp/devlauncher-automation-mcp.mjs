@@ -71,6 +71,8 @@ function normalizeWorkflow(input) {
           },
         }
       : {}),
+    configFiles: source.configFiles,
+    defaultConfigId: source.defaultConfigId,
     steps: Array.isArray(source.steps)
       ? source.steps.map((entry) => {
           const step = entry && typeof entry === "object" ? entry : {};
@@ -231,6 +233,14 @@ const workflowSchema = {
       required: ["enabled"],
       additionalProperties: false,
     },
+    configFiles: {
+      type: "array",
+      items: {
+        type: "object", required: ["id", "name", "path"],
+        properties: { id: { type: "string" }, name: { type: "string" }, path: { type: "string" } },
+      },
+    },
+    defaultConfigId: { type: "string" },
     steps: {
       type: "array",
       items: {
@@ -344,6 +354,66 @@ const tools = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "devlauncher_get_run_diagnostics",
+    description: "Read one persisted run by runId or the latest attempt for an Operations projectId. Use failedOnly:true for its latest failure. If both IDs are provided they must match. Includes the actual plan, version, worktree fingerprint, failed steps and safe exit/port evidence. Available offline. Does not expose terminal text or configuration.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        runId: { type: "string", minLength: 1, maxLength: 200 },
+        projectId: { type: "string", minLength: 1, maxLength: 200 },
+        failedOnly: { type: "boolean" },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "devlauncher_list_operations_projects",
+    description: "List Operations Desktop projects, their bound launch plans (id/name), default plan and configuration revision. Match the requested project and environment by name. Ask which plan when ambiguous. DevLauncher must be running. No paths, commands, or credentials are returned.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "devlauncher_get_operations_status",
+    description: "Get activeRunId, latestAttempt, terminal count, checkedPlanId and current TCP/HTTP readiness. Probes describe checkedPlanId now, not a historical failure. Use devlauncher_get_run_diagnostics with latestAttempt.runId for its evidence. Workflow completion does not establish readiness.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" } },
+      required: ["projectId"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "devlauncher_select_operations_plan",
+    description: "Select the environment for the next launch of one project, without starting, stopping or restarting it. Use for switch/select requests. Use projectId, planId and revision from devlauncher_list_operations_projects. Ask for clarification when names are ambiguous.",
+    inputSchema: {
+      type: "object",
+      properties: { projectId: { type: "string" }, planId: { type: "string" }, expectedRevision: { type: "integer", minimum: 0 } },
+      required: ["projectId", "planId", "expectedRevision"], additionalProperties: false,
+    },
+    annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  ...["prepare", "start", "stop", "restart"].map((action) => ({
+    name: `devlauncher_${action}_operations_project`,
+    description: action === "prepare" ? "Prepare the selected environment using live service probes. Reuse verified services and execute missing launch steps. Pass the current nextPlanId and revision. This executes the configured workflow." : `${action} one Operations Desktop project through the running DevLauncher app. Restart without a planId retains the active environment. Pass an explicit planId to change it. Use the project ID and revision from devlauncher_list_operations_projects. This may execute or terminate the project's workflow processes.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string" },
+        ...(action === "stop" ? {} : { planId: { type: "string" } }),
+        expectedRevision: { type: "integer", minimum: 0 },
+      },
+      required: action === "prepare" ? ["projectId", "planId", "expectedRevision"] : ["projectId", "expectedRevision"],
+      additionalProperties: false,
+    },
+    annotations: {
+      destructiveHint: action !== "start",
+      idempotentHint: action !== "restart" && action !== "prepare",
+      openWorldHint: true,
+    },
+  })),
+  {
     name: "devlauncher_preview_workflow",
     description: "Normalize and validate a workflow draft without saving or executing it.",
     inputSchema: {
@@ -424,6 +494,22 @@ function handleToolCall(params = {}) {
   const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
   let result;
 
+  // Reject misspelled environment selectors before a start can use its default.
+  if (typeof name === "string" && name.includes("_operations_")) {
+    const schema = tools.find((tool) => tool.name === name)?.inputSchema;
+    if (schema) {
+      const invalid = Object.entries(args).some(([key, value]) => {
+        if (!Object.hasOwn(schema.properties, key)) return true;
+        return schema.properties[key].type === "integer"
+          ? !Number.isSafeInteger(value) || value < 0
+          : typeof value !== "string" || !value.trim();
+      });
+      if (invalid || schema.required?.some((key) => !Object.hasOwn(args, key))) {
+        return textResult({ ok: false, code: "INVALID_REQUEST", message: "请使用项目列表中的项目 ID、方案 ID 和版本号。" }, true);
+      }
+    }
+  }
+
   if (name === "devlauncher_get_capabilities") {
     result = ctlInvocation("capabilities");
   } else if (name === "devlauncher_list_capabilities") {
@@ -456,6 +542,25 @@ function handleToolCall(params = {}) {
     result = ctlInvocation("project-task-preview", args);
   } else if (name === "devlauncher_list_run_history") {
     result = ctlInvocation("run-history");
+  } else if (name === "devlauncher_get_run_diagnostics") {
+    if (!args.runId && !args.projectId) {
+      return textResult({ ok: false, code: "INVALID_REQUEST", message: "请提供运行编号或项目 ID。" }, true);
+    }
+    result = ctlInvocation("run-diagnostics", args);
+  } else if (name === "devlauncher_list_operations_projects") {
+    result = ctlInvocation("operations-list");
+  } else if (name === "devlauncher_get_operations_status") {
+    result = ctlInvocation("operations-status", { projectId: args.projectId });
+  } else if (name === "devlauncher_select_operations_plan") {
+    result = ctlInvocation("operations-select", { projectId: args.projectId, planId: args.planId, expectedRevision: args.expectedRevision });
+  } else if (["prepare", "start", "stop", "restart"].some((action) =>
+    name === `devlauncher_${action}_operations_project`)) {
+    const action = name.split("_")[1];
+    result = ctlInvocation(`operations-${action}`, {
+      ...(action === "stop" ? {} : { planId: args.planId }),
+      projectId: args.projectId,
+      expectedRevision: args.expectedRevision,
+    });
   } else if (name === "devlauncher_preview_workflow") {
     const workflow = normalizeWorkflow(args.workflow);
     result = ctlInvocation("preview", workflow);
@@ -491,6 +596,7 @@ function handleToolCall(params = {}) {
 }
 
 function handleRequest(request) {
+  if (request.method === "ping") return {};
   if (request.method === "initialize") {
     return {
       protocolVersion: request.params?.protocolVersion || "2024-11-05",
@@ -504,29 +610,46 @@ function handleRequest(request) {
 }
 
 let input = Buffer.alloc(0);
+let legacyFraming;
 
 function sendMessage(message) {
-  const body = Buffer.from(JSON.stringify(message), "utf8");
-  process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`);
-  process.stdout.write(body);
+  const json = JSON.stringify(message);
+  if (legacyFraming) {
+    process.stdout.write(`Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`);
+  } else {
+    process.stdout.write(json + "\n");
+  }
+}
+
+function nextBody() {
+  const newline = input.indexOf(10);
+  if (newline < 0) return null;
+  const line = input.subarray(0, newline).toString("utf8").trim();
+  if (line && legacyFraming === undefined) {
+    legacyFraming = /^content-length:/i.test(line);
+  }
+  if (!legacyFraming || !line) {
+    input = input.subarray(newline + 1);
+    return line;
+  }
+  const headerEnd = input.indexOf("\r\n\r\n");
+  if (headerEnd < 0) return null;
+  const match = /^content-length:\s*(\d+)\s*$/im.exec(input.subarray(0, headerEnd).toString("ascii"));
+  if (!match) throw new Error("Invalid legacy MCP frame");
+  const bodyStart = headerEnd + 4;
+  const bodyEnd = bodyStart + Number(match[1]);
+  if (!Number.isSafeInteger(bodyEnd)) throw new Error("Invalid legacy MCP length");
+  if (input.length < bodyEnd) return null;
+  const body = input.subarray(bodyStart, bodyEnd).toString("utf8");
+  input = input.subarray(bodyEnd);
+  return body;
 }
 
 function consumeInput() {
   while (true) {
-    const headerEnd = input.indexOf("\r\n\r\n");
-    if (headerEnd === -1) return;
-    const header = input.subarray(0, headerEnd).toString("utf8");
-    const match = header.match(/content-length:\s*(\d+)/i);
-    if (!match) {
-      input = input.subarray(headerEnd + 4);
-      continue;
-    }
-    const length = Number(match[1]);
-    const bodyStart = headerEnd + 4;
-    const bodyEnd = bodyStart + length;
-    if (input.length < bodyEnd) return;
-    const body = input.subarray(bodyStart, bodyEnd).toString("utf8");
-    input = input.subarray(bodyEnd);
+    const body = nextBody();
+    if (body === null) return;
+    if (!body) continue;
     let request;
     try {
       request = JSON.parse(body);
@@ -534,7 +657,7 @@ function consumeInput() {
       sendMessage({ jsonrpc: "2.0", id: null, error: { code: -32700, message: String(error) } });
       continue;
     }
-    if (!Object.prototype.hasOwnProperty.call(request, "id")) continue;
+    if (!request || !Object.prototype.hasOwnProperty.call(request, "id")) continue;
     try {
       const result = handleRequest(request);
       if (result === null) {

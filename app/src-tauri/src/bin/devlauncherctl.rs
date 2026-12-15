@@ -1,14 +1,19 @@
 use app_lib::builtins::projecttasks::{
     discover_project_tasks_blocking, read_projecttasks_data_from_path, resolve_project_task_command,
 };
-use app_lib::config::{read_config_from_path, write_config_to_path};
+use app_lib::config::{lock_config, read_config_from_path};
 use app_lib::types::{Action, KeyboardConfig, WorkflowDefinition};
-use app_lib::workflow::{read_workflow_run_history_from_path, validate_workflow_definition};
+use app_lib::workflow::{
+    persisted_run, read_workflow_run_history_from_path, validate_workflow_definition, WorkflowRun,
+    WorkflowRunStatus,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Deserialize)]
@@ -58,14 +63,76 @@ struct ProjectTaskPreviewInput {
     task_name: String,
 }
 
-struct ConfigLock {
-    path: PathBuf,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OperationsInput {
+    plan_id: Option<String>,
+    project_id: String,
+    expected_revision: Option<u64>,
 }
 
-impl Drop for ConfigLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+#[derive(Deserialize)]
+struct OperationsDiscovery {
+    port: u16,
+    token: String,
+}
+
+fn operations_request(config_path: &Path, action: &str) -> Result<Value, String> {
+    let path = app_data_file(config_path, "operations-control.json");
+    let metadata =
+        fs::metadata(&path).map_err(|_| "DevLauncher 未运行或运维控制接口不可用".to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err("运维控制接口权限不安全".into());
+        }
     }
+    let discovery: OperationsDiscovery =
+        serde_json::from_slice(&fs::read(&path).map_err(|_| "无法读取运维控制接口".to_string())?)
+            .map_err(|_| "运维控制接口数据无效".to_string())?;
+    let input = if action == "list" {
+        json!({})
+    } else {
+        let input: OperationsInput = read_stdin()?;
+        if input.project_id.is_empty() || input.project_id.len() > 200 {
+            return Err("无效的项目 ID".into());
+        }
+        if action != "status" && input.expected_revision.is_none() {
+            return Err("expectedRevision is required".into());
+        }
+        let mut payload =
+            json!({ "projectId": input.project_id, "expectedRevision": input.expected_revision });
+        if let Some(id) = input.plan_id {
+            payload["planId"] = json!(id);
+        }
+        payload
+    };
+    let address = SocketAddr::from(([127, 0, 0, 1], discovery.port));
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+        .map_err(|_| "DevLauncher 未运行或运维控制接口不可用".to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .map_err(|e| e.to_string())?;
+    let mut request = json!({ "token": discovery.token, "action": action });
+    request
+        .as_object_mut()
+        .unwrap()
+        .extend(input.as_object().unwrap().clone());
+    let mut bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    stream
+        .write_all(&bytes)
+        .map_err(|_| "运维请求发送失败".to_string())?;
+    let mut response = Vec::new();
+    stream
+        .take(4 * 1024 * 1024)
+        .read_to_end(&mut response)
+        .map_err(|_| "运维请求超时或连接中断".to_string())?;
+    serde_json::from_slice(&response).map_err(|_| "运维响应无效".to_string())
 }
 
 fn default_config_path() -> PathBuf {
@@ -112,19 +179,6 @@ fn read_stdin<T: for<'de> Deserialize<'de>>() -> Result<T, String> {
         .read_to_string(&mut value)
         .map_err(|error| error.to_string())?;
     serde_json::from_str(&value).map_err(|error| format!("invalid JSON input: {error}"))
-}
-
-fn lock_config(config_path: &Path) -> Result<ConfigLock, String> {
-    let lock_path = config_path.with_extension("yaml.lock");
-    if let Some(parent) = lock_path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&lock_path)
-        .map_err(|error| format!("configuration is busy: {error}"))?;
-    Ok(ConfigLock { path: lock_path })
 }
 
 fn read_config(path: &PathBuf) -> Result<KeyboardConfig, String> {
@@ -294,14 +348,101 @@ fn list_run_history(config_path: &Path) -> Result<Value, String> {
     ))?;
     Ok(json!({
         "ok": true,
-        "data": history.records,
+        "data": history.records.iter().map(persisted_run).collect::<Vec<_>>(),
     }))
 }
 
-fn append_read_audit(
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DiagnosticQuery {
+    run_id: Option<String>,
+    project_id: Option<String>,
+    #[serde(default)]
+    failed_only: bool,
+}
+
+fn diagnostic_result(history: &[WorkflowRun], query: &DiagnosticQuery) -> Value {
+    if query.run_id.is_none() && query.project_id.is_none()
+        || [&query.run_id, &query.project_id]
+            .into_iter()
+            .flatten()
+            .any(|s| s.trim().is_empty() || s.len() > 200)
+    {
+        return json!({"ok": false, "code": "INVALID_REQUEST", "message":"请提供有效的运行编号或项目 ID"});
+    }
+    let project_id = |run: &WorkflowRun| {
+        run.operations_launch
+            .as_ref()
+            .map(|launch| launch.project_id.clone())
+            .or_else(|| run.project_id.clone())
+    };
+    let found = history
+        .iter()
+        .filter(|run| {
+            query.run_id.as_ref().is_none_or(|id| id == &run.id)
+                && (query.project_id.is_none() || query.project_id == project_id(run))
+                && (!query.failed_only
+                    || matches!(
+                        run.status,
+                        WorkflowRunStatus::Failed | WorkflowRunStatus::Interrupted
+                    ))
+        })
+        .max_by_key(|run| run.started_at);
+    let Some(run) = found else {
+        return json!({"ok": false, "code": "RUN_NOT_FOUND", "message":"没有匹配的运行记录，请核对项目和运行编号"});
+    };
+
+    // Whitelist the diagnostic payload. Old history can contain free-form
+    // messages or outputs, which must never become a source of AI context.
+    let steps = run
+        .steps
+        .iter()
+        .map(|s| {
+            json!({
+                "stepId": s.step_id,
+                "status": s.status,
+                "attempt": s.attempt,
+                "failure": s.failure,
+                "summary": s.failure.as_ref().map(|failure| failure.summary()),
+                "reused": s.message.as_deref() == Some("已复用健康服务"),
+                "externalReuse": s.external_reuse,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({"ok": true, "data": {
+        "runId": run.id,
+        "projectId": project_id(run),
+        "taskProjectId": run.project_id,
+        "workflowId": run.workflow_id,
+        "planId": run.operations_launch.as_ref().map(|launch| &launch.plan_id),
+        "worktreeId": run.worktree_id,
+        "recipeRevision": run.recipe_revision,
+        "configVerified": run.reused_external_service().then_some(false),
+        "configId": run.config_id,
+        "startedAt": run.started_at,
+        "finishedAt": run.finished_at,
+        "status": run.status,
+        "steps": steps,
+    }})
+}
+
+fn run_diagnostics(config_path: &Path) -> Result<Value, String> {
+    let Ok(query) = read_stdin::<DiagnosticQuery>() else {
+        return Ok(json!({"ok":false,"code":"INVALID_REQUEST","message":"无法读取诊断查询条件"}));
+    };
+    let history = read_workflow_run_history_from_path(&app_data_file(
+        config_path,
+        "workflow_run_history.json",
+    ))
+    .map_err(|_| "运行历史不可用，请在 DevLauncher 中检查记录")?;
+    Ok(diagnostic_result(&history.records, &query))
+}
+
+fn append_audit(
     config_path: &Path,
     tool: &str,
     project_id: Option<&str>,
+    risk: &str,
     result: &Result<Value, String>,
 ) {
     let path = app_data_file(config_path, "automation_audit.jsonl");
@@ -333,7 +474,7 @@ fn append_read_audit(
         "timestamp": timestamp,
         "tool": tool,
         "projectId": resolved_project_id,
-        "risk": "read_only",
+        "risk": risk,
         "resultCode": result_code,
         "ok": ok,
     });
@@ -391,7 +532,7 @@ fn preview_workflow(config_path: &PathBuf) -> Result<Value, String> {
 
 fn apply_workflow(config_path: &PathBuf) -> Result<Value, String> {
     let input: ApplyInput = read_stdin()?;
-    let _lock = lock_config(config_path)?;
+    let lock = lock_config(config_path)?;
     let mut config = read_config(config_path)?;
     if let Err(conflict) = require_revision(&config, input.expected_revision) {
         return Ok(conflict);
@@ -432,7 +573,7 @@ fn apply_workflow(config_path: &PathBuf) -> Result<Value, String> {
     };
     config.schema_version = 2;
     config.revision += 1;
-    write_config_to_path(config_path, &config)?;
+    lock.write(&config)?;
     Ok(json!({
         "ok": true,
         "revision": config.revision,
@@ -443,7 +584,7 @@ fn apply_workflow(config_path: &PathBuf) -> Result<Value, String> {
 
 fn delete_workflow(config_path: &PathBuf) -> Result<Value, String> {
     let input: DeleteInput = read_stdin()?;
-    let _lock = lock_config(config_path)?;
+    let lock = lock_config(config_path)?;
     let mut config = read_config(config_path)?;
     if let Err(conflict) = require_revision(&config, input.expected_revision) {
         return Ok(conflict);
@@ -493,7 +634,7 @@ fn delete_workflow(config_path: &PathBuf) -> Result<Value, String> {
         }
     }
     config.revision += 1;
-    write_config_to_path(config_path, &config)?;
+    lock.write(&config)?;
     Ok(json!({
         "ok": true,
         "revision": config.revision,
@@ -503,7 +644,7 @@ fn delete_workflow(config_path: &PathBuf) -> Result<Value, String> {
 
 fn bind_workflow(config_path: &PathBuf) -> Result<Value, String> {
     let input: BindInput = read_stdin()?;
-    let _lock = lock_config(config_path)?;
+    let lock = lock_config(config_path)?;
     let mut config = read_config(config_path)?;
     if let Err(conflict) = require_revision(&config, input.expected_revision) {
         return Ok(conflict);
@@ -553,7 +694,7 @@ fn bind_workflow(config_path: &PathBuf) -> Result<Value, String> {
         },
     );
     config.revision += 1;
-    write_config_to_path(config_path, &config)?;
+    lock.write(&config)?;
     Ok(json!({
         "ok": true,
         "revision": config.revision,
@@ -566,7 +707,7 @@ fn bind_workflow(config_path: &PathBuf) -> Result<Value, String> {
 
 fn unbind_key(config_path: &PathBuf) -> Result<Value, String> {
     let input: UnbindInput = read_stdin()?;
-    let _lock = lock_config(config_path)?;
+    let lock = lock_config(config_path)?;
     let mut config = read_config(config_path)?;
     if let Err(conflict) = require_revision(&config, input.expected_revision) {
         return Ok(conflict);
@@ -586,7 +727,7 @@ fn unbind_key(config_path: &PathBuf) -> Result<Value, String> {
     let removed = config.pages[page_index].keys.remove(&input.key).is_some();
     if removed {
         config.revision += 1;
-        write_config_to_path(config_path, &config)?;
+        lock.write(&config)?;
     }
     Ok(json!({
         "ok": true,
@@ -599,7 +740,7 @@ fn run() -> Result<Value, String> {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "capabilities".into());
     let config_path = default_config_path();
-    let mut audit: Option<(&str, Option<String>)> = None;
+    let mut audit: Option<(&str, Option<String>, &str)> = None;
     let result = match command.as_str() {
         "capabilities" => Ok(capabilities()),
         "list" => list_workflows(&config_path),
@@ -615,28 +756,80 @@ fn run() -> Result<Value, String> {
         "bind" => bind_workflow(&config_path),
         "unbind" => unbind_key(&config_path),
         "projects" => {
-            audit = Some(("devlauncher_list_projects", None));
+            audit = Some(("devlauncher_list_projects", None, "read_only"));
             list_projects(&config_path)
         }
         "project-tasks" => {
             let project_id = args
                 .next()
                 .ok_or_else(|| "project ID is required".to_string())?;
-            audit = Some(("devlauncher_list_project_tasks", Some(project_id.clone())));
+            audit = Some((
+                "devlauncher_list_project_tasks",
+                Some(project_id.clone()),
+                "read_only",
+            ));
             list_project_tasks(&config_path, &project_id)
         }
         "project-task-preview" => {
-            audit = Some(("devlauncher_preview_project_task", None));
+            audit = Some(("devlauncher_preview_project_task", None, "read_only"));
             preview_project_task(&config_path)
         }
         "run-history" => {
-            audit = Some(("devlauncher_list_run_history", None));
+            audit = Some(("devlauncher_list_run_history", None, "read_only"));
             list_run_history(&config_path)
+        }
+        "run-diagnostics" => {
+            audit = Some(("devlauncher_get_run_diagnostics", None, "read_only"));
+            run_diagnostics(&config_path)
+        }
+        "operations-list" => {
+            audit = Some(("devlauncher_list_operations_projects", None, "read_only"));
+            operations_request(&config_path, "list")
+        }
+        "operations-status" => {
+            audit = Some(("devlauncher_get_operations_status", None, "read_only"));
+            operations_request(&config_path, "status")
+        }
+        "operations-select" => {
+            audit = Some(("devlauncher_select_operations_plan", None, "select_plan"));
+            operations_request(&config_path, "select")
+        }
+        "operations-prepare" => {
+            audit = Some((
+                "devlauncher_prepare_operations_project",
+                None,
+                "process_control",
+            ));
+            operations_request(&config_path, "prepare")
+        }
+        "operations-start" => {
+            audit = Some((
+                "devlauncher_start_operations_project",
+                None,
+                "process_control",
+            ));
+            operations_request(&config_path, "start")
+        }
+        "operations-stop" => {
+            audit = Some((
+                "devlauncher_stop_operations_project",
+                None,
+                "process_control",
+            ));
+            operations_request(&config_path, "stop")
+        }
+        "operations-restart" => {
+            audit = Some((
+                "devlauncher_restart_operations_project",
+                None,
+                "process_control",
+            ));
+            operations_request(&config_path, "restart")
         }
         _ => Err(format!("unknown command: {command}")),
     };
-    if let Some((tool, project_id)) = audit {
-        append_read_audit(&config_path, tool, project_id.as_deref(), &result);
+    if let Some((tool, project_id, risk)) = audit {
+        append_audit(&config_path, tool, project_id.as_deref(), risk, &result);
     }
     result
 }
@@ -653,4 +846,56 @@ fn main() {
         "{}",
         serde_json::to_string(&output).unwrap_or_else(|_| "{\"ok\":false}".into())
     );
+}
+
+#[cfg(test)]
+mod operations_tests {
+    use super::*;
+    use std::io::BufRead;
+
+    #[test]
+    fn operations_list_round_trips_over_authenticated_loopback() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("keyboard.yaml");
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let path = app_data_file(&config, "operations-control.json");
+        fs::write(
+            &path,
+            json!({
+                "port": listener.local_addr().unwrap().port(),
+                "token": "test-secret",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            io::BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["token"], "test-secret");
+            assert_eq!(request["action"], "list");
+            stream
+                .write_all(b"{\"ok\":true,\"data\":{\"revision\":4,\"projects\":[]}}\n")
+                .unwrap();
+        });
+        let result = operations_request(&config, "list").unwrap();
+        server.join().unwrap();
+        assert_eq!(result["data"]["revision"], 4);
+    }
+
+    #[test]
+    fn operations_list_fails_without_running_app() {
+        let directory = tempfile::tempdir().unwrap();
+        let error =
+            operations_request(&directory.path().join("keyboard.yaml"), "list").unwrap_err();
+        assert!(error.contains("未运行"));
+    }
 }

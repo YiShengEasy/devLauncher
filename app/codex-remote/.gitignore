@@ -1,0 +1,12 @@
+dist/
+
+.env
+.env.*
+frp/
+origin.txt
+phone.html
+devices.json
+access.jsonl
+guest-chats.sqlite*
+*.pem
+*.key

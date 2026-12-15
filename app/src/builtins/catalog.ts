@@ -1,0 +1,40 @@
+import { manifest as clipboard } from "./clipboard/manifest";
+import { manifest as codexremote } from "./codexremote/manifest";
+import { manifest as json } from "./json/manifest";
+import { manifest as operations } from "./operations/manifest";
+import { manifest as projecttasks } from "./projecttasks/manifest";
+import { manifest as quickmemory } from "./quickmemory/manifest";
+import { manifest as remotedesk } from "./remotedesk/manifest";
+import { manifest as screenrecord } from "./screenrecord/manifest";
+import { manifest as screenshot } from "./screenshot/manifest";
+import { manifest as screenshotai } from "./screenshotai/manifest";
+import { manifest as terminal } from "./terminal/manifest";
+import { manifest as totp } from "./totp/manifest";
+import { manifest as webaccounts } from "./webaccounts/manifest";
+import type { BuiltinManifest } from "./types";
+
+// Stable binding IDs are separate from the labels and order used for browsing.
+export const BUILTIN_FEATURES = {
+  operations, projecttasks, terminal,
+  screenshot, screenrecord, screenshotai,
+  clipboard, quickmemory, json,
+  codexremote, remotedesk, webaccounts, totp,
+} satisfies Record<string, BuiltinManifest>;
+
+export type BuiltinFeature = keyof typeof BUILTIN_FEATURES;
+
+// Stored bindings can refer to tools that are no longer registered.
+export function isBuiltinFeature(feature: string): feature is BuiltinFeature {
+  return Object.hasOwn(BUILTIN_FEATURES, feature);
+}
+
+export const BUILTIN_GROUPS: readonly { name: string; features: readonly BuiltinFeature[] }[] = [
+  { name: "项目开发", features: ["operations", "projecttasks", "terminal"] },
+  { name: "截图与录屏", features: ["screenshot", "screenrecord", "screenshotai"] },
+  { name: "日常工具", features: ["clipboard", "quickmemory", "json"] },
+  { name: "远程与账号", features: ["codexremote", "remotedesk", "webaccounts", "totp"] },
+];
+
+export const QUICK_BUILTINS: readonly BuiltinFeature[] = [
+  "operations", "screenshot", "clipboard", "quickmemory", "codexremote",
+];

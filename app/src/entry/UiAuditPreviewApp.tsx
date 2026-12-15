@@ -1,3 +1,4 @@
+import { ControlsPreview } from "./ControlsPreview";
 import { useLayoutEffect } from "react";
 import { BindingModal } from "@/components/BindingModal";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
@@ -135,7 +136,7 @@ function LauncherShell() {
         ))}
       </div>
       <div style={{ padding: "16px 18px 18px" }}>
-        <KeyboardPanel keys={keys} />
+        <KeyboardPanel keys={keys} onSaveError={console.error} />
       </div>
     </div>
   );
@@ -147,6 +148,8 @@ export function UiAuditPreviewApp() {
   useLayoutEffect(() => {
     useKeyboardStore.getState().setConfig(PREVIEW_CONFIG);
   }, []);
+
+  if (state === "controls") return <ControlsPreview />;
 
   return (
     <div

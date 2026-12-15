@@ -7,7 +7,7 @@ const previewStyle: CSSProperties = {
   minHeight: 0,
   overflow: "auto",
   color: "rgba(248,250,252,0.92)",
-  fontSize: 13,
+  fontSize: "var(--dl-font-size)",
   lineHeight: 1.58,
   overflowWrap: "anywhere",
 };
@@ -16,7 +16,7 @@ const codeStyle: CSSProperties = {
   padding: "2px 5px",
   borderRadius: 5,
   background: "rgba(7,12,22,0.34)",
-  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+  fontFamily: "var(--dl-mono, ui-monospace, monospace)",
   fontSize: "0.9em",
 };
 
@@ -82,7 +82,7 @@ export function MarkdownPreview({
                 borderRadius: 8,
                 background: "rgba(7,12,22,0.48)",
                 border: "1px solid rgba(255,255,255,0.09)",
-                fontSize: 12,
+                fontSize: "var(--dl-font-size-sm)",
                 lineHeight: 1.5,
               }}
             >
@@ -106,7 +106,7 @@ export function MarkdownPreview({
           ),
           table: ({ children }) => (
             <div style={{ maxWidth: "100%", overflowX: "auto", margin: "8px 0 10px" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>{children}</table>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--dl-font-size-sm)" }}>{children}</table>
             </div>
           ),
           th: ({ children }) => (

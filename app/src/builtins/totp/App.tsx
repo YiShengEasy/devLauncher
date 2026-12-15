@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { Button, Input } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
+import { CloseIcon, DeleteIcon, RenameIcon } from "@/icons/controlIcons";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { applyThemeFromConfig } from "@/api/theme";
 import { MacWindowControls } from "@/components/MacWindowControls";
@@ -237,20 +239,6 @@ export function TotpApp() {
     animateListEnter(Array.from(tokenListRef.current.children), reducedMotion);
   }, [tokens.length, showForm, reducedMotion]);
 
-  const BTN_STYLE: React.CSSProperties = {
-    padding: "6px 14px", borderRadius: 7, cursor: "pointer",
-    border: "none", fontSize: 12, fontWeight: 600,
-    transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease", outline: "none",
-  };
-
-  const INPUT_STYLE: React.CSSProperties = {
-    width: "100%", padding: "8px 10px",
-    background: "rgba(255,255,255,0.06)",
-    border: "1px solid rgba(255,255,255,0.12)",
-    borderRadius: 7, color: "#e8eaf0", fontSize: 13,
-    outline: "none", fontFamily: "monospace",
-  };
-
   return (
     <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
       <div ref={rootRef} className="glass" style={{ width: "min(370px, 100vw)", maxHeight: "min(540px, 100vh)", borderRadius: 14, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -264,7 +252,7 @@ export function TotpApp() {
             <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.7)" }}>令牌生成器</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", fontFamily: "monospace" }}>{remaining}s</span>
+            <span style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", fontFamily: "var(--dl-mono)" }}>{remaining}s</span>
             <MacWindowControls
               onClose={() => getCurrentWindow().hide().catch(() => {})}
               onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
@@ -289,15 +277,15 @@ export function TotpApp() {
         {/* Token list */}
         <div ref={tokenListRef} className="motion-list motion-scroll-area" style={{ flex: 1, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
           {tokens.length === 0 && !showForm && (
-            <div style={{ textAlign: "center", padding: "40px 0", color: "rgba(255,255,255,0.25)", fontSize: 13 }}>
+            <div style={{ textAlign: "center", padding: "40px 0", color: "var(--dl-text)", fontSize: "var(--dl-font-size)" }}>
               暂无令牌<br />
-              <span style={{ fontSize: 11, color: "rgba(255,255,255,0.15)" }}>点击下方按钮添加</span>
+              <span style={{ fontSize: 12, color: "rgba(255,255,255,0.65)" }}>点击下方按钮添加</span>
             </div>
           )}
 
           {/* Add/Edit form (top) */}
           {showForm && (
-            <div style={{
+            <form onSubmit={(event) => { event.preventDefault(); void handleSave(); }} style={{
               background: "rgba(59,130,246,0.06)",
               border: "1px solid rgba(59,130,246,0.15)",
               borderRadius: 10, padding: "10px 12px",
@@ -307,41 +295,38 @@ export function TotpApp() {
                 <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.7)" }}>
                   {editingToken ? "编辑令牌" : "添加令牌"}
                 </span>
-                <button
+                <Button
                   onClick={() => { setShowForm(false); setEditingToken(null); setFormName(""); setFormSecret(""); setError(""); }}
-                  style={{ background: "none", border: "none", color: "rgba(255,255,255,0.3)", cursor: "pointer", fontSize: 14, padding: 0 }}
-                >✕</button>
+                  variant="ghost" density="compact" aria-label="关闭令牌表单"
+                ><CloseIcon size={16} color="currentColor" decorative /></Button>
               </div>
               <div>
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", display: "block", marginBottom: 3 }}>名称</span>
-                <input
-                  style={INPUT_STYLE}
+                <label htmlFor="totp-name" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>名称</label>
+                <Input
+                  id="totp-name"
+                  style={{ width: "100%" }}
                   placeholder="如: 阿里云、GitHub"
                   value={formName}
                   onChange={e => setFormName(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter") handleSave(); }}
                 />
               </div>
               <div>
-                <span style={{ fontSize: 11, color: "rgba(255,255,255,0.4)", display: "block", marginBottom: 3 }}>密钥 (Base32)</span>
-                <input
-                  style={INPUT_STYLE}
+                <label htmlFor="totp-secret" style={{ fontSize: 12, display: "block", marginBottom: 4 }}>密钥 (Base32)</label>
+                <Input
+                  id="totp-secret"
+                  style={{ width: "100%", fontFamily: "var(--dl-mono)" }}
                   placeholder="如: JBSWY3DPEHPK3PXP"
                   value={formSecret}
                   onChange={e => setFormSecret(e.target.value.toUpperCase())}
-                  onKeyDown={e => { if (e.key === "Enter") handleSave(); }}
                 />
               </div>
               {error && (
-                <div style={{ fontSize: 11, color: "rgba(239,68,68,0.8)", padding: "2px 0" }}>{error}</div>
+                <div role="alert" style={{ fontSize: 12, color: "#fca5a5", padding: "2px 0" }}>{error}</div>
               )}
               <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                <button
-                  style={{ ...BTN_STYLE, background: "rgba(37,99,235,0.80)", color: "#fff" }}
-                  onClick={handleSave}
-                >{editingToken ? "保存" : "添加"}</button>
+                <Button type="submit" variant="primary">{editingToken ? "保存" : "添加"}</Button>
               </div>
-            </div>
+            </form>
           )}
 
           {tokens.map(token => {
@@ -357,35 +342,33 @@ export function TotpApp() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: 12, color: "rgba(255,255,255,0.6)", fontWeight: 500 }}>{token.name}</span>
                   <div style={{ display: "flex", gap: 4 }}>
-                    <button
+                    <Button
                       onClick={() => handleEdit(token)}
-                      style={{ background: "none", border: "none", color: "rgba(255,255,255,0.3)", cursor: "pointer", fontSize: 12, padding: "0 4px" }}
+                      variant="ghost" density="compact"
                       title="编辑"
-                    >✏️</button>
-                    <button
+                      aria-label={`编辑 ${token.name}`}
+                    ><RenameIcon size={16} color="currentColor" decorative /></Button>
+                    <Button
                       onClick={() => handleDelete(token.id)}
-                      style={{ background: "none", border: "none", color: "rgba(239,68,68,0.4)", cursor: "pointer", fontSize: 12, padding: "0 4px" }}
+                      variant="danger" density="compact"
                       title="删除"
-                    >🗑️</button>
+                      aria-label={`删除 ${token.name}`}
+                    ><DeleteIcon size={16} color="currentColor" decorative /></Button>
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <span style={{
-                    fontSize: 26, fontWeight: 700, fontFamily: "monospace",
+                    fontSize: 26, fontWeight: 700, fontFamily: "var(--dl-mono)",
                     letterSpacing: 3, color: isCopied ? "rgba(34,197,94,0.9)" : "rgba(255,255,255,0.92)",
                     transition: "color 0.15s",
                   }}>
                     {code.slice(0, 3)} {code.slice(3)}
                   </span>
-                  <button
+                  <Button
                     onClick={() => copyCode(token.id, code)}
-                    style={{
-                      ...BTN_STYLE,
-                      background: isCopied ? "rgba(34,197,94,0.15)" : "rgba(255,255,255,0.06)",
-                      color: isCopied ? "rgba(34,197,94,0.85)" : "rgba(255,255,255,0.6)",
-                      fontSize: 11, padding: "4px 10px",
-                    }}
-                  >{isCopied ? "已复制" : "复制"}</button>
+                    density="compact"
+                    style={isCopied ? { color: "#86efac" } : undefined}
+                  >{isCopied ? "已复制" : "复制"}</Button>
                 </div>
               </div>
             );
@@ -395,17 +378,10 @@ export function TotpApp() {
         {/* Bottom bar: add button */}
         {!showForm && (
           <div style={{ padding: "8px 10px 10px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            <button
+            <Button
               onClick={() => { setShowForm(true); setEditingToken(null); setFormName(""); setFormSecret(""); setError(""); }}
-              style={{
-                width: "100%", padding: "8px 0", borderRadius: 8, cursor: "pointer",
-                border: "1px dashed rgba(255,255,255,0.18)", background: "transparent",
-                color: "rgba(255,255,255,0.45)", fontSize: 12, fontWeight: 500,
-                transition: "border-color 120ms ease, color 120ms ease, background-color 120ms ease", outline: "none",
-              }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.4)"; e.currentTarget.style.color = "rgba(255,255,255,0.7)"; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.18)"; e.currentTarget.style.color = "rgba(255,255,255,0.45)"; }}
-            >+ 添加令牌</button>
+              variant="primary" style={{ width: "100%" }}
+            >+ 添加令牌</Button>
           </div>
         )}
       </div>

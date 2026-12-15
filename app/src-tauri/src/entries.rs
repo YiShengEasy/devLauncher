@@ -75,13 +75,10 @@ fn prepare_entry_window_for_current_space(_win: &tauri::WebviewWindow) -> Result
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn focus_entry_window(_win: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
 fn focus_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
+    if cfg!(target_os = "macos") && win.label() == "pet" {
+        return Ok(());
+    }
     win.set_focus().map_err(|e| e.to_string())
 }
 
@@ -169,6 +166,10 @@ fn set_position_if_present(
 
 fn hide_window_if_present(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(label) {
+        if label == "pet" {
+            // Stop the sprite timers and Codex polling along with this optional window.
+            return win.destroy().map_err(|e| e.to_string());
+        }
         win.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -229,22 +230,12 @@ pub fn take_pet_mcp_events(app: tauri::AppHandle) -> Result<Vec<PetCodexStatusPa
         .collect())
 }
 
-fn show_entry_mode_window(
-    app: &tauri::AppHandle,
-    label: &str,
-    hidden_label: &str,
-    position: Option<EntryWindowPosition>,
-) -> Result<(), String> {
-    hide_window_if_present(app, hidden_label)?;
-    set_position_if_present(app, label, position)?;
-    if label == "main" {
-        return restore_main_window(app);
+pub(crate) fn set_pet_visible(app: &tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if visible {
+        show_pet_window(app.clone(), None)
+    } else {
+        hide_window_if_present(app, "pet")
     }
-    show_window(app, label)
-}
-
-pub(crate) fn show_pet_for_keyboard(app: &tauri::AppHandle) -> Result<(), String> {
-    show_window(app, "pet")
 }
 
 fn toggle_window(app: tauri::AppHandle, label: &str) -> Result<(), String> {
@@ -271,11 +262,24 @@ pub fn show_search_window(app: tauri::AppHandle) -> Result<(), String> {
     show_window(&app, "search")
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_pet_window(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
+    if app.get_webview_window("pet").is_none() {
+        let config = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == "pet")
+            .ok_or("找不到桌宠窗口配置")?;
+        tauri::WebviewWindowBuilder::from_config(&app, config)
+            .and_then(|builder| builder.build())
+            .map_err(|error| error.to_string())?;
+    }
     set_position_if_present(&app, "pet", position)?;
     show_window(&app, "pet")
 }
@@ -285,22 +289,18 @@ pub fn show_keyboard_window(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
-    if let Some(position) = position {
-        set_position_if_present(&app, "main", Some(position))?;
-        restore_main_window(&app)?;
-        return show_pet_for_keyboard(&app);
-    }
-
-    restore_main_window(&app)?;
-    show_pet_for_keyboard(&app)
+    set_position_if_present(&app, "main", position)?;
+    restore_main_window(&app)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn switch_to_pet_mode(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
-    show_entry_mode_window(&app, "pet", "main", position)
+    show_pet_window(app.clone(), position)?;
+    hide_window_if_present(&app, "main")
 }
 
 #[tauri::command]
@@ -311,11 +311,12 @@ pub fn switch_to_keyboard_mode(
     show_keyboard_window(app, position)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_pet_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("pet") {
         if win.is_visible().unwrap_or(false) {
-            return win.hide().map_err(|e| e.to_string());
+            return set_pet_visible(&app, false);
         }
     }
     set_pet_action(&app, "cozy");

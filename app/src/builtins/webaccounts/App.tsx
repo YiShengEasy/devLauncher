@@ -16,7 +16,7 @@ const codeStyle: CSSProperties = {
   color: "rgba(255,255,255,0.82)",
   fontSize: 12,
   lineHeight: 1.55,
-  fontFamily: "Consolas, 'Cascadia Code', monospace",
+  fontFamily: "var(--dl-mono)",
   wordBreak: "break-all",
 };
 
@@ -39,7 +39,7 @@ export function WebAccountsApp() {
       boxSizing: "border-box",
       color: "#f8fafc",
       background: "var(--theme-bg, rgba(16,20,32,0.94))",
-      fontFamily: "Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      fontFamily: "var(--dl-font)",
     }}>
       <header style={{ marginBottom: 14 }}>
         <h1 style={{ margin: 0, fontSize: 18, letterSpacing: 0 }}>网页账号</h1>

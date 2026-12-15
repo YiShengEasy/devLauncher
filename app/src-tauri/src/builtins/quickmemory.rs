@@ -75,33 +75,42 @@ pub fn write_quickmemory_data_to_path(path: &Path, data: &QuickMemoryData) -> Re
     }
 
     let json = serde_json::to_string_pretty(data).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())
+    crate::config::atomic_write(path, json.as_bytes())
 }
 
 #[tauri::command]
 pub fn load_quickmemory_data(app: tauri::AppHandle) -> Result<QuickMemoryData, String> {
     let path = quickmemory_data_path(&app);
+    crate::config::recover_if_pending(&crate::config::config_path(&app))?;
     read_quickmemory_data_from_path(&path)
 }
 
 #[tauri::command]
 pub fn save_quickmemory_data(app: tauri::AppHandle, data: QuickMemoryData) -> Result<(), String> {
     let path = quickmemory_data_path(&app);
+    let _lock = crate::config::lock_config(&crate::config::config_path(&app))?;
     write_quickmemory_data_to_path(&path, &data)
+}
+
+#[tauri::command]
+pub fn show_quickmemory_window(app: tauri::AppHandle) -> Result<(), String> {
+    let win = app
+        .get_webview_window("quickmemory")
+        .ok_or("找不到快捷记忆窗口")?;
+    apply_pin_state(&app, "quickmemory");
+    win.show().map_err(|e| e.to_string())?;
+    win.unminimize().map_err(|e| e.to_string())?;
+    win.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn toggle_quickmemory_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("quickmemory") {
         if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            apply_pin_state(&app, "quickmemory");
-            win.show().map_err(|e| e.to_string())?;
-            win.set_focus().map_err(|e| e.to_string())?;
+            return win.hide().map_err(|e| e.to_string());
         }
     }
-    Ok(())
+    show_quickmemory_window(app)
 }
 
 #[cfg(test)]

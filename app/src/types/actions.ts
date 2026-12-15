@@ -2,27 +2,8 @@
 // Action 类型系统 - V1 核心抽象
 // -----------------------------------------------
 
-import { manifest as clipboardManifest } from "@/builtins/clipboard/manifest";
-import { manifest as jsonManifest }      from "@/builtins/json/manifest";
-import { manifest as totpManifest }      from "@/builtins/totp/manifest";
-import { manifest as remoteManifest }    from "@/builtins/remotedesk/manifest";
-import { manifest as terminalManifest }  from "@/builtins/terminal/manifest";
-import { manifest as screenshotAiManifest } from "@/builtins/screenshotai/manifest";
-import { manifest as screenshotManifest }   from "@/builtins/screenshot/manifest";
-import { manifest as webaccountsManifest }  from "@/builtins/webaccounts/manifest";
-import { manifest as quickMemoryManifest }  from "@/builtins/quickmemory/manifest";
-import { manifest as projectTasksManifest } from "@/builtins/projecttasks/manifest";
-
-// 内置功能 manifest 列表（新增插件在此添加）
-const _BUILTIN_MANIFESTS = [clipboardManifest, jsonManifest, totpManifest, remoteManifest, terminalManifest, screenshotAiManifest, screenshotManifest, webaccountsManifest, quickMemoryManifest, projectTasksManifest] as const;
-
-/** 内置功能 ID 联合类型，自动从 manifest 派生 */
-export type BuiltinFeature = typeof _BUILTIN_MANIFESTS[number]["id"];
-
-/** 内置功能元信息映射表，自动从 manifest 派生 */
-export const BUILTIN_FEATURES = Object.fromEntries(
-  _BUILTIN_MANIFESTS.map(m => [m.id, m])
-) as Record<BuiltinFeature, typeof _BUILTIN_MANIFESTS[number]>;
+import type { BuiltinFeature } from "@/builtins/catalog";
+export { BUILTIN_FEATURES, type BuiltinFeature } from "@/builtins/catalog";
 
 export type ActionType = "app" | "folder" | "file" | "url" | "ssh" | "script" | "system" | "builtin" | "plugin" | "workflow" | "project_task" | "capability";
 
@@ -284,6 +265,8 @@ export type WorkflowStepRunStatus =
   | "cancelled";
 
 export interface WorkflowStepRun {
+  externalReuse?: boolean;
+  failure?: { code: string; exitCode?: number; port?: number; statusCode?: number };
   stepId: string;
   name: string;
   status: WorkflowStepRunStatus;
@@ -296,6 +279,8 @@ export interface WorkflowStepRun {
 }
 
 export interface WorkflowRun {
+  recipeRevision?: string;
+  worktreeId?: string;
   id: string;
   workflowId: string;
   workflowName: string;
@@ -304,6 +289,7 @@ export interface WorkflowRun {
   projectId?: string;
   configId?: string;
   configName?: string;
+  operationsLaunch?: { projectId: string; planId: string; name: string };
   trigger: "manual" | "step" | "schedule";
   status: WorkflowRunStatus;
   currentStepId?: string;

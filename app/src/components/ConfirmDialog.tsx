@@ -1,3 +1,4 @@
+import { Button, isSelectPopupTarget } from "@/components/ui/controls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CloseIcon } from "@/icons";
 
@@ -65,7 +66,7 @@ export function ConfirmDialog({
   useEffect(() => {
     cancelRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || busy) return;
+      if (event.key !== "Escape" || event.defaultPrevented || isSelectPopupTarget(event.target) || busy) return;
       event.preventDefault();
       event.stopPropagation();
       onCancel();
@@ -83,9 +84,6 @@ export function ConfirmDialog({
       setBusy(false);
     }
   };
-
-  const accent = tone === "danger" ? "#f87171" : "#60a5fa";
-  const accentBackground = tone === "danger" ? "rgba(220,38,38,0.78)" : "rgba(37,99,235,0.82)";
 
   return (
     <div
@@ -128,28 +126,18 @@ export function ConfirmDialog({
             borderBottom: "1px solid rgba(255,255,255,0.08)",
           }}
         >
-          <span id="confirm-dialog-title" style={{ fontSize: 13, fontWeight: 750, color: "rgba(255,255,255,0.9)" }}>
+          <span id="confirm-dialog-title" style={{ fontSize: "var(--dl-font-size)", fontWeight: 750, color: "rgba(255,255,255,0.9)" }}>
             {title}
           </span>
-          <button
+          <Button variant="ghost" density="compact"
             type="button"
             aria-label="关闭确认框"
             onClick={onCancel}
             disabled={busy}
-            style={{
-              width: 28,
-              height: 28,
-              display: "grid",
-              placeItems: "center",
-              border: 0,
-              borderRadius: 7,
-              background: "transparent",
-              color: "rgba(255,255,255,0.45)",
-              cursor: "pointer",
-            }}
+            style={{ width: 28, padding: 0 }}
           >
             <CloseIcon size={14} decorative />
-          </button>
+          </Button>
         </header>
         <div style={{ padding: "17px 16px 16px" }}>
           <p
@@ -157,7 +145,7 @@ export function ConfirmDialog({
             style={{
               margin: 0,
               color: "rgba(255,255,255,0.64)",
-              fontSize: 12,
+              fontSize: "var(--dl-font-size-sm)",
               lineHeight: 1.7,
               whiteSpace: "pre-line",
             }}
@@ -165,43 +153,23 @@ export function ConfirmDialog({
             {message}
           </p>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-            <button
+            <Button
               ref={cancelRef}
               type="button"
               onClick={onCancel}
               disabled={busy}
-              style={{
-                minWidth: 70,
-                padding: "7px 14px",
-                borderRadius: 7,
-                border: "1px solid rgba(255,255,255,0.13)",
-                background: "rgba(255,255,255,0.06)",
-                color: "rgba(255,255,255,0.7)",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 650,
-              }}
+              style={{ minWidth: 70 }}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button variant={tone}
               type="button"
               onClick={handleConfirm}
               disabled={busy}
-              style={{
-                minWidth: 86,
-                padding: "7px 14px",
-                borderRadius: 7,
-                border: `1px solid ${accent}66`,
-                background: accentBackground,
-                color: "#fff",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 700,
-              }}
+              style={{ minWidth: 86 }}
             >
               {busy ? "处理中…" : confirmLabel}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

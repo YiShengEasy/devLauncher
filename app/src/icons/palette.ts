@@ -12,10 +12,12 @@ export const iconColors = {
   plugin: "#a7f3d0",
   workflow: "#fb7185",
 
+  operations: "#7dd3fc",
   clipboard: "#22d3ee",
   json: "#a78bfa",
   totp: "#34d399",
   remotedesk: "#60a5fa",
+  codexremote: "#5eead4",
   terminal: "#4ade80",
   screenshot: "#f59e0b",
   screenshotai: "#c084fc",

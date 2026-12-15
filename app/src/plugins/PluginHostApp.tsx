@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -49,7 +50,7 @@ export function PluginHostApp() {
         placeItems: "center",
         background: "var(--theme-bg, rgba(16,22,34,0.96))",
         color: "rgba(255,255,255,0.84)",
-        fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+        fontFamily: "var(--dl-font)",
       }}>
         <div style={{ maxWidth: 520, padding: 24 }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>插件无法打开</div>
@@ -70,7 +71,7 @@ export function PluginHostApp() {
       gridTemplateRows: "44px minmax(0, 1fr)",
       background: "var(--theme-bg, rgba(16,22,34,0.96))",
       color: "rgba(255,255,255,0.86)",
-      fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+      fontFamily: "var(--dl-font)",
     }}>
       <header
         data-tauri-drag-region
@@ -96,7 +97,7 @@ export function PluginHostApp() {
             {pluginId || "DevLauncher Plugin"}
           </div>
         </div>
-        <button
+        <Button variant="plain"
           type="button"
           aria-label="关闭插件窗口"
           onClick={closeWindow}
@@ -115,7 +116,7 @@ export function PluginHostApp() {
           }}
         >
           ×
-        </button>
+        </Button>
       </header>
       {entryHtml ? (
         <iframe

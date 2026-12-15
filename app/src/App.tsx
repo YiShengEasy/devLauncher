@@ -1,18 +1,18 @@
+import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import gsap from "gsap";
-import { useKeyboardStore } from "@/store/useKeyboardStore";
+import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { loadConfig, saveConfig } from "@/api/config";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { BindingModal } from "@/components/BindingModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SettingsPanel } from "@/components/SettingsPanel";
-import { WorkflowPanel } from "@/components/WorkflowPanel";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { hideMainWindowToTray, minimizeMainWindow } from "@/mainWindowControl";
 import type { Action, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
-import { AddIcon, DeleteIcon, RenameIcon, SettingsIcon, WorkflowIcon } from "@/icons";
+import { AddIcon, DeleteIcon, RenameIcon, SettingsIcon, WorkbenchIcon } from "@/icons";
 import { SearchIcon } from "@/icons/entryIcons";
 import { executeAction } from "@/launcher/actionExecutor";
 import { animateDialogEnter, animatePanelEnter } from "@/motion/presets";
@@ -104,8 +104,8 @@ export default function App() {
     showSettings, setShowSettings, theme,
   } = useKeyboardStore();
 
+  const bindingBase = useRef<{ config: KeyboardConfig; pageIndex: number } | null>(null);
   const [bindingKey, setBindingKey] = useState<KeyId | null>(null);
-  const [showWorkflows, setShowWorkflows] = useState(false);
   const [permissionIssue, setPermissionIssue] = useState<PermissionHealthIssue | null>(null);
   // Tab editing state
   const [editingTabIndex, setEditingTabIndex] = useState<number | null>(null);
@@ -121,7 +121,6 @@ export default function App() {
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const rootPanelRef = useRef<HTMLDivElement>(null);
   const settingsDialogRef = useRef<HTMLDivElement>(null);
-  const workflowDialogRef = useRef<HTMLDivElement>(null);
   const petModeButtonRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = useReducedMotion();
   const noticeTimerRef = useRef<number | null>(null);
@@ -225,22 +224,6 @@ export default function App() {
     if (!showSettings || !settingsDialogRef.current) return;
     animateDialogEnter(settingsDialogRef.current, reducedMotion);
   }, [showSettings, reducedMotion]);
-
-  useGsapContext(workflowDialogRef, () => {
-    if (!showWorkflows || !workflowDialogRef.current) return;
-    animateDialogEnter(workflowDialogRef.current, reducedMotion);
-  }, [showWorkflows, reducedMotion]);
-
-  useEffect(() => {
-    if (!showWorkflows) return;
-    invoke("set_workflow_workspace_mode", { enabled: true }).catch(console.error);
-    loadConfig()
-      .then((nextConfig) => useKeyboardStore.getState().setConfig(nextConfig))
-      .catch(console.error);
-    return () => {
-      invoke("set_workflow_workspace_mode", { enabled: false }).catch(console.error);
-    };
-  }, [showWorkflows]);
 
   useEffect(() => {
     if (!bindingKey) return;
@@ -450,19 +433,20 @@ export default function App() {
     const action = page?.keys[keyId]?.action;
     if (!action) return;
 
+    const capture = action.type === "builtin" && (action.feature === "screenshot" || action.feature === "screenrecord");
     try {
-      if (action.type === "builtin" && action.feature === "screenshot") {
+      if (capture) {
         markPermissionFeatureUsed("screenshot");
       }
       await executeAction(action, { invoke });
-      if (action.type === "builtin" && action.feature === "screenshot") {
+      if (capture) {
         void refreshPermissionIssue();
       }
     } catch (e) {
       console.error("action execution failed:", e);
-      if (action.type === "builtin" && action.feature === "screenshot") {
+      if (capture) {
         void refreshPermissionIssue();
-        showNotice(`截图失败：${String(e)}`);
+        showNotice(`${action.feature === "screenrecord" ? "录屏" : "截图"}失败：${String(e)}`);
       } else {
         showNotice(`执行失败：${String(e)}`);
       }
@@ -478,7 +462,6 @@ export default function App() {
         || event.ctrlKey
         || event.altKey
         || showSettings
-        || showWorkflows
         || bindingKey
         || confirmRequest
       ) return;
@@ -486,7 +469,7 @@ export default function App() {
       const target = event.target as HTMLElement | null;
       if (
         target?.isContentEditable
-        || target?.closest("input, textarea, select, [contenteditable='true']")
+        || target?.closest("input, textarea, select, .dl-select, .dl-select-portal, [contenteditable='true']")
       ) return;
 
       const normalizedKey = event.key.toUpperCase();
@@ -503,13 +486,13 @@ export default function App() {
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [bindingKey, confirmRequest, handleKeyClick, showSettings, showWorkflows]);
+  }, [bindingKey, confirmRequest, handleKeyClick, showSettings]);
 
   useEffect(() => {
     const focusKeyboardPanel = () => {
-      if (showSettings || showWorkflows || bindingKey || confirmRequest) return;
+      if (showSettings || bindingKey || confirmRequest) return;
       const activeElement = document.activeElement as HTMLElement | null;
-      if (activeElement?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (activeElement?.closest("input, textarea, select, .dl-select, .dl-select-portal, [contenteditable='true']")) return;
       window.requestAnimationFrame(() => {
         rootPanelRef.current?.focus({ preventScroll: true });
       });
@@ -518,11 +501,12 @@ export default function App() {
     window.addEventListener("focus", focusKeyboardPanel);
     if (document.hasFocus()) focusKeyboardPanel();
     return () => window.removeEventListener("focus", focusKeyboardPanel);
-  }, [bindingKey, confirmRequest, showSettings, showWorkflows]);
+  }, [bindingKey, confirmRequest, showSettings]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || e.repeat) return;
+      if (e.key !== "Tab" || e.repeat || e.defaultPrevented || showSettings || bindingKey || confirmRequest) return;
+      if (document.activeElement?.closest(".dl-select, .dl-select-portal, dialog, [role=dialog]")) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       e.preventDefault();
@@ -536,7 +520,7 @@ export default function App() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [showSettings, bindingKey, confirmRequest]);
 
   useEffect(() => {
     if (!config) return;
@@ -559,23 +543,12 @@ export default function App() {
     };
   }, [config, activePageIndex, showNotice]);
 
-  // Persist config helper
-  const persistConfig = useCallback(() => {
-    setTimeout(async () => {
-      const cfg = useKeyboardStore.getState().config;
-      if (cfg) await saveConfig(cfg);
-    }, 0);
-  }, []);
-
-  const handleWorkflowConfigSave = useCallback(async (nextConfig: KeyboardConfig) => {
-    const latestConfig = await loadConfig();
-    const expectedRevision = Math.max(0, (nextConfig.revision ?? 0) - 1);
-    if ((latestConfig.revision ?? 0) !== expectedRevision) {
-      useKeyboardStore.setState({ config: latestConfig });
-      throw new Error("工作流已被 MCP 或其他窗口更新，已载入最新配置，请确认后重试。");
-    }
-    useKeyboardStore.setState({ config: nextConfig });
-    await saveConfig(nextConfig);
+  const persistPageEdit = useCallback(async (edit: () => void) => {
+    const base = useKeyboardStore.getState().config;
+    if (!base) return;
+    edit();
+    const next = useKeyboardStore.getState().config;
+    if (next) await persistKeyboardEdit(base, next);
   }, []);
 
   // Close tab context menu on outside click
@@ -594,10 +567,11 @@ export default function App() {
   const persistBinding = useCallback(async (action: Action | null) => {
     if (!bindingKey) return;
     try {
-      const latestConfig = await loadConfig();
-      const page = latestConfig.pages[activePageIndex];
+      if (!bindingBase.current) return;
+      const { config: latestConfig, pageIndex } = bindingBase.current;
+      const page = latestConfig.pages[pageIndex];
       if (!page) throw new Error("当前键盘页面不存在");
-      const pages = latestConfig.pages.map((item, index) => index === activePageIndex
+      const pages = latestConfig.pages.map((item, index) => index === pageIndex
         ? {
             ...item,
             keys: {
@@ -611,8 +585,8 @@ export default function App() {
         revision: (latestConfig.revision ?? 0) + 1,
         pages,
       };
-      useKeyboardStore.setState({ config: nextConfig, theme: nextConfig.theme });
-      await saveConfig(nextConfig);
+      const saved = await saveConfig(latestConfig, nextConfig);
+      useKeyboardStore.setState({ config: saved, theme: saved.theme });
       setBindingKey(null);
     } catch (error) {
       showNotice(`保存绑定失败：${String(error)}`);
@@ -664,7 +638,7 @@ export default function App() {
           }}
         >
           <div data-tauri-drag-region style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <button
+            <Button variant="plain"
               ref={petModeButtonRef}
               title="Keyboard mode"
               style={{
@@ -697,14 +671,11 @@ export default function App() {
                   objectFit: "cover",
                 }}
               />
-            </button>
+            </Button>
             <span data-tauri-drag-region style={{ fontSize: 12, fontWeight: 650, color: "rgba(255,255,255,0.86)", letterSpacing: 0, pointerEvents: "none" }}>
               DevLauncher
             </span>
             <span data-tauri-drag-region style={{ width: 1, height: 13, background: "rgba(255,255,255,0.2)", display: "inline-block" }} />
-            <span data-tauri-drag-region style={{ color: "rgba(222,227,238,0.58)", fontSize: 10, fontWeight: 500, letterSpacing: 0, pointerEvents: "none" }}>
-              {"\u4e00\u952e\u542f\u52a8\u4f60\u7684\u5f00\u53d1\u5de5\u4f5c\u6d41"}
-            </span>
             <span
               data-tauri-drag-region
               style={{
@@ -722,11 +693,24 @@ export default function App() {
             </span>
           </div>
 
-          <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
-            <button
+          <div style={{ display: "flex", gap: 9, alignItems: "center", flexShrink: 0 }}>
+            <Button variant="plain"
+              type="button"
+              title="打开项目工作台"
+              data-tauri-drag-region="false"
+              onClick={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
+              style={{
+                display: "flex", alignItems: "center", gap: 6, height: 30, padding: "0 10px",
+                border: "1px solid rgba(125,211,252,0.28)", borderRadius: 8, cursor: "pointer",
+                background: "rgba(56,189,248,0.12)", color: "#d5f1ff", fontSize: 12, fontWeight: 600,
+              }}
+            >
+              <WorkbenchIcon size={16} decorative />
+              项目工作台
+            </Button>
+            <Button variant="plain"
               onClick={() => invoke("show_search_window").catch(console.error)}
               style={{
-                width: 94,
                 height: 30,
                 display: "flex",
                 alignItems: "center",
@@ -741,50 +725,15 @@ export default function App() {
                 fontSize: 11,
                 fontWeight: 500,
               }}
-              title="Search"
+              title="搜索工具和动作"
               type="button"
               data-tauri-drag-region="false"
             >
               <SearchIcon size={13} decorative />
               <span>{"\u641c\u7d22"}</span>
-            </button>
-            <button
+            </Button>
+            <Button variant="plain"
               onClick={() => {
-                setShowSettings(false);
-                invoke("show_workflow_window").catch((error) => {
-                  console.error("show_workflow_window failed:", error);
-                  showNotice("独立工作流窗口打开失败，已使用原弹框。");
-                  setShowWorkflows(true);
-                });
-              }}
-              style={{
-                width: 32,
-                height: 30,
-                borderRadius: 8,
-                background: showWorkflows
-                  ? "rgba(96,165,250,0.18)"
-                  : "linear-gradient(145deg, rgba(255,255,255,0.105), rgba(255,255,255,0.035))",
-                border: showWorkflows
-                  ? "1px solid rgba(96,165,250,0.36)"
-                  : "1px solid rgba(255,255,255,0.09)",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 6px 13px rgba(0,0,0,0.22)",
-                cursor: "pointer",
-                padding: 0,
-                outline: "none",
-                display: "grid",
-                placeItems: "center",
-                color: "rgba(239,243,255,0.75)",
-              }}
-              title="工作流编排器"
-              aria-label="打开工作流编排器"
-              type="button"
-              data-tauri-drag-region="false"
-            >
-              <WorkflowIcon size={17} decorative />
-            </button>
-            <button
-              onClick={() => {
-                setShowWorkflows(false);
                 setShowSettings(!showSettings);
               }}
               style={{
@@ -807,7 +756,7 @@ export default function App() {
               data-tauri-drag-region="false"
             >
               <SettingsIcon size={17} decorative />
-            </button>
+            </Button>
             <span style={{ width: 1, height: 14, background: "rgba(255,255,255,0.2)", opacity: 0.35 }} />
             <MacWindowControls
               onClose={() => {
@@ -837,13 +786,13 @@ export default function App() {
               return (
                 <div key={i} style={{ position: "relative", flexShrink: 0 }}>
                   {isEditing ? (
-                    <input
+                    <Input density="plain"
                       autoFocus
                       value={editingName}
                       onChange={e => setEditingName(e.target.value)}
                       onBlur={() => {
                         const n = editingName.trim();
-                        if (n) { renamePage(i, n); persistConfig(); }
+                        if (n) void persistPageEdit(() => renamePage(i, n)).catch((e) => showNotice(String(e)));
                         setEditingTabIndex(null);
                       }}
                       onKeyDown={e => {
@@ -865,7 +814,7 @@ export default function App() {
                       }}
                     />
                   ) : (
-                    <button
+                    <Button variant="plain"
                       onClick={() => setActivePageIndex(i)}
                       onDoubleClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}
                       onContextMenu={e => {
@@ -888,18 +837,17 @@ export default function App() {
                       }}
                     >
                       {page.name}
-                    </button>
+                    </Button>
                   )}
                 </div>
               );
             })}
 
             {/* Add page button */}
-            <button
+            <Button variant="plain"
               onClick={() => {
                 const name = `Page ${config.pages.length + 1}`;
-                addPage(name);
-                persistConfig();
+                void persistPageEdit(() => addPage(name)).catch((e) => showNotice(String(e)));
               }}
               title="Add page"
               style={{
@@ -916,7 +864,7 @@ export default function App() {
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(255,255,255,0.22)"; (e.currentTarget as HTMLButtonElement).style.color = "rgba(255,255,255,0.45)"; }}
             >
               <AddIcon size={14} decorative />
-            </button>
+            </Button>
           </div>
         )}
 
@@ -951,16 +899,16 @@ export default function App() {
                     message: `将删除“${pageName}”及其中的全部按键绑定。此操作无法撤销。`,
                     confirmLabel: "删除页面",
                     onConfirm: () => {
-                      removePage(pageIndex);
-                      persistConfig();
+                      void persistPageEdit(() => removePage(pageIndex))
+                        .then(() => showNotice("页面已删除。", "success"))
+                        .catch((e) => showNotice(String(e)));
                       setConfirmRequest(null);
-                      showNotice("页面已删除。", "success");
                     },
                   });
                 }, danger: true,
               }] : []),
             ].map(item => (
-              <button
+              <Button variant="plain"
                 key={item.label}
                 onClick={item.action}
                 style={{
@@ -978,7 +926,7 @@ export default function App() {
                   {item.icon}
                 </span>
                 {item.label}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -1007,7 +955,7 @@ export default function App() {
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                <button
+                <Button variant="plain"
                   onClick={() => {
                     void openPermissionSettings(permissionIssue.permission);
                   }}
@@ -1023,8 +971,8 @@ export default function App() {
                   }}
                 >
                   去修复
-                </button>
-                <button
+                </Button>
+                <Button variant="plain"
                   onClick={() => void refreshPermissionIssue()}
                   style={{
                     border: "1px solid rgba(255,255,255,0.14)",
@@ -1038,8 +986,8 @@ export default function App() {
                   }}
                 >
                   重新检测
-                </button>
-                <button
+                </Button>
+                <Button variant="plain"
                   onClick={() => {
                     dismissPermissionFeatureForSession(permissionIssue.feature);
                     setPermissionIssue(null);
@@ -1056,7 +1004,7 @@ export default function App() {
                   }}
                 >
                   稍后
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -1087,7 +1035,12 @@ export default function App() {
             <KeyboardPanel
               keys={activePage?.keys ?? {}}
               onKeyClick={handleKeyClick}
-              onKeyBind={(keyId) => setBindingKey(keyId)}
+              onSaveError={showNotice}
+              onKeyBind={(keyId) => {
+                if (!config) return;
+                bindingBase.current = { config, pageIndex: activePageIndex };
+                setBindingKey(keyId);
+              }}
             />
           )}
         </div>
@@ -1122,50 +1075,6 @@ export default function App() {
             }}
           >
             <SettingsPanel onClose={() => setShowSettings(false)} />
-          </div>
-        </div>
-      )}
-
-      {showWorkflows && config && (
-        <div
-          className="theme-modal-backdrop"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "auto",
-            background: "transparent",
-          }}
-          onClick={() => setShowWorkflows(false)}
-        >
-          <div
-            ref={workflowDialogRef}
-            className="motion-dialog theme-dialog-surface"
-            onClick={(event) => event.stopPropagation()}
-            style={{
-              width: "calc(100vw - 24px)",
-              maxWidth: "calc(100vw - 24px)",
-              height: "calc(100vh - 24px)",
-              maxHeight: "calc(100vh - 24px)",
-              borderRadius: 14,
-              background: hexToRgba(theme.bgColor, theme.bgOpacity),
-              border: `1px solid ${theme.borderColor}`,
-              display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              clipPath: "inset(0 round 14px)",
-              isolation: "isolate",
-              pointerEvents: "auto",
-            }}
-          >
-            <WorkflowPanel
-              config={config}
-              onSaveConfig={handleWorkflowConfigSave}
-              onClose={() => setShowWorkflows(false)}
-            />
           </div>
         </div>
       )}

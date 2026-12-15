@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { applyThemeFromConfig } from "@/api/theme";
+import { SettingsIcon } from "@/icons/controlIcons";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
@@ -47,47 +49,9 @@ function generateId(): string {
 // Shared Styles
 // -----------------------------------------------
 
-const inputStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.08)",
-  border: "1px solid var(--theme-border, rgba(255,255,255,0.12))",
-  borderRadius: 8,
-  padding: "7px 10px",
-  color: "rgba(255,255,255,0.85)",
-  fontSize: 13,
-  outline: "none",
-  width: "100%",
-  boxSizing: "border-box",
-};
-
-const btnPrimary: React.CSSProperties = {
-  background: "rgba(99,102,241,0.85)",
-  border: "none",
-  borderRadius: 8,
-  color: "#fff",
-  cursor: "pointer",
-  fontSize: 13,
-  fontWeight: 600,
-  padding: "6px 16px",
-};
-
-const btnSecondary: React.CSSProperties = {
-  background: "rgba(255,255,255,0.08)",
-  border: "1px solid rgba(255,255,255,0.12)",
-  borderRadius: 8,
-  color: "rgba(255,255,255,0.7)",
-  cursor: "pointer",
-  fontSize: 13,
-  padding: "6px 16px",
-};
-
-const btnDanger: React.CSSProperties = {
-  background: "rgba(239,68,68,0.75)",
-  border: "none",
-  borderRadius: 8,
-  color: "#fff",
-  cursor: "pointer",
-  fontSize: 13,
-  padding: "6px 16px",
+const fieldLabelStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: "rgba(255,255,255,0.72)",
 };
 
 const cardStyle: React.CSSProperties = {
@@ -199,62 +163,66 @@ function RdpTab() {
   if (editing) {
     return (
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--theme-bg-solid, #fff)", marginBottom: 4 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--dl-text)", marginBottom: 4 }}>
           {isNew ? "新建 RDP 连接" : "编辑连接"}
         </div>
         {(["name", "host", "username"] as const).map(field => (
           <div key={field} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>
+            <label htmlFor={`rdp-${field}`} style={fieldLabelStyle}>
               {field === "name" ? "连接名称" : field === "host" ? "主机地址" : "用户名"}
             </label>
-            <input
+            <Input
+              id={`rdp-${field}`}
               value={editing[field]}
               onChange={e => setEditing({ ...editing, [field]: e.target.value })}
-              style={inputStyle}
+              style={{ width: "100%" }}
             />
           </div>
         ))}
         <div style={{ display: "flex", gap: 10 }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-            <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>端口</label>
-            <input
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            <label htmlFor="rdp-port" style={fieldLabelStyle}>端口</label>
+            <Input
+              id="rdp-port"
               type="number"
               value={editing.port}
               onChange={e => setEditing({ ...editing, port: Number(e.target.value) })}
-              style={inputStyle}
+              style={{ width: "100%" }}
             />
           </div>
-          <div style={{ flex: 2, display: "flex", flexDirection: "column", gap: 4 }}>
-            <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>
+          <div style={{ flex: 2, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            <label htmlFor="rdp-password" style={fieldLabelStyle}>
               密码 {editing.has_password ? "(已存储，留空不修改)" : ""}
             </label>
-            <input
+            <Input
+              id="rdp-password"
               type="password"
               value={password}
               placeholder={editing.has_password ? "留空不修改" : "可选"}
               onChange={e => setPassword(e.target.value)}
-              style={inputStyle}
+              style={{ width: "100%" }}
             />
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>连接客户端</label>
-          <select
+          <label htmlFor="rdp-client" style={fieldLabelStyle}>连接客户端</label>
+          <Select
+            id="rdp-client"
             value={editing.client_mode}
-            onChange={event => setEditing({
+            onValueChange={value => setEditing({
               ...editing,
-              client_mode: event.target.value as RemoteDeskProfile["client_mode"],
+              client_mode: value as RemoteDeskProfile["client_mode"],
             })}
-            style={inputStyle}
+            style={{ width: "100%" }}
           >
             <option value="auto">自动选择</option>
             <option value="system">系统 RDP</option>
             <option value="free_rdp">FreeRDP</option>
-          </select>
+          </Select>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-          <button onClick={handleSave} style={btnPrimary}>保存</button>
-          <button onClick={() => setEditing(null)} style={btnSecondary}>取消</button>
+          <Button onClick={handleSave} variant="primary">保存</Button>
+          <Button onClick={() => setEditing(null)}>取消</Button>
         </div>
       </div>
     );
@@ -266,7 +234,7 @@ function RdpTab() {
         <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
           {profiles.length} 个连接
         </span>
-        <button onClick={startNew} style={btnPrimary}>+ 新建</button>
+        <Button onClick={startNew} variant="primary">+ 新建</Button>
       </div>
 
       {rdpCaps && !rdpCaps.recommendedClient && (
@@ -295,15 +263,15 @@ function RdpTab() {
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <button
+            <Button
               onClick={() => handleLaunch(p.id)}
               disabled={launching === p.id}
-              style={{ ...btnPrimary, padding: "4px 12px", fontSize: 12 }}
+              variant="primary" density="compact"
             >
               {launching === p.id ? "启动中…" : "连接"}
-            </button>
-            <button onClick={() => startEdit(p)} style={{ ...btnSecondary, padding: "4px 10px", fontSize: 12 }}>编辑</button>
-            <button onClick={() => handleDelete(p.id)} style={{ ...btnDanger, padding: "4px 10px", fontSize: 12 }}>删除</button>
+            </Button>
+            <Button onClick={() => startEdit(p)} density="compact">编辑</Button>
+            <Button onClick={() => handleDelete(p.id)} variant="danger" density="compact">删除</Button>
           </div>
         </div>
         ))}
@@ -512,22 +480,17 @@ function HostTab() {
         </div>
 
         {!rdpStatus.running ? (
-          <button
+          <Button
             onClick={handleRdpStart}
             disabled={rdpStarting || !rdpCaps?.recommendedHost}
-            style={{
-              ...btnPrimary,
-              width: "100%",
-              padding: "10px 0",
-              opacity: rdpStarting || !rdpCaps?.recommendedHost ? 0.45 : 1,
-            }}
+            variant="primary" density="large" style={{ width: "100%" }}
           >
             {rdpStarting ? "启动中…" : "开启 RDP 主机"}
-          </button>
+          </Button>
         ) : (
-          <button onClick={handleRdpStop} style={{ ...btnDanger, width: "100%", padding: "10px 0" }}>
+          <Button onClick={handleRdpStop} variant="danger" density="large" style={{ width: "100%" }}>
             停止 RDP 主机
-          </button>
+          </Button>
         )}
 
         {!rdpStatus.running && capabilityMessage && (
@@ -572,13 +535,13 @@ function HostTab() {
 
       {/* Compatibility host mode control */}
       {!status.running ? (
-        <button onClick={handleStart} disabled={starting} style={{ ...btnPrimary, width: "100%", padding: "10px 0" }}>
+        <Button onClick={handleStart} disabled={starting} variant="primary" density="large" style={{ width: "100%" }}>
           {starting ? "启动中…" : "🖥️ 开启主机模式"}
-        </button>
+        </Button>
       ) : (
-        <button onClick={handleStop} style={{ ...btnDanger, width: "100%", padding: "10px 0" }}>
+        <Button onClick={handleStop} variant="danger" density="large" style={{ width: "100%" }}>
           停止主机模式
-        </button>
+        </Button>
       )}
       {error && <div style={{ color: "#f87171", fontSize: 12 }}>{error}</div>}
 
@@ -618,18 +581,18 @@ function HostTab() {
         {ngrokError && <div style={{ color: "#f87171", fontSize: 11 }}>{ngrokError}</div>}
 
         {!ngrokRunning ? (
-          <button
+          <Button
             onClick={handleNgrokStart}
             disabled={!status.running}
-            style={{ ...btnPrimary, width: "100%", padding: "8px 0", opacity: !status.running ? 0.4 : 1 }}
+            variant="primary" style={{ width: "100%" }}
             title={!status.running ? "请先开启主机模式" : ""}
           >
             一键获取公网地址
-          </button>
+          </Button>
         ) : (
-          <button onClick={handleNgrokStop} style={{ ...btnSecondary, width: "100%", padding: "8px 0" }}>
+          <Button onClick={handleNgrokStop} style={{ width: "100%" }}>
             停止 ngrok
-          </button>
+          </Button>
         )}
 
         {!ngrokRunning && !ngrokAddr && (
@@ -652,32 +615,32 @@ function HostTab() {
               {frpRunning ? "● 运行中" : "○ 未启动"}
             </span>
           </div>
-          <button
+          <Button
             onClick={() => setShowFrpConfig(v => !v)}
-            style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: 12 }}
+            variant="ghost" density="compact" aria-expanded={showFrpConfig}
           >
             {showFrpConfig ? "▾ 收起" : "▸ 配置"}
-          </button>
+          </Button>
         </div>
 
         {showFrpConfig && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <label style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>frpc.exe 路径</label>
-              <input value={frpcPath} onChange={e => { setFrpcPath(e.target.value); save("frpc_path", e.target.value); }} style={inputStyle} placeholder="C:\tools\frpc.exe 或 frpc.exe（已加入 PATH）" />
+              <label htmlFor="frpc-path" style={fieldLabelStyle}>frpc.exe 路径</label>
+              <Input id="frpc-path" value={frpcPath} onChange={e => { setFrpcPath(e.target.value); save("frpc_path", e.target.value); }} style={{ width: "100%" }} placeholder="C:\tools\frpc.exe 或 frpc.exe（已加入 PATH）" />
             </div>
             <div style={{ display: "flex", gap: 8 }}>
-              <div style={{ flex: 3, display: "flex", flexDirection: "column", gap: 4 }}>
-                <label style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>VPS 地址</label>
-                <input value={vpsIp} onChange={e => { setVpsIp(e.target.value); save("frp_vps_ip", e.target.value); }} style={inputStyle} placeholder="1.2.3.4" />
+              <div style={{ flex: 3, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <label htmlFor="frps-host" style={fieldLabelStyle}>VPS 地址</label>
+                <Input id="frps-host" value={vpsIp} onChange={e => { setVpsIp(e.target.value); save("frp_vps_ip", e.target.value); }} style={{ width: "100%" }} placeholder="1.2.3.4" />
               </div>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-                <label style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>frps 端口</label>
-                <input type="number" value={vpsPort} onChange={e => { setVpsPort(Number(e.target.value)); save("frp_vps_port", e.target.value); }} style={inputStyle} />
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <label htmlFor="frps-port" style={fieldLabelStyle}>frps 端口</label>
+                <Input id="frps-port" type="number" value={vpsPort} onChange={e => { setVpsPort(Number(e.target.value)); save("frp_vps_port", e.target.value); }} style={{ width: "100%" }} />
               </div>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
-                <label style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>公网端口</label>
-                <input type="number" value={remotePort} onChange={e => { setRemotePort(Number(e.target.value)); save("frp_remote_port", e.target.value); }} style={inputStyle} />
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <label htmlFor="frp-remote-port" style={fieldLabelStyle}>公网端口</label>
+                <Input id="frp-remote-port" type="number" value={remotePort} onChange={e => { setRemotePort(Number(e.target.value)); save("frp_remote_port", e.target.value); }} style={{ width: "100%" }} />
               </div>
             </div>
           </div>
@@ -687,23 +650,23 @@ function HostTab() {
 
         <div style={{ display: "flex", gap: 8 }}>
           {!frpRunning ? (
-            <button
+            <Button
               onClick={handleFrpStart}
               disabled={!vpsIp || !status.running}
-              style={{ ...btnPrimary, flex: 1, padding: "8px 0", opacity: (!vpsIp || !status.running) ? 0.4 : 1 }}
+              variant="primary" style={{ flex: 1 }}
               title={!status.running ? "请先开启主机模式" : !vpsIp ? "请配置 VPS 地址" : ""}
             >
               🔗 启动 frp 穿透
-            </button>
+            </Button>
           ) : (
-            <button onClick={handleFrpStop} style={{ ...btnDanger, flex: 1, padding: "8px 0" }}>
+            <Button onClick={handleFrpStop} variant="danger" style={{ flex: 1 }}>
               断开 frp
-            </button>
+            </Button>
           )}
           {!showFrpConfig && (
-            <button onClick={() => setShowFrpConfig(true)} style={{ ...btnSecondary, padding: "8px 12px", fontSize: 11 }}>
-              ⚙
-            </button>
+            <Button onClick={() => setShowFrpConfig(true)} aria-label="配置 frp" title="配置 frp">
+              <SettingsIcon size={16} color="currentColor" decorative />
+            </Button>
           )}
         </div>
 
@@ -726,7 +689,7 @@ function InfoRow({ label, value, onCopy, large }: { label: string; value: string
       <div
         onClick={() => onCopy?.(value)}
         style={{
-          fontFamily: "monospace",
+          fontFamily: "var(--dl-mono)",
           fontSize: large ? 22 : 13,
           fontWeight: large ? 700 : 400,
           color: "rgba(255,255,255,0.85)",
@@ -897,6 +860,8 @@ function ConnectTab() {
       target.tagName === "INPUT" ||
       target.tagName === "TEXTAREA" ||
       target.tagName === "SELECT" ||
+      target.closest?.(".dl-select") ||
+      isSelectPopupTarget(target) ||
       target.isContentEditable
     );
     if (isTyping) return;
@@ -915,7 +880,7 @@ function ConnectTab() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !document.body.dataset.remoteDeskFullscreen) return;
+      if (e.key !== "Escape" || !document.body.dataset.remoteDeskFullscreen || isSelectPopupTarget(e.target)) return;
       e.preventDefault();
       exitFullscreen();
     };
@@ -969,19 +934,19 @@ function ConnectTab() {
       {status !== "connected" && (
         <>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>主机地址 (IP:Port)</label>
-            <input value={addr} onChange={e => setAddr(e.target.value)} placeholder="192.168.1.x:19090" style={inputStyle} />
+            <label htmlFor="remote-host" style={fieldLabelStyle}>主机地址 (IP:Port)</label>
+            <Input id="remote-host" value={addr} onChange={e => setAddr(e.target.value)} placeholder="192.168.1.x:19090" style={{ width: "100%" }} />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <label style={{ fontSize: 11, color: "rgba(255,255,255,0.5)" }}>PIN 码</label>
-            <input value={pin} onChange={e => setPin(e.target.value)} placeholder="6 位数字" maxLength={6}
-              style={{ ...inputStyle, letterSpacing: 4, fontSize: 18, textAlign: "center" }} />
+            <label htmlFor="remote-pin" style={fieldLabelStyle}>PIN 码</label>
+            <Input id="remote-pin" value={pin} onChange={e => setPin(e.target.value)} placeholder="6 位数字" maxLength={6}
+              style={{ width: "100%", fontFamily: "var(--dl-mono)", letterSpacing: 4, fontSize: 18, textAlign: "center" }} />
           </div>
           {errorMsg && <div style={{ color: "#f87171", fontSize: 12 }}>{errorMsg}</div>}
-          <button onClick={connect} disabled={status === "connecting"}
-            style={{ ...btnPrimary, width: "100%", padding: "10px 0" }}>
+          <Button onClick={connect} disabled={status === "connecting"}
+            variant="primary" density="large" style={{ width: "100%" }}>
             {status === "connecting" ? "连接中…" : "连接"}
-          </button>
+          </Button>
         </>
       )}
       {status === "connected" && (
@@ -998,13 +963,13 @@ function ConnectTab() {
         } : { display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontSize: 12, color: "#4ade80" }}>● 已连接 · {fps} fps</span>
           <div style={{ display: "flex", gap: 8, pointerEvents: "auto" }}>
-            <button
+            <Button
               onClick={isFullscreen ? exitFullscreen : enterFullscreen}
-              style={{ ...btnSecondary, padding: "4px 12px", fontSize: 12 }}
+              density="compact"
             >
               {isFullscreen ? "退出全屏" : "全屏"}
-            </button>
-            <button onClick={disconnect} style={{ ...btnDanger, padding: "4px 12px", fontSize: 12 }}>断开</button>
+            </Button>
+            <Button onClick={disconnect} variant="danger" density="compact">断开</Button>
           </div>
         </div>
       )}
@@ -1101,22 +1066,14 @@ export function RemoteDeskApp() {
       {/* Tabs */}
       <div style={{ display: "flex", gap: 4, padding: "10px 16px 0", flexShrink: 0 }}>
         {tabs.map(t => (
-          <button
+          <Button
             key={t.id}
             onClick={() => setTab(t.id)}
-            style={{
-              padding: "5px 14px",
-              borderRadius: 8,
-              border: "none",
-              cursor: "pointer",
-              fontSize: 12,
-              fontWeight: tab === t.id ? 600 : 400,
-              background: tab === t.id ? "rgba(255,255,255,0.14)" : "transparent",
-              color: tab === t.id ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.4)",
-            }}
+            variant="ghost"
+            aria-pressed={tab === t.id}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
       </div>
 

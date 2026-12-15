@@ -166,19 +166,17 @@
         "visible": false
       },
       {
-        "label": "projecttasks",
-        "url": "index.html?view=projecttasks",
-        "title": "DevLauncher 项目任务",
-        "width": 1180,
-        "height": 720,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": false,
+        "label": "codexremote",
+        "url": "index.html?view=codexremote",
+        "title": "Codex 远程访问",
+        "create": false,
+        "visible": false,
         "center": true,
-        "skipTaskbar": true,
-        "visible": false
+        "width": 800,
+        "height": 680,
+        "minWidth": 620,
+        "minHeight": 560,
+        "resizable": true
       },
       {
         "label": "plugin-host",
@@ -212,6 +210,7 @@
       },
       {
         "label": "pet",
+        "create": false,
         "url": "index.html?entry=pet",
         "title": "DevLauncher Pet",
         "width": 152,
@@ -241,6 +240,15 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../node_modules/ws/": "codex-remote/node_modules/ws/",
+      "../node_modules/react/": "codex-remote/node_modules/react/",
+      "../node_modules/react-dom/": "codex-remote/node_modules/react-dom/",
+      "../node_modules/qrcode.react/": "codex-remote/node_modules/qrcode.react/",
+      "../codex-remote/*.mjs": "codex-remote/",
+      "../codex-remote/server/*.mjs": "codex-remote/server/",
+      "../codex-remote/dist": "codex-remote/dist/"
+    },
     "macOS": {
       "files": {
         "PlugIns/DevLauncherWidget.appex": "target/widget-derived/Build/Products/Release/DevLauncherWidget.appex",

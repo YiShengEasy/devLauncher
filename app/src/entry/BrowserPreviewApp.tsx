@@ -16,7 +16,7 @@ const pageStyle: CSSProperties = {
   placeItems: "center",
   background: "linear-gradient(135deg, #10121f 0%, #171923 48%, #0d1117 100%)",
   color: "rgba(255,255,255,0.9)",
-  fontFamily: "Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+  fontFamily: "var(--dl-font)",
   padding: 24,
 };
 

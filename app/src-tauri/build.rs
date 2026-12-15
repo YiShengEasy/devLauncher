@@ -6,6 +6,13 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    // A clean checkout may run cargo test before the frontend build.
+    std::fs::create_dir_all("../codex-remote/dist").expect("prepare Codex Remote asset directory");
+    println!("cargo:rerun-if-changed=../codex-remote/dist");
+    println!("cargo:rerun-if-changed=../codex-remote/server");
+    for name in ["console", "service", "frp-supervisor", "local-control", "pair-page"] {
+        println!("cargo:rerun-if-changed=../codex-remote/{name}.mjs");
+    }
     #[cfg(target_os = "macos")]
     build_macos_translate_helper();
     tauri_build::build()

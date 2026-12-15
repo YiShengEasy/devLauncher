@@ -1,3 +1,4 @@
+import { Button, Input } from "@/components/ui/controls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -54,23 +55,6 @@ const shellStyle: CSSProperties = {
   boxShadow: "var(--theme-window-shadow, 0 -2px 8px rgba(0,0,0,0.10)), inset 0 1px 0 rgba(255,255,255,0.18)",
   backdropFilter: "blur(var(--theme-blur, 34px)) saturate(165%)",
   WebkitBackdropFilter: "blur(var(--theme-blur, 34px)) saturate(165%)",
-};
-
-const iconButtonStyle: CSSProperties = {
-  minWidth: 46,
-  height: 28,
-  borderRadius: 9,
-  border: "1px solid transparent",
-  background: "transparent",
-  color: "rgba(232,234,240,0.56)",
-  cursor: "pointer",
-  display: "grid",
-  placeItems: "center",
-  fontSize: 12,
-  fontWeight: 700,
-  lineHeight: 1,
-  padding: "0 12px",
-  whiteSpace: "nowrap",
 };
 
 const scrollButtonStyle: CSSProperties = {
@@ -291,21 +275,12 @@ export function ClipboardPanel({
             }}
           >
             <span style={{ fontSize: 15, lineHeight: 1 }}>⌕</span>
-            <input
+            <Input density="plain" aria-label="搜索剪贴板"
               placeholder="搜索"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               autoFocus
-              style={{
-                minWidth: 0,
-                flex: 1,
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                color: "rgba(245,247,252,0.92)",
-                fontSize: 12,
-                fontWeight: 600,
-              }}
+              style={{ minWidth: 0, flex: 1, background: "transparent", color: "var(--dl-text)", fontSize: "var(--dl-font-size)" }}
             />
           </label>
 
@@ -333,23 +308,16 @@ export function ClipboardPanel({
             <TextViewButton active={textView === "source"} label="原文" onClick={() => setTextView("source")} />
             <TextViewButton active={textView === "markdown"} label="Markdown" onClick={() => setTextView("markdown")} />
           </div>
-          <button
+          <Button density="compact"
             type="button"
             title={selectedEntry?.kind === "text" ? "将当前文本保存为 Markdown 文件" : "请选择一条文本记录"}
             disabled={selectedEntry?.kind !== "text" || saveState === "saving"}
             onClick={saveSelectedMarkdown}
-            style={{
-              ...iconButtonStyle,
-              minWidth: 76,
-              border: "1px solid rgba(116,166,255,0.22)",
-              background: selectedEntry?.kind === "text" ? "rgba(78,122,195,0.13)" : "transparent",
-              color: selectedEntry?.kind === "text" ? "rgba(220,232,255,0.88)" : "rgba(232,234,240,0.28)",
-              cursor: selectedEntry?.kind === "text" && saveState !== "saving" ? "pointer" : "default",
-            }}
+            style={{ minWidth: 76 }}
           >
             {saveState === "saving" ? "保存中…" : "保存 .md"}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" density="compact"
             type="button"
             title={filter === "favorites" ? "清空收藏" : "清空历史"}
             onClick={async () => {
@@ -371,10 +339,9 @@ export function ClipboardPanel({
               });
               if (confirmed) onClear();
             }}
-            style={iconButtonStyle}
           >
             清空
-          </button>
+          </Button>
           <WindowPinButton />
         </div>
       </header>
@@ -398,7 +365,7 @@ export function ClipboardPanel({
         data-tauri-drag-region="false"
       >
         {filtered.length === 0 ? (
-          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: 16 }}>
+          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: "var(--dl-title)" }}>
             {filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
           </div>
         ) : (
@@ -429,9 +396,9 @@ export function ClipboardPanel({
       </section>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, position: "relative" }} data-tauri-drag-region="false">
-        <button type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label="上一组">
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label="上一组">
           <ChevronIcon direction="left" />
-        </button>
+        </Button>
         <div
           style={{
             width: 150,
@@ -451,16 +418,16 @@ export function ClipboardPanel({
             }}
           />
         </div>
-        <button type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label="下一组">
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label="下一组">
           <ChevronIcon direction="right" />
-        </button>
+        </Button>
         {saveState !== "idle" && saveState !== "saving" && (
           <span
             role="status"
             style={{
               position: "absolute",
               right: 6,
-              fontSize: 11,
+              fontSize: "var(--dl-caption)",
               fontWeight: 700,
               color: saveState === "saved" ? "#a7f3d0" : "#fecaca",
             }}
@@ -493,17 +460,6 @@ function MarkdownExpandedDialog({
   onCopyAll: () => void;
   onClose: () => void;
 }) {
-  const actionStyle: CSSProperties = {
-    height: 30,
-    padding: "0 12px",
-    borderRadius: 9,
-    border: "1px solid rgba(255,255,255,0.14)",
-    background: "rgba(255,255,255,0.08)",
-    color: "rgba(242,246,255,0.86)",
-    fontSize: 12,
-    fontWeight: 700,
-    cursor: "pointer",
-  };
 
   return (
     <div
@@ -537,28 +493,28 @@ function MarkdownExpandedDialog({
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
             color: "rgba(248,250,252,0.94)",
-            fontSize: 14,
+            fontSize: "var(--dl-font-size-lg)",
           }}
         >
           {clipboardEntryTitle(entry)}
         </strong>
-        <button
+        <Button
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={onCopyAll}
-          style={{ ...actionStyle, color: copyState === "all" ? "#a7f3d0" : actionStyle.color }}
+          style={{ color: copyState === "all" ? "#a7f3d0" : undefined }}
         >
           {copyState === "all" ? "已复制全文" : "复制全文"}
-        </button>
-        <button
+        </Button>
+        <Button variant="ghost"
           type="button"
           aria-label="关闭 Markdown 预览"
           title="关闭（Esc）"
           onClick={onClose}
-          style={{ ...actionStyle, width: 30, padding: 0, display: "grid", placeItems: "center", fontSize: 18 }}
+          style={{ width: 32, padding: 0, fontSize: 18 }}
         >
           ×
-        </button>
+        </Button>
       </header>
 
       <div
@@ -577,7 +533,7 @@ function MarkdownExpandedDialog({
         <MarkdownPreview content={entry.content} expanded />
       </div>
 
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "rgba(226,232,240,0.42)", fontSize: 11 }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "rgba(226,232,240,0.42)", fontSize: "var(--dl-caption)" }}>
         <span>像普通文本一样拖动选择，按 Cmd/Ctrl+C 复制</span>
         <span>{entry.content.length} chars</span>
       </div>
@@ -609,7 +565,7 @@ function ChevronIcon({ direction }: { direction: "left" | "right" }) {
 
 function TextViewButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
   return (
-    <button
+    <Button variant="plain"
       type="button"
       aria-pressed={active}
       onClick={onClick}
@@ -620,13 +576,13 @@ function TextViewButton({ active, label, onClick }: { active: boolean; label: st
         borderRadius: 7,
         background: active ? "rgba(119,158,222,0.30)" : "transparent",
         color: active ? "rgba(248,250,252,0.96)" : "rgba(232,234,240,0.52)",
-        fontSize: 11,
+        fontSize: "var(--dl-caption)",
         fontWeight: 750,
         cursor: "pointer",
       }}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -644,26 +600,13 @@ function FilterButton({
   disabled?: boolean;
 }) {
   return (
-    <button
+    <Button variant="ghost" density="compact" aria-pressed={active}
       type="button"
       onClick={onClick}
       disabled={disabled}
-      style={{
-        height: active ? 32 : 28,
-        padding: active ? "0 12px" : "0 9px",
-        borderRadius: active ? 9 : 8,
-        border: active ? "1px solid rgba(210,224,247,0.28)" : "1px solid transparent",
-        background: active ? "rgba(255,255,255,0.15)" : "transparent",
-        boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,0.16), 0 8px 18px rgba(0,0,0,0.18)" : "none",
-        color: disabled ? "rgba(232,234,240,0.26)" : active ? "rgba(245,247,252,0.94)" : "rgba(232,234,240,0.52)",
-        fontSize: 12,
-        fontWeight: 700,
-        cursor: disabled ? "default" : "pointer",
-        whiteSpace: "nowrap",
-      }}
     >
       {label} {count}
-    </button>
+    </Button>
   );
 }
 
@@ -739,31 +682,20 @@ function ClipboardCard({
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          <span style={{ color: "rgba(245,247,252,0.50)", fontSize: 13, fontWeight: 700 }}>{index}</span>
-          {copied && <span style={{ fontSize: 11, color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
+          <span style={{ color: "rgba(245,247,252,0.50)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
+          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
         </div>
-        <button
+        <Button density="compact" aria-pressed={favorite}
           type="button"
           title={favorite ? "取消收藏" : "加入收藏"}
           onClick={(event) => {
             event.stopPropagation();
             onToggleFavorite();
           }}
-          style={{
-            height: 26,
-            minWidth: 58,
-            borderRadius: 8,
-            border: favorite ? "1px solid rgba(250,204,21,0.48)" : "1px solid rgba(255,255,255,0.14)",
-            background: favorite ? "rgba(250,204,21,0.10)" : "rgba(255,255,255,0.06)",
-            color: favorite ? "#f4e79a" : "rgba(245,247,252,0.68)",
-            cursor: "pointer",
-            fontSize: 12,
-            fontWeight: 700,
-            padding: "0 10px",
-          }}
+          style={{ minWidth: 58 }}
         >
           {favorite ? "已收藏" : "收藏"}
-        </button>
+        </Button>
       </div>
 
       {entry.kind === "image" ? (
@@ -782,7 +714,7 @@ function ClipboardCard({
             }}
             onError={(event) => { event.currentTarget.style.display = "none"; }}
           />
-          <strong style={{ fontSize: 16, lineHeight: 1.3 }}>{clipboardEntryTitle(entry)}</strong>
+          <strong style={{ fontSize: "var(--dl-title)", lineHeight: 1.3 }}>{clipboardEntryTitle(entry)}</strong>
         </div>
       ) : renderMarkdown ? (
         <div style={{ minHeight: 0, overflow: "hidden", paddingTop: 2 }}>
@@ -792,7 +724,7 @@ function ClipboardCard({
         <div style={{ minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "flex-start", paddingTop: 4 }}>
           <strong
             style={{
-              fontSize: 14,
+              fontSize: "var(--dl-font-size-lg)",
               lineHeight: 1.48,
               fontWeight: 620,
               color: "rgba(248,250,252,0.92)",
@@ -808,7 +740,7 @@ function ClipboardCard({
         </div>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: 12, fontWeight: 700 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
         <span>{entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>

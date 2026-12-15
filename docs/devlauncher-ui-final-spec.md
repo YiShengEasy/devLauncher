@@ -1,8 +1,10 @@
 # DevLauncher UI Final Spec
 
-Version: 2026-06-15
+Version: 2026-12-15
 Source prototype: `index.html` + `src/styles.css`
 Target viewport: desktop launcher shell, reference size `1833 x 862`
+
+For the live app, see [desktop controls](desktop-controls.md). The dimensions below describe the launcher prototype at its reference size.
 
 ## 1. Design Direction
 
@@ -126,19 +128,9 @@ Rules:
 
 ## 5. Typography
 
-Font stack:
+Use `--dl-font` for interface text and `--dl-mono` for code. The [desktop typography scale](desktop-controls.md) applies to forms and tool panels.
 
-```css
-"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif
-```
-
-Refined Chinese text stack:
-
-```css
-"Microsoft YaHei UI Light", "Microsoft YaHei Light", "DengXian Light", "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif
-```
-
-Text standards:
+Launcher prototype at reference size
 
 - Brand title: `27px`, weight `650`, color near white.
 - Header tagline: `22px`, weight `500`, color `rgba(222, 227, 238, 0.58)`.
@@ -226,7 +218,7 @@ Search should remain a glass command field:
 
 ### Settings
 
-Settings is the baseline visual for compact controls:
+Settings icon in the launcher prototype
 
 - Size: `70px x 66px`.
 - Radius: `17px`.

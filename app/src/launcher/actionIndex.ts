@@ -1,8 +1,17 @@
 import type { BuiltinManifest } from "@/builtins/types";
+import { isBuiltinFeature } from "@/builtins/catalog";
+import type { OperationsProject } from "@/operations/model";
 import type { Action, BuiltinFeature, KeyboardConfig, KeyId } from "@/types/actions";
+import type { RecentAction } from "./recentActions";
 
-export type LauncherActionSource = "keyboard" | "builtin" | "recent" | "plugin";
-export type LauncherActionKind = "execute-action" | "toggle-builtin";
+export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin";
+export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project";
+
+export interface RecentFailure {
+  projectId: string;
+  runId: string;
+  startedAt: number;
+}
 
 export interface LauncherActionRecord {
   id: string;
@@ -12,6 +21,12 @@ export interface LauncherActionRecord {
   actionKind: LauncherActionKind;
   action?: Action;
   builtinFeature?: BuiltinFeature;
+  projectId?: string;
+  launchWorkflowIds?: string[];
+  launchNames?: string[];
+  runId?: string;
+  favorite?: boolean;
+  bindings?: string[];
   keywords: string[];
   pageName?: string;
   keyId?: KeyId;
@@ -72,7 +87,7 @@ export function buildKeyboardActionRecords(config: KeyboardConfig | null): Launc
   return config.pages.flatMap((page, pageIndex) => (
     Object.entries(page.keys).flatMap(([keyId, binding]) => {
       const action = binding?.action;
-      if (!action) return [];
+      if (!action || (action.type === "builtin" && !isBuiltinFeature(action.feature))) return [];
 
       return [{
         id: `keyboard:${pageIndex}:${keyId}`,
@@ -98,8 +113,103 @@ export function buildBuiltinActionRecords(manifests: BuiltinManifest[]): Launche
     source: "builtin",
     actionKind: "toggle-builtin",
     builtinFeature: manifest.id as BuiltinFeature,
-    keywords: unique([manifest.id, manifest.name, manifest.description]),
+    keywords: unique([manifest.id, manifest.name, manifest.description, ...(manifest.keywords ?? [])]),
   }));
+}
+
+const ENVIRONMENTS = { local: "本地", test: "测试", production: "生产" };
+
+export function buildProjectActionRecords(projects: OperationsProject[], config: Pick<KeyboardConfig, "workflows"> | null): LauncherActionRecord[] {
+  const workflows = new Map(config?.workflows?.map(w => [w.id, w.name]));
+  return projects.map(project => {
+    const env = project.environment ?? "local";
+    const plans = project.launchPlans ?? [];
+    const services = project.services ?? [];
+    const ports = [...new Set([...project.ports, ...services.map(s => s.port)])];
+    const subtitle = [ENVIRONMENTS[env], project.group, plans.map(p => p.name).join(" / "), ports.join(", ")];
+    const serviceNames = services.map(s => s.name);
+    const frontAndBack = serviceNames.some(s => s.includes("前端")) && serviceNames.some(s => s.includes("后端"));
+    // IDs are case-sensitive. Only startup targets belong to the project.
+    const launchWorkflowIds = [...new Set([
+      project.workflowId,
+      ...plans.flatMap(({ target }) => target.type === "workflow" ? [target.workflowId] : []),
+    ].filter(Boolean))];
+    const launchNames = unique([
+      frontAndBack ? `${project.name} 前后端` : undefined,
+      ...launchWorkflowIds.map(id => workflows.get(id)),
+    ]);
+    return {
+      id: `project:${project.id}`,
+      projectId: project.id,
+      launchWorkflowIds,
+      launchNames,
+      favorite: project.favorite,
+      source: "project",
+      actionKind: "open-project",
+      title: project.name,
+      subtitle: subtitle.filter(Boolean).join(" · "),
+      keywords: unique([
+        project.name, project.group, env, ENVIRONMENTS[env], ...ports, ...serviceNames,
+        ...launchNames,
+        ...plans.flatMap(({ name, target }) => {
+          if (target.type === "workflow") return [name];
+          if (target.type === "task") return [name, target.taskName];
+          return [name, target.profile, target.plan];
+        }),
+      ]),
+    };
+  });
+}
+
+// Only the search catalog is folded. Physical shortcuts still execute their
+// original action, and shared workflows have no unambiguous project to open.
+export function mergeActionRecords(
+  catalog: LauncherActionRecord[], bindings: LauncherActionRecord[], recent: RecentAction[],
+): LauncherActionRecord[] {
+  const records = new Map(catalog.map(item => [item.id, item]));
+  const projectByWorkflow = new Map<string, string | null>();
+  const recentById = new Map(recent.map(item => [item.id, item]));
+  const lastUse = (item: LauncherActionRecord) => {
+    const match = recentById.get(item.id);
+    if (item.source === "keyboard" && match?.title !== item.title) return 0;
+    return match?.lastUsedAt ?? 0;
+  };
+  for (const item of records.values()) {
+    for (const id of item.launchWorkflowIds ?? []) {
+      projectByWorkflow.set(id, projectByWorkflow.has(id) ? null : item.id);
+    }
+  }
+  for (const binding of bindings) {
+    const action = binding.action;
+    const target = action?.type === "builtin" ? `builtin:${action.feature}`
+      : action?.type === "plugin" ? `plugin:${action.pluginId}:${action.actionId}`
+      : action?.type === "workflow" ? projectByWorkflow.get(action.workflowId) : null;
+    if (!target) {
+      records.set(binding.id, binding);
+      continue;
+    }
+    const item = records.get(target);
+    if (!item) continue;
+    records.set(target, {
+      ...item,
+      lastUsedAt: Math.max(item.lastUsedAt ?? 0, lastUse(binding)) || undefined,
+      ...(item.projectId && { launchNames: unique([...(item.launchNames ?? []), binding.title]) }),
+      keywords: unique([...item.keywords, ...binding.keywords, binding.subtitle]),
+      bindings: [...(item.bindings ?? []), binding.subtitle ?? binding.title],
+    });
+  }
+  return Array.from(records.values(), item => {
+    const lastUsedAt = Math.max(item.lastUsedAt ?? 0, lastUse(item));
+    return lastUsedAt ? { ...item, lastUsedAt } : item;
+  });
+}
+
+export function defaultSearchRecords(records: LauncherActionRecord[], shortcuts: LauncherActionRecord[]) {
+  const projects = records.filter(item => item.source === "project")
+    .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
+  const recent = records.filter(item => item.lastUsedAt && item.source !== "project" && !shortcuts.some(s => s.id === item.id))
+    .sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0));
+  return [...projects, ...recent];
 }
 
 function scoreRecord(record: LauncherActionRecord, query: string): number {
@@ -115,10 +225,17 @@ function scoreRecord(record: LauncherActionRecord, query: string): number {
   const haystack = unique([record.title, record.subtitle ?? "", ...record.keywords]);
 
   if (title === q) return 1000;
+  // Prefer opening the project over executing a matching launch binding.
+  if (record.launchNames?.includes(q)) return 990;
   if (title.startsWith(q)) return 850;
+  if (record.launchNames?.some(name => name.startsWith(q))) return 840;
   if (haystack.some((item) => item === q)) return 760;
   if (haystack.some((item) => item.startsWith(q))) return 620;
   if (haystack.some((item) => item.includes(q))) return 420;
+  // A "page / key" shortcut must match as one phrase, not as loose tokens.
+  if (/\s\/\s/.test(q)) return 0;
+  const terms = q.split(/\s+/);
+  if (terms.length > 1 && terms.every(term => haystack.some(item => item.includes(term)))) return 400;
 
   const chars = q.split("");
   const fuzzy = haystack.some((item) => {
@@ -141,11 +258,38 @@ export function searchActionRecords(
   limit = 12,
 ): LauncherSearchResult[] {
   return records
-    .map((record) => ({
-      record,
-      score: scoreRecord(record, query) + (record.lastUsedAt ? 30 : 0),
-    }))
+    .map((record) => {
+      const score = scoreRecord(record, query);
+      // Never let a recent unrelated command become the Enter target.
+      const boost = record.source === "project" ? 50 : record.lastUsedAt ? 30 : 0;
+      return { record, score: score ? score + boost : 0 };
+    })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || a.record.title.localeCompare(b.record.title))
     .slice(0, limit);
+}
+
+// Match a separate filter at either end so titles such as “部署失败重试” stay searchable.
+export function failureSearchTerm(query: string): string | undefined {
+  const words = query.trim().split(/\s+/);
+  const filter = /^(?:最近)?(?:启动|运行)?失败(?:记录)?$/;
+  if (filter.test(words[0])) return words.slice(1).join(" ");
+  if (filter.test(words[words.length - 1])) return words.slice(0, -1).join(" ");
+  return undefined;
+}
+
+export function searchRecentFailures(
+  records: LauncherActionRecord[], failures: RecentFailure[], query: string,
+): LauncherActionRecord[] {
+  const term = failureSearchTerm(query);
+  if (term === undefined) return [];
+  const projects = new Map(records.filter(item => item.projectId).map(item => [item.projectId, item]));
+  return failures.flatMap(({ projectId, runId, startedAt }) => {
+    const project = projects.get(projectId);
+    if (!project || (term && !scoreRecord(project, term))) return [];
+    return [{
+      ...project, id: `failure:${projectId}:${runId}`, runId,
+      subtitle: `${new Date(startedAt).toLocaleString()} · ${runId}`,
+    }];
+  });
 }

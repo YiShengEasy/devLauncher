@@ -1,277 +1,166 @@
+import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent } from "react";
-import gsap from "gsap";
-import type { LauncherActionRecord } from "@/launcher/actionIndex";
-import { searchActionRecords } from "@/launcher/actionIndex";
-import { ActionIcon } from "@/components/ActionIcon";
+import type { KeyboardEvent } from "react";
+import { ArrowLeft, CircleAlert, CornerDownLeft, Folder, LayoutGrid, Search, Star, X } from "lucide-react";
+import { BUILTIN_GROUPS } from "@/builtins/catalog";
+import { ACTION_TYPE_META } from "@/types/actions";
+import { ACTION_ICON_COMPONENTS } from "@/icons";
+import { defaultSearchRecords, searchActionRecords, type LauncherActionRecord } from "@/launcher/actionIndex";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { MacWindowControls } from "@/components/MacWindowControls";
-import { animateListEnter, animatePanelEnter } from "@/motion/presets";
+import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
-
-const shellStyle: CSSProperties = {
-  width: "100%",
-  height: "100%",
-  boxSizing: "border-box",
-  padding: 12,
-  background: "var(--theme-bg, rgba(12,14,24,0.92))",
-  color: "rgba(255,255,255,0.9)",
-  border: "1px solid var(--theme-border, rgba(255,255,255,0.12))",
-  borderRadius: 14,
-  overflow: "hidden",
-  display: "grid",
-  gridTemplateRows: "auto 1fr auto",
-  gap: 10,
-};
-
-const inputStyle: CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  height: 44,
-  border: "1px solid rgba(255,255,255,0.14)",
-  borderRadius: 10,
-  background: "rgba(255,255,255,0.07)",
-  color: "rgba(255,255,255,0.92)",
-  outline: "none",
-  padding: "0 12px",
-  fontSize: 16,
-};
-
-const iconButtonStyle: CSSProperties = {
-  width: 58,
-  minWidth: 58,
-  height: 58,
-  border: "1px solid rgba(255,255,255,0.1)",
-  borderRadius: 10,
-  background: "rgba(255,255,255,0.055)",
-  color: "rgba(255,255,255,0.86)",
-  cursor: "pointer",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 4,
-  padding: 4,
-};
+import "@/launcher/search.css";
 
 interface SearchPanelProps {
   records: LauncherActionRecord[];
   quickActions: LauncherActionRecord[];
-  initialQuery?: string;
+  failureResults: LauncherActionRecord[] | null;
+  query: string;
+  onQueryChange: (query: string) => void;
+  loading: boolean;
+  executing: boolean;
+  error: string;
   onExecute: (record: LauncherActionRecord) => void;
   onClose: () => void;
 }
 
+function ResultIcon({ record }: { record: LauncherActionRecord }) {
+  if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
+  if (record.projectId) return <Folder size={21} color="#8dcaff" aria-hidden />;
+  if (record.builtinFeature) return <BuiltinIcon feature={record.builtinFeature} size={22} />;
+  const Icon = record.action && ACTION_ICON_COMPONENTS[record.action.type];
+  return Icon ? <Icon size={22} decorative /> : null;
+}
+
+function actionLabel(record: LauncherActionRecord) {
+  if (record.runId) return "查看失败";
+  if (record.projectId) return "打开项目";
+  if (record.bindings?.length) return record.bindings.join(" · ");
+  if (record.action?.type === "workflow") return "运行工作流";
+  return record.action ? ACTION_TYPE_META[record.action.type].label : "内置工具";
+}
+
 export function SearchPanel({
-  records,
-  quickActions,
-  initialQuery = "",
-  onExecute,
-  onClose,
+  records, quickActions, query, onQueryChange, failureResults, loading, executing, error, onExecute, onClose,
 }: SearchPanelProps) {
   const shellRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const quickActionsRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
-  const [query, setQuery] = useState(initialQuery);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const isEmptyQuery = query.trim().length === 0;
-  const results = useMemo(
-    () => isEmptyQuery ? [] : searchActionRecords(records, query),
-    [records, query, isEmptyQuery],
-  );
-  const selected = results[selectedIndex]?.record;
+  const home = !query.trim();
+  const results = useMemo(() => failureResults ?? (home ? defaultSearchRecords(records, quickActions)
+    : searchActionRecords(records, query).map(({ record }) => record)), [home, records, quickActions, query, failureResults]);
+  const hasHome = records.some(record => record.projectId || (record.lastUsedAt && !quickActions.some(q => q.id === record.id)));
+  const showTools = home && (toolsOpen || !hasHome);
+  const selected = !showTools && !loading ? results[selectedIndex] : undefined;
 
   useGsapContext(shellRef, () => {
-    if (!shellRef.current) return;
-    animatePanelEnter(shellRef.current, reducedMotion);
+    if (shellRef.current) animatePanelEnter(shellRef.current, reducedMotion);
   }, []);
 
-  useGsapContext(quickActionsRef, () => {
-    if (!isEmptyQuery || !quickActionsRef.current) return;
-    const children = Array.from(quickActionsRef.current.children);
-    if (children.length === 0) return;
-    animateListEnter(children, reducedMotion);
-  }, [isEmptyQuery, quickActions.length, reducedMotion]);
-
-  useGsapContext(resultsRef, () => {
-    if (isEmptyQuery || !resultsRef.current || results.length === 0) return;
-    const children = Array.from(resultsRef.current.children);
-    if (children.length === 0) return;
-    gsap.killTweensOf(children);
-    gsap.fromTo(
-      children,
-      { autoAlpha: reducedMotion ? 1 : 0, y: reducedMotion ? 0 : 6, scale: reducedMotion ? 1 : 0.995 },
-      {
-        autoAlpha: 1,
-        y: 0,
-        scale: 1,
-        duration: reducedMotion ? 0 : 0.18,
-        ease: "power2.out",
-        stagger: reducedMotion ? 0 : 0.025,
-        overwrite: "auto",
-      },
-    );
-  }, [query, results.length, isEmptyQuery, reducedMotion]);
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [query, records, toolsOpen]);
 
   useEffect(() => {
-    if (isEmptyQuery || !resultsRef.current || !selected) return;
-    const selectedButton = resultsRef.current.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(selected.id)}"]`);
-    if (!selectedButton) return;
-    gsap.fromTo(
-      selectedButton,
-      { x: reducedMotion ? 0 : -3 },
-      { x: 0, duration: reducedMotion ? 0 : 0.16, ease: "power2.out", overwrite: "auto" },
-    );
-  }, [selectedIndex, selected, isEmptyQuery, reducedMotion]);
+    if (selected) resultsRef.current?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
   useEffect(() => {
-    const handler = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+    function focus() { inputRef.current?.focus(); }
+    function escape(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
-      onClose();
+      if (toolsOpen) {
+        setToolsOpen(false);
+        focus();
+      } else onClose();
+    }
+    window.addEventListener("focus", focus);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("keydown", escape);
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [onClose]);
+  }, [onClose, toolsOpen]);
 
-  useEffect(() => {
-    setSelectedIndex((current) => Math.min(current, Math.max(0, results.length - 1)));
-  }, [results.length]);
+  function changeQuery(value: string) {
+    setToolsOpen(false);
+    onQueryChange(value);
+    inputRef.current?.focus();
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || loading || executing || showTools) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      onClose();
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setSelectedIndex((current) => Math.min(current + 1, Math.max(0, results.length - 1)));
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setSelectedIndex((current) => Math.max(0, current - 1));
-      return;
-    }
-
-    if (event.key === "Enter" && selected) {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setSelectedIndex(current => Math.max(0, Math.min(current + step, results.length - 1)));
+    } else if (event.key === "Enter" && !event.repeat && selected) {
       event.preventDefault();
       onExecute(selected);
     }
   }
 
-  function renderResultIcon(record: LauncherActionRecord) {
-    if (record.source !== "plugin") return null;
-    return (
-      <div
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: 8,
-          display: "grid",
-          placeItems: "center",
-          background: "rgba(16,185,129,0.16)",
-          color: "#a7f3d0",
-          fontSize: 14,
-          fontWeight: 800,
-          flexShrink: 0,
-        }}
-      >
-        P
-      </div>
-    );
+  function toolButton(record: LauncherActionRecord) {
+    return <Button variant="plain" type="button" key={record.id} data-result-id={record.id}
+      title={record.subtitle} disabled={executing} onClick={() => { setToolsOpen(false); onExecute(record); }}>
+      <ResultIcon record={record}/><span>{record.title}</span>
+    </Button>;
   }
 
-  function renderQuickIcon(record: LauncherActionRecord) {
-    if (record.action) {
-      return <ActionIcon action={record.action} size={30} />;
-    }
-    if (record.builtinFeature) {
-      return <BuiltinIcon feature={record.builtinFeature} size={28} />;
-    }
-    return <span style={{ fontSize: 18, fontWeight: 800 }}>{record.title.charAt(0).toUpperCase()}</span>;
-  }
-
+  const heading = showTools ? "全部工具" : home ? "项目与最近使用" : failureResults ? "最近失败" : "搜索结果";
   return (
-    <div ref={shellRef} className="theme-window-surface" style={shellStyle}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center" }}>
-        <input
-          autoFocus
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setSelectedIndex(0);
-          }}
-          onKeyDown={handleKeyDown}
-          aria-label="Search actions and tools"
-          placeholder="Search actions and tools"
-          style={inputStyle}
-        />
-        <MacWindowControls onClose={onClose} closeTitle="关闭搜索" style={{ padding: "0 4px" }} />
+    <div ref={shellRef} className="theme-window-surface launcher-search">
+      <header data-tauri-drag-region>
+        <label>
+          <Search size={20} aria-hidden />
+          <Input density="plain" ref={inputRef} autoFocus value={query} aria-label="搜索项目、工具或键位"
+            placeholder="搜索项目、环境、端口、工具或键位" onChange={event => changeQuery(event.target.value)}
+            onKeyDown={handleKeyDown} />
+          {query && <Button variant="plain" type="button" aria-label="清空搜索" onClick={() => changeQuery("")}><X size={16} /></Button>}
+        </label>
+        <MacWindowControls onClose={onClose} closeTitle="关闭搜索" />
+      </header>
+      {error && <div className="launcher-search-error" role="alert" title={error}>{error}</div>}
+      <div className="launcher-search-bar">
+        <h2>{heading}</h2>
+        {home && !showTools && <>
+          <Button variant="plain" type="button" onClick={() => changeQuery("最近失败")}><CircleAlert size={14} />最近失败</Button>
+          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />全部工具</Button>
+        </>}
+        {(!home || (showTools && hasHome)) &&
+          <Button variant="plain" type="button" onClick={() => changeQuery("")}><ArrowLeft size={14} />返回</Button>}
       </div>
-      <div ref={resultsRef} className="motion-list motion-scroll-area" style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-        {!isEmptyQuery && results.map(({ record }, index) => (
-            <button
-              key={record.id}
-              data-result-id={record.id}
-              onClick={() => onExecute(record)}
-              style={{
-                minHeight: 48,
-                textAlign: "left",
-                border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: 8,
-                background: index === selectedIndex ? "rgba(59,130,246,0.28)" : "rgba(255,255,255,0.045)",
-                color: "rgba(255,255,255,0.9)",
-                cursor: "pointer",
-                padding: "7px 10px",
-              }}
-              type="button"
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                {renderResultIcon(record)}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>{record.title}</div>
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", marginTop: 3 }}>
-                    {record.subtitle ?? record.source}
-                  </div>
-                </div>
-              </div>
-            </button>
-          ))}
-      </div>
-      <div
-        ref={quickActionsRef}
-        className="motion-list"
-        style={{
-          display: isEmptyQuery ? "flex" : "none",
-          gap: 8,
-          overflowX: "auto",
-          overflowY: "hidden",
-          paddingTop: 8,
-          borderTop: "1px solid rgba(255,255,255,0.08)",
-        }}
-      >
-        {quickActions.map((record) => (
-          <button
-            key={record.id}
-            className="quick-action-icon"
-            onClick={() => onExecute(record)}
-            style={iconButtonStyle}
-            title={record.subtitle ? `${record.title} - ${record.subtitle}` : record.title}
-            type="button"
-          >
-            {renderQuickIcon(record)}
-            <span style={{ maxWidth: 48, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, fontWeight: 700 }}>
-              {record.title}
+      <div ref={resultsRef} className="motion-scroll-area launcher-results" aria-label={heading} aria-busy={loading}>
+        {loading ? <p role="status">正在载入…</p> : showTools ? BUILTIN_GROUPS.map(group => (
+          <section key={group.name}>
+            <h3>{group.name}</h3>
+            <div className="launcher-tool-row">{group.features.map(feature =>
+              toolButton(records.find(item => item.builtinFeature === feature)!))}</div>
+          </section>
+        )) : results.length === 0 ? <p role="status">
+          {failureResults ? "没有匹配的失败记录" : "没有匹配项，试试项目名、端口或工具名"}
+        </p> : results.map(record => (
+          <Button variant="plain" type="button" key={record.id} data-result-id={record.id} className="launcher-result"
+            aria-current={record === selected || undefined} disabled={executing} onClick={() => onExecute(record)}>
+            <ResultIcon record={record}/>
+            <span>
+              <strong>{record.title}{record.favorite && <Star size={12} fill="currentColor" aria-label="已收藏" />}</strong>
+              <small title={record.subtitle}>{record.subtitle}</small>
             </span>
-          </button>
+            <small title={actionLabel(record)}>{actionLabel(record)}</small>
+            {record === selected && <CornerDownLeft size={15} aria-hidden />}
+          </Button>
         ))}
       </div>
+      {home && !showTools && <footer className="launcher-tool-row" aria-label="常用工具">
+        {quickActions.map(toolButton)}
+      </footer>}
     </div>
   );
 }
