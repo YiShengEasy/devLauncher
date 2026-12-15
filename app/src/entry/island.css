@@ -269,3 +269,30 @@
   .island-activity svg { display: none; }
   .island-activity button { padding: 0 3px; }
 }
+
+.island-recording-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff605c;
+}
+.launcher-island .island-recording-stop {
+  position: absolute;
+  top: 0;
+  right: 90px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  color: #ff958e;
+  background-color: #421b1b;
+}
+
+@media (max-width: 455px) {
+  .launcher-island:has(.island-recording-stop) .island-open-hub { font-size: 0; gap: 0; }
+  .launcher-island .island-recording-stop { right: 45px; }
+}

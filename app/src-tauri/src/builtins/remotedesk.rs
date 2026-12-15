@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 use crate::builtins::remotedesk_rdp::{self, RdpClientKind, RdpLaunchResult};
-use crate::window_pinning;
 
 // -----------------------------------------------
 // Data Structures
@@ -101,10 +100,6 @@ fn remotedesk_profiles_path(app: &tauri::AppHandle) -> PathBuf {
         .join("remotedesk_profiles.json")
 }
 
-fn apply_pin_state(app: &tauri::AppHandle, label: &str) {
-    let _ = window_pinning::apply_window_pin_state(app, label);
-}
-
 fn local_ip() -> String {
     if let Ok(socket) = std::net::UdpSocket::bind("0.0.0.0:0") {
         if socket.connect("8.8.8.8:80").is_ok() {
@@ -180,18 +175,9 @@ fn remote_key_from_event(key: &str, code: &str) -> Option<enigo::Key> {
 // Remote Desktop Commands
 // -----------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_remotedesk_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("remotedesk") {
-        if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            apply_pin_state(&app, "remotedesk");
-            win.show().map_err(|e| e.to_string())?;
-            win.set_focus().map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    super::open_tool(&app, "remotedesk", true)
 }
 
 #[tauri::command]

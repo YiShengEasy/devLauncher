@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyThemeFromConfig } from "@/api/theme";
 import { DeleteIcon } from "@/icons/controlIcons";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { MacWindowControls } from "@/components/MacWindowControls";
@@ -331,7 +330,6 @@ export function JsonHelperApp() {
   const reducedMotion = useReducedMotion();
   const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
 
-  useEffect(() => { applyThemeFromConfig(); }, []);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") getCurrentWindow().hide().catch(() => {});

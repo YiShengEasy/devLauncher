@@ -10,6 +10,7 @@ import type { WorkflowRun } from "@/types/actions";
 
 interface RunHistoryPanelProps {
   projectId?: string;
+  targetRunId?: string;
   tauriRuntime: boolean;
 }
 
@@ -58,12 +59,12 @@ function durationLabel(run: WorkflowRun): string {
   return `${minutes} 分 ${seconds % 60} 秒`;
 }
 
-export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProps) {
+export function RunHistoryPanel({ projectId, targetRunId, tauriRuntime }: RunHistoryPanelProps) {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [scope, setScope] = useState<"current" | "all">(projectId ? "current" : "all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "succeeded" | "failed">("all");
   const [triggerFilter, setTriggerFilter] = useState<"all" | WorkflowRun["trigger"]>("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(targetRunId ?? null);
   const [error, setError] = useState("");
 
   const refresh = async () => {
@@ -72,11 +73,11 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
       const next = await listWorkflowRuns();
       setRuns(next);
       setSelectedId((current) => (
-        current && next.some((run) => run.id === current)
+        current && (current === targetRunId || next.some((run) => run.id === current))
           ? current
           : next.at(-1)?.id ?? null
       ));
-      setError("");
+      setError(targetRunId && !next.some(run => run.id === targetRunId) ? "所选运行记录已不可用" : "");
     } catch (reason) {
       setError(String(reason));
     }
@@ -85,25 +86,18 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
   useEffect(() => {
     void refresh();
     if (!tauriRuntime) return undefined;
-    let dispose: (() => void) | undefined;
-    let disposeError: (() => void) | undefined;
-    listen<WorkflowRun>("workflow-run-status", ({ payload }) => {
+    const statusSubscription = listen<WorkflowRun>("workflow-run-status", ({ payload }) => {
       setRuns((current) => [
         ...current.filter((run) => run.id !== payload.id),
         payload,
       ].sort((left, right) => left.startedAt - right.startedAt));
       setSelectedId((current) => current ?? payload.id);
-    }).then((value) => {
-      dispose = value;
-    }).catch((reason) => setError(String(reason)));
-    listen<string>("workflow-run-history-error", ({ payload }) => setError(payload))
-      .then((value) => {
-        disposeError = value;
-      })
+    }).catch((reason) => { setError(String(reason)); });
+    const historySubscription = listen<string>("workflow-run-history-error", ({ payload }) => setError(payload))
       .catch(() => undefined);
     return () => {
-      dispose?.();
-      disposeError?.();
+      void statusSubscription.then(stop => stop?.());
+      void historySubscription.then(stop => stop?.());
     };
   }, [tauriRuntime]);
 
@@ -125,7 +119,8 @@ export function RunHistoryPanel({ projectId, tauriRuntime }: RunHistoryPanelProp
     if (statusFilter === "succeeded") return triggered.filter((run) => run.status === "succeeded");
     return triggered;
   }, [projectId, runs, scope, statusFilter, triggerFilter]);
-  const selected = visibleRuns.find((run) => run.id === selectedId) ?? visibleRuns.at(-1);
+  const selected = visibleRuns.find((run) => run.id === selectedId)
+    ?? (targetRunId && selectedId === targetRunId ? undefined : visibleRuns.at(-1));
 
   const clearHistory = async () => {
     if (!tauriRuntime || scope !== "all" || !window.confirm("清除所有项目已结束的工作流记录？正在执行的任务会保留。")) return;

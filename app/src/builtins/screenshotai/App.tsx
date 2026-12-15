@@ -4,7 +4,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyThemeFromConfig } from "@/api/theme";
 import { DeleteIcon } from "@/icons/controlIcons";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -185,8 +184,6 @@ export function ScreenshotAiApp() {
   }, [annotations.length, reducedMotion]);
 
   useEffect(() => {
-    applyThemeFromConfig();
-
     const refresh = () => {
       const loaded = loadScreenshots();
       setItems(loaded);

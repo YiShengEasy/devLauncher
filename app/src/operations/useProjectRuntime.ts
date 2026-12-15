@@ -87,7 +87,7 @@ export function useProjectRuntime(preview: boolean, editing: boolean) {
     const scheduler = runtimeRefresh(refresh);
     const events = ["workflow-config-saved", "projecttasks-workflow-saved", "operations-plan-selected"];
     const subscriptions = events.map(name => listen(name, scheduler.sync).catch(e => setError(String(e))));
-    subscriptions.push(listen("workflow-run-status", scheduler.activity).catch(e => setError(String(e))));
+    subscriptions.push(listen("project-run-summary", scheduler.activity).catch(e => setError(String(e))));
     return () => {
       scheduler.stop();
       ++generation.current;

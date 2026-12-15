@@ -99,6 +99,15 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(self.launch().wait(timeout=2), 0)
         self.assertEqual(self.events(), [])
 
+    def test_missing_requirement_only_blocks_services_being_started(self):
+        def missing(plan):
+            plan["services"][1]["requires"] = ["missing-file"]
+
+        self.assertEqual(self.launch("--service", "1", override=missing).wait(timeout=3), 0)
+        self.assertNotEqual(self.launch("--service", "2", override=missing).wait(timeout=3), 0)
+        self.assertNotEqual(self.launch(override=missing).wait(timeout=3), 0)
+        self.assertEqual(self.events(), [])
+
     def test_wait_for_first_service_and_clean_up_on_sigterm(self):
         proc = self.launch("--plan", "local", "--start")
         deadline = time.monotonic() + 4

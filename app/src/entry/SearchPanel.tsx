@@ -1,12 +1,13 @@
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { ArrowLeft, CircleAlert, CornerDownLeft, FileClock, Folder, FolderClock, LayoutGrid, Search, Star, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, ClipboardList, Terminal, CornerDownLeft, FileClock, Folder, FolderClock, LayoutGrid, Search, Star, X } from "lucide-react";
 import { BUILTIN_GROUPS } from "@/builtins/catalog";
 import { ACTION_TYPE_META } from "@/types/actions";
 import { ACTION_ICON_COMPONENTS } from "@/icons";
 import { isMacPlatform } from "@/platform/shortcuts";
-import { defaultSearchRecords, recentFilters, searchActionRecords, type LauncherActionRecord, type RecentFilter } from "@/launcher/actionIndex";
+import { clipboardTerms } from "@/launcher/copySearch";
+import { defaultSearchRecords, recentSearchFilter, recentFilters, searchActionRecords, type LauncherActionRecord, type RecentFilter } from "@/launcher/actionIndex";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
@@ -30,14 +31,18 @@ interface SearchPanelProps {
   onClose: () => void;
 }
 
-const filterIcons = { 最近文件: FileClock, 最近项目: FolderClock, 最近失败: CircleAlert };
+const filterIcons = { 最近文件: FileClock, 最近项目: FolderClock, 最近失败: CircleAlert, 剪贴记录: ClipboardList, 常用命令: Terminal };
 const emptyMessages = {
   最近文件: "没有匹配的文件使用记录。打开、预览或复制文件后可在这里找到。",
   最近项目: "没有匹配的项目记录。搜索打开或运行项目后可在这里找到。",
   最近失败: "没有匹配的失败记录",
+  剪贴记录: "没有匹配的剪贴记录。试试文字片段、文件名或「图片」。",
+  常用命令: "没有匹配的命令。试试名称、分类或命令片段。",
 };
 
 function ResultIcon({ record }: { record: LauncherActionRecord }) {
+  if (record.source === "clipboard") return <BuiltinIcon feature="clipboard" size={22} />;
+  if (record.source === "memory") return <BuiltinIcon feature="quickmemory" size={22} />;
   if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
   if (record.fileId) return <BuiltinIcon feature="filehub" size={22} />;
   if (record.projectId) return <Folder size={21} color="#8dcaff" aria-hidden />;
@@ -47,6 +52,7 @@ function ResultIcon({ record }: { record: LauncherActionRecord }) {
 }
 
 function actionLabel(record: LauncherActionRecord) {
+  if (record.source === "clipboard" || record.source === "memory") return "复制";
   if (record.fileId) return "打开文件";
   if (record.runId) return "查看失败";
   if (record.projectId) return "打开项目";
@@ -65,6 +71,7 @@ export function SearchPanel({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const home = !query.trim();
+  const clip = filter === "剪贴记录" ? clipboardTerms(recentSearchFilter(query)?.term ?? "") : undefined;
   const results = useMemo(() => {
     if (recentResults) return recentResults;
     if (home) return defaultSearchRecords(records, quickActions);
@@ -117,7 +124,7 @@ export function SearchPanel({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || executing) return;
-    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[123]$/.test(event.code)) {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[1-5]$/.test(event.code)) {
       event.preventDefault();
       if (!event.repeat) {
         const next = recentFilters[Number(event.code.at(-1)) - 1];
@@ -170,7 +177,10 @@ export function SearchPanel({
       </header>
       {error && <div className="launcher-search-error" role="alert" title={error}>{error}</div>}
       <div className="launcher-search-bar">
-        <h2>{filter ? "最近使用" : heading}</h2>
+        {clip ? <Button variant="plain" type="button" aria-pressed={clip.favoritesOnly}
+          onClick={() => changeQuery("剪贴记录 " + (clip.favoritesOnly ? "" : "收藏 ") + clip.query)}>
+          <Star size={14} aria-hidden />仅收藏
+        </Button> : <h2>{filter ? "快速筛选" : heading}</h2>}
         {selected?.fileId && <span>{isMacPlatform() ? "⌥ 空格预览 · ⌘ ↵ 定位" : "Alt 空格预览 · Ctrl ↵ 定位"}</span>}
         {(home || filter) && recentFilters.map((name, i) => {
           const Icon = filterIcons[name];

@@ -20,6 +20,7 @@ export interface LocalPlan {
     ports: number[];
     healthPath: string | null;
     command: string;
+    issues?: string[];
     reuse: boolean;
   }[];
 }
@@ -43,9 +44,9 @@ export function sameLocalSource({ target }: LaunchPlan, source: LocalPlan): bool
 export async function currentLocalSource(plan: LaunchPlan) {
   const { target } = plan;
   if (target.type !== "local") throw new Error("本机方案不存在");
-  const list = await invoke<LocalPlan[]>("local_launch_catalog", { catalog: target.catalog });
-  const source = list.find(item => sameLocalSource(plan, item));
-  if (!source?.digest || source.digest !== target.digest) throw new Error("此启动方案已变更，请重新导入并核对。");
+  const { catalog, profile, plan: name, digest } = target;
+  const source = await invoke<LocalPlan>("local_launch_inspect", { catalog, profile, plan: name, digest });
+  if (!source?.digest || !sameLocalSource(plan, source) || source.digest !== target.digest) throw new Error("此启动方案已变更，请重新导入并核对。");
   return source;
 }
 

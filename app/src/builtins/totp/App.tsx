@@ -6,7 +6,6 @@ import { Cloud } from "lucide-react";
 import { Button, Input } from "@/components/ui/controls";
 import { CloseIcon, DeleteIcon, RenameIcon } from "@/icons/controlIcons";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
-import { applyThemeFromConfig } from "@/api/theme";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animatePanelEnter } from "@/motion/presets";
@@ -85,7 +84,6 @@ export function TotpApp() {
   }, [closeForm, update]);
 
   useEffect(() => {
-    void applyThemeFromConfig();
     const stop = listen("totp-restored", load);
     load();
     return () => {

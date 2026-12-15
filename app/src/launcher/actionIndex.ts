@@ -4,8 +4,8 @@ import type { OperationsProject } from "@/operations/model";
 import type { Action, BuiltinFeature, KeyboardConfig, KeyId } from "@/types/actions";
 import type { RecentAction } from "./recentActions";
 
-export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin" | "file";
-export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project" | "open-file";
+export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin" | "file" | "clipboard" | "memory";
+export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project" | "open-file" | "copy-entry" | "copy-command";
 
 export interface RecentProject {
   projectId: string;
@@ -26,6 +26,8 @@ export interface LauncherActionRecord {
   builtinFeature?: BuiltinFeature;
   projectId?: string;
   fileId?: number;
+  clipboardId?: string;
+  copyValue?: string;
   planId?: string;
   planName?: string;
   planOptions?: { id: string; name: string; terms: string[] }[];
@@ -333,19 +335,30 @@ export function searchRecentFailures(
   });
 }
 
-export const recentFilters = ["最近文件", "最近项目", "最近失败"] as const;
+export const recentFilters = ["最近文件", "最近项目", "最近失败", "剪贴记录", "常用命令"] as const;
 export type RecentFilter = typeof recentFilters[number];
 
 export function recentSearchFilter(query: string): { filter: RecentFilter; term: string } | undefined {
   const text = query.trim();
   if (/^(文件|file)[：:]/i.test(text)) return undefined;
+  // Plain tool names still open their windows. Clipboard content must be
+  // requested explicitly and never appear from a trailing keyword match.
+  const prefix = /^(剪贴板|剪切板|clip|命令|cmd)[：:]\s*/i.exec(text);
+  if (prefix) return {
+    filter: /^(命令|cmd)$/i.test(prefix[1]) ? "常用命令" : "剪贴记录",
+    term: text.slice(prefix[0].length),
+  };
   // Leave filenames and action names such as 最近文件整理 intact.
   for (const filter of recentFilters) {
     if (text === filter) return { filter, term: "" };
     if (text.startsWith(filter) && /^[：:\s]/.test(text.slice(filter.length))) {
       return { filter, term: text.slice(filter.length).replace(/^[：:\s]+/, "") };
     }
-    if (text.endsWith(" " + filter)) return { filter, term: text.slice(0, -filter.length).trim() };
+  }
+  for (const filter of recentFilters) {
+    if (filter !== "剪贴记录" && filter !== "常用命令" && text.endsWith(" " + filter)) {
+      return { filter, term: text.slice(0, -filter.length).trim() };
+    }
   }
   const failure = failureSearchTerm(text);
   if (failure !== undefined) return { filter: "最近失败", term: failure };

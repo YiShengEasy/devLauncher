@@ -453,11 +453,67 @@ pub async fn operations_recent_projects(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IslandActivity {
-    project_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<IslandProgress>,
     name: String,
     running: bool,
     failed_run_id: Option<String>,
     started_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IslandProgress {
+    run_id: String,
+    step: usize,
+    total: usize,
+    waiting: bool,
+    started_at: u64,
+}
+
+// Expose the actual position in the recipe, never task arguments, paths or output.
+// A healthy service can keep a terminal after its launch workflow has finished.
+fn island_progress(run: &WorkflowRun) -> Option<IslandProgress> {
+    if !active(run) {
+        return None;
+    }
+    let step = run
+        .steps
+        .iter()
+        .position(|s| Some(&s.step_id) == run.current_step_id.as_ref())
+        .or_else(|| {
+            run.steps.iter().position(|s| {
+                matches!(
+                    s.status,
+                    workflow::WorkflowStepRunStatus::Running
+                        | workflow::WorkflowStepRunStatus::Waiting
+                )
+            })
+        })
+        .map_or(0, |i| i + 1);
+    Some(IslandProgress {
+        run_id: run.id.clone(),
+        step,
+        total: run.steps.len(),
+        waiting: run.status == WorkflowRunStatus::Waiting,
+        started_at: run.started_at,
+    })
+}
+
+fn standalone_activity(run: &WorkflowRun, projects: &[Project]) -> Option<IslandActivity> {
+    if !active(run) || projects.iter().any(|project| belongs_to(run, project)) {
+        return None;
+    }
+    Some(IslandActivity {
+        project_id: None,
+        name: run.workflow_name.clone(),
+        running: true,
+        progress: island_progress(run),
+        failed_run_id: None,
+        started_at: run.started_at,
+    })
 }
 
 fn island_activity(project: &Project, runs: ProjectRuns) -> Option<IslandActivity> {
@@ -468,7 +524,8 @@ fn island_activity(project: &Project, runs: ProjectRuns) -> Option<IslandActivit
         .filter(|run| run.status == WorkflowRunStatus::Failed);
     let relevant = failure.or_else(|| runs.current.as_ref().filter(|_| running))?;
     Some(IslandActivity {
-        project_id: project.id.clone(),
+        project_id: Some(project.id.clone()),
+        progress: runs.current.as_ref().and_then(island_progress),
         name: project.name.clone(),
         running,
         failed_run_id: failure.map(|run| run.id.clone()),
@@ -506,6 +563,11 @@ pub async fn operations_island_activity(
             result.push(activity);
         }
     }
+    result.extend(
+        history
+            .iter()
+            .filter_map(|run| standalone_activity(run, &desktop.projects)),
+    );
     result.sort_by_key(|item| std::cmp::Reverse(item.started_at));
     Ok(result)
 }
@@ -1009,6 +1071,11 @@ async fn launch_locked(
             return Ok(run);
         }
     }
+    local::check_start(&plan, |step| steps.get(step) == Some(&true)).map_err(|detail| {
+        let mut error = attempt.reject(RunFailure::PreparationFailed);
+        error.message = detail;
+        error
+    })?;
     for (id, reuse) in steps {
         prepared
             .bind_service_step(&id, reuse, managed.contains(&id))
@@ -1225,6 +1292,7 @@ async fn restart_project(
         return Err(attempt.reject(RunFailure::LaunchChanged));
     }
     let scoped = project.for_plan(&plan.id);
+    let mut reused_steps = HashSet::new();
     let mut ports = restart_ports(&scoped);
     if scoped
         .services
@@ -1266,10 +1334,17 @@ async fn restart_project(
                 prepared
                     .bind_service_step(&binding.step_id, true, false)
                     .map_err(|_| attempt.reject(RunFailure::PreparationFailed))?;
+                reused_steps.insert(binding.step_id.as_str());
                 ports.remove(&service.port);
             }
         }
     }
+    // Check build tools before stopping a healthy managed instance.
+    local::check_start(&plan, |step| reused_steps.contains(step)).map_err(|detail| {
+        let mut error = attempt.reject(RunFailure::PreparationFailed);
+        error.message = detail;
+        error
+    })?;
     let stopped = cancel_project_runs(&app, &project, &history)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -1950,6 +2025,41 @@ mod tests {
         checks.services[0].owner = None;
         checks.readiness = ProbeReadiness::Failed;
         assert!(!plan_service_steps(&p, &checks).unwrap()["start-api"]);
+    }
+
+    #[test]
+    fn island_progress_tracks_waiting_steps_without_duplicating_linked_runs() {
+        let project = project();
+        let mut run = sample_run("progress", 40, "waiting", "sl");
+        run.current_step_id = Some("second".into());
+        run.steps = serde_json::from_value(serde_json::json!([
+            {"stepId":"first","status":"skipped","name":"secret task"},
+            {"stepId":"second","status":"waiting","name":"hidden","output":"private"}
+        ]))
+        .unwrap();
+        assert!(standalone_activity(&run, std::slice::from_ref(&project)).is_none());
+        let summary = island_activity(
+            &project,
+            choose_runs(&project, std::slice::from_ref(&run), |_| Ok(0)).unwrap(),
+        )
+        .unwrap();
+        let json = serde_json::to_value(summary).unwrap();
+        assert_eq!(
+            json["progress"],
+            serde_json::json!({
+                "runId":"progress","step":2,"total":2,"waiting":true,"startedAt":40
+            })
+        );
+        assert!(!json.to_string().contains("secret"));
+        assert!(!json.to_string().contains("private"));
+        run.operations_launch = None;
+        run.trigger = WorkflowRunTrigger::Step;
+        let row = standalone_activity(&run, std::slice::from_ref(&project)).unwrap();
+        assert!(row.project_id.is_none());
+        assert_eq!(row.progress.unwrap().step, 2);
+        run.status = WorkflowRunStatus::Succeeded;
+        assert!(standalone_activity(&run, &[]).is_none());
+        assert!(island_progress(&run).is_none());
     }
 
     #[test]

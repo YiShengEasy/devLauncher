@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.mjs",
+    "migrate": "node src/server.mjs --migrate-only",
+    "test:restore": "python3 test/restore.py",
     "test": "node --test"
   },
   "dependencies": {

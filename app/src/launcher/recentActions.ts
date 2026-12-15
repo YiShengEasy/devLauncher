@@ -20,7 +20,7 @@ export function loadRecentActions(): RecentAction[] {
 }
 
 export function recordRecentAction(record: LauncherActionRecord): void {
-  if (record.runId) return;
+  if (record.runId || record.source === "clipboard" || record.source === "memory") return;
   const next = [
     { id: record.id, title: record.title, lastUsedAt: Date.now() },
     ...loadRecentActions().filter(item => item.id !== record.id),

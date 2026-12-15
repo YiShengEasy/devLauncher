@@ -41,12 +41,28 @@ describe("island activity", () => {
     expect(links[1].title).toContain(failed.name);
   });
 
+  it("shows the current step ahead of service sessions and targets its exact run", () => {
+    const progress = { step: 2, total: 4, waiting: true, runId: "launch-4", startedAt: now - 300 };
+    const workflow = { ...active, projectId: "other", progress };
+    const links = activityLinks([active, workflow, failed]);
+    expect(links[0]).toMatchObject({
+      label: "等待", position: " 2/4", count: 2,
+      target: { projectId: "other", runId: "launch-4" },
+    });
+    expect(links[1].target).toEqual({ projectId: failed.projectId, runId: failed.failedRunId });
+    const [job] = activityLinks([{ ...workflow, projectId: undefined }]);
+    expect(job.target).toEqual({ section: "tasks", runId: "launch-4" });
+    const [queued] = activityLinks([{ ...workflow, progress: { ...progress, step: 0, waiting: false } }]);
+    expect(queued.label).toBe("排队");
+    expect(queued.position).toBe("");
+  });
+
   it("does not query when hidden, coalesces updates and stops checking when no sessions remain", async () => {
     const render = vi.fn();
     visibility.hidden = true;
     vi.mocked(invoke).mockResolvedValueOnce([active]).mockResolvedValueOnce([failed]).mockResolvedValue([]);
     stop = watchActivity(render);
-    const notify = () => vi.mocked(listen).mock.calls[0][1]({ event: "workflow-run-status", id: 1, payload: {} });
+    const notify = () => vi.mocked(listen).mock.calls[0][1]({ event: "project-run-summary", id: 1, payload: {} });
     notify();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(invoke).not.toHaveBeenCalled();

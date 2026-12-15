@@ -148,6 +148,10 @@ pub(crate) fn find_entry(
     if window.label() != "clipboard" {
         return Err("请从剪贴板窗口操作".into());
     }
+    lookup_entry(window, id)
+}
+
+fn lookup_entry(window: &tauri::WebviewWindow, id: &str) -> Result<ClipboardEntry, String> {
     let find = |entries: &Mutex<Vec<ClipboardEntry>>| {
         entries
             .lock()
@@ -167,15 +171,148 @@ pub async fn copy_clipboard_files(window: tauri::WebviewWindow, id: String) -> R
         let ClipboardEntry::Files { paths, .. } = find_entry(&window, &id)? else {
             return Err("请选择文件记录".into());
         };
-        if paths.is_empty() || paths.iter().any(|p| !std::path::Path::new(p).exists()) {
-            return Err("文件已移动或无法访问，请检查原路径".into());
-        }
-        arboard::Clipboard::new()
-            .and_then(|mut cb| cb.set().file_list(&paths))
-            .map_err(|e| e.to_string())
+        copy_files(&paths)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn copy_files(paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() || paths.iter().any(|p| !std::path::Path::new(p).exists()) {
+        return Err("文件已移动或无法访问，请检查原路径".into());
+    }
+    arboard::Clipboard::new()
+        .and_then(|mut cb| cb.set().file_list(paths))
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct ClipboardMatch {
+    id: String,
+    title: String,
+    kind: &'static str,
+    favorite: bool,
+}
+
+fn search_entries(
+    history: &[ClipboardEntry],
+    favorites: &[ClipboardEntry],
+    query: &str,
+    favorites_only: bool,
+) -> Vec<ClipboardMatch> {
+    use std::collections::HashSet;
+    let saved: HashSet<_> = favorites.iter().map(ClipboardEntry::id).collect();
+    let mut seen = HashSet::new();
+    let query = query.to_lowercase();
+    let terms: Vec<_> = query.split_whitespace().collect();
+    let history = if favorites_only { &[][..] } else { history };
+    history
+        .iter()
+        .chain(favorites)
+        .filter_map(|entry| {
+            let id = entry.id();
+            if id.is_empty() || !seen.insert(id) {
+                return None;
+            }
+            let (kind, preview) = match entry {
+                ClipboardEntry::Text { content, .. } => {
+                    if !terms.is_empty() {
+                        let lower = content.to_lowercase();
+                        if !terms
+                            .iter()
+                            .all(|t| matches!(*t, "文本" | "text") || lower.contains(t))
+                        {
+                            return None;
+                        }
+                    }
+                    ("文本", content.trim().chars().take(80).collect::<String>())
+                }
+                ClipboardEntry::Image { width, height, .. } => {
+                    let size = format!("{width} × {height}");
+                    if !terms
+                        .iter()
+                        .all(|t| matches!(*t, "图片" | "image") || size.contains(t))
+                    {
+                        return None;
+                    }
+                    ("图片", format!("图片 {size}"))
+                }
+                ClipboardEntry::Files { paths, .. } => {
+                    let path = paths.iter().find(|p| {
+                        if terms.is_empty() {
+                            return true;
+                        }
+                        let lower = p.to_lowercase();
+                        terms
+                            .iter()
+                            .all(|t| matches!(*t, "文件" | "file") || lower.contains(t))
+                    })?;
+                    let file = path
+                        .rsplit(['/', '\\'])
+                        .next()?
+                        .chars()
+                        .take(80)
+                        .collect::<String>();
+                    (
+                        "文件",
+                        if paths.len() > 1 {
+                            format!("{file} 等 {} 项", paths.len())
+                        } else {
+                            file
+                        },
+                    )
+                }
+            };
+            Some(ClipboardMatch {
+                id: id.to_owned(),
+                title: preview.split_whitespace().collect::<Vec<_>>().join(" "),
+                kind,
+                favorite: saved.contains(id),
+            })
+        })
+        .take(40)
+        .collect()
+}
+
+fn require_search_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "search" || !window.is_visible().unwrap_or(false) {
+        return Err("请先打开搜索窗口".into());
+    }
+    Ok(())
+}
+
+// Search summaries contain neither image bytes nor full file paths. Selection
+// resolves the original ID again so an expired result never copies the next item.
+#[tauri::command]
+pub async fn search_clipboard_entries(
+    window: tauri::WebviewWindow,
+    query: String,
+    favorites_only: bool,
+) -> Result<Vec<ClipboardMatch>, String> {
+    require_search_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = window.state::<ClipboardState>();
+        let favorites = window.state::<ClipboardFavoritesState>();
+        let history = entries.history.lock().map_err(|_| "无法读取剪贴记录")?;
+        let saved = favorites.favorites.lock().map_err(|_| "无法读取收藏")?;
+        Ok(search_entries(&history, &saved, &query, favorites_only))
+    })
+    .await
+    .map_err(|_| "无法搜索剪贴记录".to_string())?
+}
+
+#[tauri::command]
+pub async fn copy_clipboard_entry(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    require_search_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || match lookup_entry(&window, &id)? {
+        ClipboardEntry::Text { content, .. } => {
+            set_clipboard_text(window.state(), content, Some(true))
+        }
+        ClipboardEntry::Image { data, .. } => set_clipboard_image(window.state(), data, Some(true)),
+        ClipboardEntry::Files { paths, .. } => copy_files(&paths),
+    })
+    .await
+    .map_err(|_| "无法复制剪贴记录".to_string())?
 }
 
 fn remember_files(hist: &mut Vec<ClipboardEntry>, paths: Vec<String>) {
@@ -605,6 +742,48 @@ pub fn remove_favorite(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searches_favorites_and_history_without_exporting_original_payloads() {
+        let text = ClipboardEntry::Text {
+            id: "a".into(),
+            content: format!("{} long Example", "文".repeat(120)),
+        };
+        let image = ClipboardEntry::Image {
+            id: "b".into(),
+            width: 640,
+            height: 360,
+            data: "private-image".into(),
+        };
+        let files = ClipboardEntry::Files {
+            id: "c".into(),
+            paths: vec!["/private/a".into(), "/private/Report.PDF".into()],
+        };
+        let history = [text.clone(), files];
+        let favorites = [image, text];
+        let rows = search_entries(&history, &favorites, "", false);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[0].favorite);
+        assert_eq!(rows[0].title.chars().count(), 80);
+        let encoded = serde_json::to_string(&rows).unwrap();
+        for original in ["private", "Example", "data", "content", "paths"] {
+            assert!(!encoded.contains(original));
+        }
+        assert_eq!(
+            search_entries(&history, &favorites, "long example", false)[0].id,
+            "a"
+        );
+        assert_eq!(
+            search_entries(&history, &favorites, "图片 640", true)[0].id,
+            "b"
+        );
+        assert!(search_entries(&history, &favorites, "pdf", true).is_empty());
+        assert_eq!(
+            search_entries(&history, &favorites, "文件 pdf", false)[0].title,
+            "Report.PDF 等 2 项"
+        );
+        assert!(search_entries(&history, &favorites, "private-image", false).is_empty());
+    }
 
     #[test]
     fn native_files_are_unique_reordered_and_serializable() {

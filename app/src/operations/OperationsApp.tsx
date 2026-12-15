@@ -18,11 +18,13 @@ import { OperationsTools, type Tool } from "./OperationsTools";
 import { useProjectRuntime } from "./useProjectRuntime";
 import "./operations.css";
 import "./service-health.css";
+const TaskPanel = lazy(() => import("./ProjectTasks").then(m => ({ default: m.TaskPanel })));
 const ProjectWorkflowEditor = lazy(() => import("./ProjectWorkflowEditor").then(m => ({ default: m.ProjectWorkflowEditor })));
 
 const preview = new URLSearchParams(location.search).get("preview") === "operations";
 interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows"; serial: number }
 type Panel = { type: "import" }
+  | { type: "history"; runId: string }
   | { type: "files"; file?: LocalConfigFile }
   | { type: "tool"; tool: Tool; port?: number }
   | { type: "workflow"; workflowId?: string; adding?: boolean; saved?: string; environment?: OperationsProject["environment"] }
@@ -71,6 +73,11 @@ export function OperationsApp() {
 
   useEffect(() => {
     if (!navigation || blocked) return;
+    if (navigation.section === "tasks" && navigation.runId && !navigation.projectId) {
+      setPanel({ type: "history", runId: navigation.runId });
+      setNavigation(undefined);
+      return;
+    }
     let disposed = false;
     void reloadCatalog().then(next => {
       if (disposed) return;
@@ -230,6 +237,9 @@ export function OperationsApp() {
     </div>}
     {panel?.type === "tool" && <OperationsTools tool={panel.tool} port={panel.port} preview={preview}
       onClose={() => { close(); void refresh(); }}/>}
+    {panel?.type === "history" && <Suspense fallback={<p role="status">正在读取工作流记录…</p>}>
+      <TaskPanel panel="history" root="" targetRunId={panel.runId} onClose={close}/>
+    </Suspense>}
     {panel?.type === "import" && <LocalLaunchImport projects={desktop.projects} onClose={close} onImport={saveProject}/>}
     {panel?.type === "editor" && <ProjectEditor initial={panel.project} workflowId={panel.workflowId}
       onSteps={() => setPanel({ type: "workflow", adding: true, environment: panel.environment })} projects={desktop.projects} workflows={workflows}

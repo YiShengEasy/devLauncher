@@ -1,15 +1,13 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, Input } from "@/components/ui/controls";
-import { useEffect, useState, useCallback, useRef } from "react";
+import { lazy, Suspense, useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import gsap from "gsap";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { loadConfig, saveConfig } from "@/api/config";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
-import { BindingModal } from "@/components/BindingModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SettingsPanel } from "@/components/SettingsPanel";
 import { KeyboardHeader } from "@/components/KeyboardHeader";
 import { hideMainWindowToTray, minimizeMainWindow } from "@/mainWindowControl";
 import type { Action, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
@@ -30,6 +28,9 @@ import {
 import { listInstalledPlugins } from "@/plugins/api";
 import { pluginIconSrc } from "@/plugins/registry";
 import "./index.css";
+
+const SettingsPanel = lazy(() => import("@/components/SettingsPanel").then(m => ({ default: m.SettingsPanel })));
+const BindingModal = lazy(() => import("@/components/BindingModal").then(m => ({ default: m.BindingModal })));
 
 const KEYBOARD_RETURN_ANIMATION_KEY = "devlauncher:keyboard-return-animation";
 const PET_ACTION_STATE_KEY = "devlauncher:pet-action-state";
@@ -118,6 +119,7 @@ export default function App() {
   const [notice, setNotice] = useState<{ message: string; tone: "error" | "success" } | null>(null);
   const pagesRef = useRef<HTMLElement>(null);
   const rootPanelRef = useRef<HTMLDivElement>(null);
+  const [accountRequest, setAccountRequest] = useState(0);
   const settingsDialogRef = useRef<HTMLDivElement>(null);
 
   const reducedMotion = useReducedMotion();
@@ -396,8 +398,14 @@ export default function App() {
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
-    listen("open-settings", () => {
+    const open = (accounts: boolean) => {
+      if (accounts) setAccountRequest(previous => previous + 1);
+      else setAccountRequest(0);
       setShowSettings(true);
+    };
+    if (new URLSearchParams(location.search).get("view") === "webaccounts") open(true);
+    listen<string | null>("open-settings", ({ payload }) => {
+      open(payload === "webaccounts");
     }).then((fn) => {
       unlisten = fn;
     }).catch(console.error);
@@ -600,7 +608,7 @@ export default function App() {
         <KeyboardHeader
           onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
           onSearch={() => void invoke("show_search_window").catch(error => showNotice(String(error)))}
-          onSettings={() => setShowSettings(true)}
+          onSettings={() => { setAccountRequest(0); setShowSettings(true); }}
           onClose={() => {
             setPetActionState("cozy");
             hideMainWindowToTray().catch(console.error);
@@ -827,21 +835,25 @@ export default function App() {
               pointerEvents: "auto",
             }}
           >
-            <SettingsPanel onClose={() => setShowSettings(false)} />
+            <Suspense fallback={<span role="status">正在打开设置…</span>}>
+              <SettingsPanel accountRequest={accountRequest} onClose={() => setShowSettings(false)} />
+            </Suspense>
           </div>
         </div>
       )}
 
       {/* Binding modal */}
       {bindingKey && (
-        <BindingModal
-          keyId={bindingKey}
-          initialAction={activePage?.keys[bindingKey]?.action}
-          workflows={config?.workflows ?? []}
-          onClose={() => setBindingKey(null)}
-          onSave={handleBindingSave}
-          onClear={handleBindingClear}
-        />
+        <Suspense fallback={null}>
+          <BindingModal
+            keyId={bindingKey}
+            initialAction={activePage?.keys[bindingKey]?.action}
+            workflows={config?.workflows ?? []}
+            onClose={() => setBindingKey(null)}
+            onSave={handleBindingSave}
+            onClear={handleBindingClear}
+          />
+        </Suspense>
       )}
       {confirmRequest && (
         <ConfirmDialog

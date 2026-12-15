@@ -22,7 +22,7 @@ const apps: Record<BuiltinFeature, ComponentType> = {
   json: lazy(() => import("./json/App").then(m => ({ default: m.JsonHelperApp }))),
   codexremote: lazy(() => import("./codexremote/App")),
   remotedesk: lazy(() => import("./remotedesk/App").then(m => ({ default: m.RemoteDeskApp }))),
-  webaccounts: lazy(() => import("./webaccounts/App").then(m => ({ default: m.WebAccountsApp }))),
+  webaccounts: lazy(() => import("../App")),
   totp: lazy(() => import("./totp/App").then(m => ({ default: m.TotpApp }))),
 };
 

@@ -30,7 +30,6 @@ const SUPPORTED_WINDOWS: &[&str] = &[
     "remotedesk",
     "terminal",
     "screenshotai",
-    "webaccounts",
     "quickmemory",
 ];
 
@@ -225,7 +224,9 @@ pub async fn set_window_pin_state(
 
 pub fn apply_all_startup_pin_states(app: &tauri::AppHandle) {
     for label in SUPPORTED_WINDOWS {
-        let _ = apply_window_pin_state(app, label);
+        if app.get_webview_window(label).is_some() {
+            let _ = apply_window_pin_state(app, label);
+        }
     }
 }
 

@@ -1,7 +1,6 @@
 use crate::builtins::projecttasks::ProjectTasksData;
 use crate::builtins::quickmemory::{
-    quickmemory_data_path, read_quickmemory_data_from_path, write_quickmemory_data_to_path,
-    QuickMemoryData,
+    read_quickmemory_data_from_path, write_quickmemory_data_to_path, QuickMemoryData,
 };
 use crate::builtins::totp;
 use crate::config::{atomic_write, config_path, lock_config, read_config_from_path};
@@ -436,12 +435,20 @@ pub fn sync_get_status(app: tauri::AppHandle) -> Result<CloudSyncStatus, String>
 pub fn sync_upload_snapshot(app: tauri::AppHandle) -> Result<CloudSyncSnapshotMeta, String> {
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
-    let payload = build_snapshot(&config_path(&app))?;
-    let url = format!("{}/api/sync/snapshots", settings.base_url);
+    upload_snapshot(&config_path(&app), &settings.base_url, &sync_key)
+}
+
+fn upload_snapshot(
+    config: &Path,
+    base_url: &str,
+    sync_key: &str,
+) -> Result<CloudSyncSnapshotMeta, String> {
+    let payload = build_snapshot(config)?;
+    let url = format!("{base_url}/api/sync/snapshots");
     let body = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
 
     let response = ureq::post(&url)
-        .set("authorization", &auth_header(&sync_key))
+        .set("authorization", &auth_header(sync_key))
         .set("content-type", "application/json")
         .send_string(&body)
         .map_err(map_http_error)?;
@@ -577,17 +584,31 @@ fn restore_files(
 pub fn sync_restore_latest_snapshot(
     app: tauri::AppHandle,
 ) -> Result<CloudSyncRestoreResult, String> {
-    let config_file = config_path(&app);
-    let quickmemory_file = quickmemory_data_path(&app);
-    let expected_revision = read_config_from_path(&config_file)?.revision;
-    let prior_memory = optional_bytes(&quickmemory_file)?;
-    let prior_tokens = optional_bytes(&config_file.with_file_name(totp::FILE))?;
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
-    let url = format!("{}/api/sync/snapshots/latest", settings.base_url);
+    let (restored, result) = restore_latest(&config_path(&app), &settings.base_url, &sync_key)?;
+    if result.snapshot.totp_count.is_some() {
+        let _ = app.emit_to("totp", "totp-restored", ());
+    }
+    if let Err(error) = crate::widget_sync::sync_widget_snapshot(&app, &restored) {
+        eprintln!("failed to sync widget shortcuts after restore: {error}");
+    }
+    Ok(result)
+}
+
+fn restore_latest(
+    config_file: &Path,
+    base_url: &str,
+    sync_key: &str,
+) -> Result<(KeyboardConfig, CloudSyncRestoreResult), String> {
+    let quickmemory_file = config_file.with_file_name("quickmemory_data.json");
+    let expected_revision = read_config_from_path(config_file)?.revision;
+    let prior_memory = optional_bytes(&quickmemory_file)?;
+    let prior_tokens = optional_bytes(&config_file.with_file_name(totp::FILE))?;
+    let url = format!("{base_url}/api/sync/snapshots/latest");
 
     let response = ureq::get(&url)
-        .set("authorization", &auth_header(&sync_key))
+        .set("authorization", &auth_header(sync_key))
         .call()
         .map_err(map_http_error)?;
     let envelope: SnapshotPayloadEnvelope = response_json(response)?;
@@ -603,7 +624,7 @@ pub fn sync_restore_latest_snapshot(
         return Err("快照令牌数量不符，请重新检查云端快照。".into());
     }
     let (restored, backup_paths) = restore_files(
-        &config_file,
+        config_file,
         expected_revision,
         prior_memory.as_deref(),
         snapshot.keyboard_config,
@@ -611,17 +632,13 @@ pub fn sync_restore_latest_snapshot(
         snapshot.totp_tokens.as_deref(),
         prior_tokens.as_deref(),
     )?;
-    if snapshot.totp_tokens.is_some() {
-        let _ = app.emit_to("totp", "totp-restored", ());
-    }
-    if let Err(error) = crate::widget_sync::sync_widget_snapshot(&app, &restored) {
-        eprintln!("failed to sync widget shortcuts after restore: {error}");
-    }
-
-    Ok(CloudSyncRestoreResult {
-        snapshot: snapshot.meta,
-        backup_paths,
-    })
+    Ok((
+        restored,
+        CloudSyncRestoreResult {
+            snapshot: snapshot.meta,
+            backup_paths,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -630,6 +647,75 @@ mod tests {
 
     const TOKENS: &[u8] =
         br#"[{"id":"a","name":"Example","secret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}]"#;
+
+    // The harness owns the temporary server and database. Never load a user's
+    // cloud settings or keychain, even if they have a real sync service set up.
+    #[test]
+    #[ignore = "run via npm run test:restore in sync-api"]
+    fn isolated_two_device_restore() {
+        let port: u16 = std::env::var("DEVLAUNCHER_TEST_SYNC_PORT")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let url = format!("http://127.0.0.1:{port}");
+        let create: GenerateKeyResponse = response_json(
+            ureq::post(&format!("{url}/api/sync/keys"))
+                .send_string("{}")
+                .unwrap(),
+        )
+        .unwrap();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let first = a.path().join("keyboard.yaml");
+        let second = b.path().join("keyboard.yaml");
+        let a_tokens = a.path().join(totp::FILE);
+        let b_tokens = b.path().join(totp::FILE);
+        let upload = |path: &Path| upload_snapshot(path, &url, &create.sync_key).unwrap();
+        let restore = |path: &Path| restore_latest(path, &url, &create.sync_key).unwrap().1;
+
+        // A legacy snapshot has no token field. It cannot erase device A.
+        fs::write(&a_tokens, TOKENS).unwrap();
+        assert_eq!(upload(&second).totp_count, None);
+        assert_eq!(restore(&first).snapshot.totp_count, None);
+        assert_eq!(fs::read(&a_tokens).unwrap(), TOKENS);
+
+        // An upload from a device without a token file must inherit the list.
+        assert_eq!(upload(&first).totp_count, Some(1));
+        assert_eq!(upload(&second).totp_count, Some(1));
+        assert_eq!(restore(&second).snapshot.totp_count, Some(1));
+        let generate =
+            |path: &Path| serde_json::to_value(totp::test_codes_from_path(path).unwrap()).unwrap();
+        let left = generate(&a_tokens);
+        let right = generate(&b_tokens);
+        // Retry A if the 30-second step changed between reads.
+        let left = if left["step"] == right["step"] {
+            left
+        } else {
+            generate(&a_tokens)
+        };
+        assert_eq!(left["codes"]["a"].as_str().unwrap().len(), 6);
+        assert!(left == right, "codes differ after restore");
+        let status: serde_json::Value = response_json(
+            ureq::get(&format!("{url}/api/sync/status"))
+                .set("authorization", &auth_header(&create.sync_key))
+                .call()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(status["latestSnapshot"]["totpCount"], 1);
+        assert!(status["latestSnapshot"].get("totpTokens").is_none());
+
+        // Explicitly clearing on B propagates to A, including a recovery backup.
+        fs::write(&b_tokens, b"[]").unwrap();
+        assert_eq!(upload(&second).totp_count, Some(0));
+        let cleared = restore(&first);
+        assert_eq!(cleared.snapshot.totp_count, Some(0));
+        assert_eq!(fs::read(&a_tokens).unwrap(), b"[]");
+        assert!(cleared
+            .backup_paths
+            .iter()
+            .any(|file| fs::read(file).unwrap() == TOKENS));
+    }
 
     #[test]
     fn snapshot_round_trips_tokens_and_preserves_uninitialized_devices() {

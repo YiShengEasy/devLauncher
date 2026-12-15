@@ -2,6 +2,8 @@
 //! cargo build --offline --bin devlauncherctl --example operations_smoke
 //! target/debug/examples/operations_smoke
 //!
+//! Pass --tool-windows to test first open and reuse with isolated blank webviews.
+//! Run without flags for the project smoke test.
 //! Use the exact app modules without running the normal desktop setup. In
 //! particular, do not install single-instance hooks, shortcuts, widget sync,
 //! clipboard observers, webviews or the workflow scheduler.
@@ -434,6 +436,40 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         Ok(())
     }
 
+    fn check_windows(app: &AppHandle) -> Result<()> {
+        use crate::builtins::*;
+        type Toggle = fn(AppHandle) -> std::result::Result<(), String>;
+        let tools: [(&str, Toggle); 6] = [
+            ("json-helper", json::toggle_json_helper_window),
+            ("quickmemory", quickmemory::toggle_quickmemory_window),
+            ("screenshotai", screenshotai::toggle_screenshotai_window),
+            ("remotedesk", remotedesk::toggle_remotedesk_window),
+            ("totp", totp::toggle_totp_window),
+            ("terminal", terminal::toggle_terminal_window),
+        ];
+        for (label, toggle) in tools {
+            check(
+                app.get_webview_window(label).is_none(),
+                "unexpected startup window",
+            )?;
+            toggle(app.clone())?;
+            let win = app.get_webview_window(label).ok_or("window not created")?;
+            check(win.is_visible()?, "first show failed")?;
+            let id = win.ns_window()? as usize;
+            toggle(app.clone())?;
+            check(!win.is_visible()?, "hide failed")?;
+            toggle(app.clone())?;
+            let reopened = app.get_webview_window(label).ok_or("window missing")?;
+            check(
+                reopened.is_visible()? && reopened.ns_window()? as usize == id,
+                "window not reused",
+            )?;
+            toggle(app.clone())?;
+            println!("PASS lazy create, hide, reuse {label}");
+        }
+        Ok(())
+    }
+
     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let temp = tempfile::Builder::new()
             .prefix("devlauncher-native-smoke-")
@@ -448,6 +484,12 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         let mut config = tauri::Config::default();
         config.identifier = id;
         config.app.windows.clear();
+        let tools = env::args().any(|arg| arg == "--tool-windows");
+        if tools {
+            let actual: Value = serde_json::from_str(include_str!("../tauri.conf.json"))?;
+            config.app.windows = serde_json::from_value(actual["app"]["windows"].clone())?;
+            config.app.windows.retain(|window| !window.create);
+        }
         let context = tauri::Context::new(
             config,
             Box::new(EmptyAssets),
@@ -476,7 +518,11 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
                 operations_control::setup(app.handle())?;
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let result = smoke(&handle, &home).await;
+                    let result = if tools {
+                        check_windows(&handle)
+                    } else {
+                        smoke(&handle, &home).await
+                    };
                     let code = i32::from(result.is_err());
                     operations_control::cleanup(&handle);
                     let _ = tx.send(result);

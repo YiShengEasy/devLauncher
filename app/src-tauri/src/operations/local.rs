@@ -45,6 +45,8 @@ struct Entry {
     command: Vec<String>,
     #[serde(default)]
     before: Vec<Vec<String>>,
+    #[serde(default)]
+    requires: Vec<String>,
     port: Option<u16>,
     ports: Option<Vec<u16>>,
     health: Option<Value>,
@@ -80,6 +82,12 @@ struct LocalService {
     reuse: bool,
     #[serde(skip)]
     timeout_ms: u64,
+    #[serde(skip)]
+    requires: Vec<String>,
+    #[serde(skip)]
+    tools: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issues: Option<Vec<String>>,
 }
 
 fn expand(path: &str) -> PathBuf {
@@ -140,7 +148,10 @@ fn parse_plan(
         let ports = s.ports.unwrap_or_else(|| s.port.into_iter().collect());
         if ports.is_empty()
             || ports.iter().any(|&p| p == 0 || !used_ports.insert(p))
-            || s.command.is_empty()
+            || s.command.first().is_none_or(|tool| tool.is_empty())
+            || s.before
+                .iter()
+                .any(|args| args.first().is_none_or(|tool| tool.is_empty()))
             || s.name.trim().is_empty()
         {
             return Err(format!("{profile} 的服务、命令或端口无效"));
@@ -167,6 +178,15 @@ fn parse_plan(
         let seconds = s.timeout.unwrap_or(120).clamp(1, 600)
             + s.build_timeout.unwrap_or(180).clamp(1, 600) * s.before.len().min(12) as u64
             + 10;
+        // A prior build can produce a later executable in the working tree.
+        let tools = s
+            .before
+            .iter()
+            .chain(std::iter::once(&s.command))
+            .enumerate()
+            .filter(|(index, args)| *index == 0 || !args[0].contains('/'))
+            .map(|(_, args)| args[0].clone())
+            .collect();
         services.push(LocalService {
             name: s.name,
             step_id: format!("local-{}", i + 1),
@@ -176,6 +196,9 @@ fn parse_plan(
             command,
             reuse,
             timeout_ms: seconds * 1000,
+            requires: s.requires,
+            tools,
+            issues: None,
         });
     }
     Ok(LocalPlan {
@@ -195,6 +218,18 @@ fn parse_plan(
 
 #[tauri::command]
 pub fn local_launch_catalog(catalog: Option<String>) -> Result<Vec<LocalPlan>, String> {
+    let (path, data) = read_catalog(catalog)?;
+    let mut result = vec![];
+    for (profile, project) in data["projects"].as_object().ok_or("清单缺少 projects")? {
+        let root = project["root"].as_str().ok_or("本机项目缺少根目录")?;
+        for (name, plan) in project["plans"].as_object().ok_or("本机项目缺少 plans")? {
+            result.push(parse_plan(&path, profile, root, name, plan)?);
+        }
+    }
+    Ok(result)
+}
+
+fn read_catalog(catalog: Option<String>) -> Result<(PathBuf, Value), String> {
     if !cfg!(target_os = "macos") {
         return Err("本机清单启动器目前支持 macOS".into());
     }
@@ -219,21 +254,113 @@ pub fn local_launch_catalog(catalog: Option<String>) -> Result<Vec<LocalPlan>, S
     }
     let data: Value = serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
         .map_err(|e| format!("清单第 {} 行的 JSON 格式有误", e.line()))?;
-    let mut result = vec![];
-    for (profile, project) in data["projects"].as_object().ok_or("清单缺少 projects")? {
-        let root = project["root"].as_str().ok_or("本机项目缺少根目录")?;
-        for (name, plan) in project["plans"].as_object().ok_or("本机项目缺少 plans")? {
-            result.push(parse_plan(&path, profile, root, name, plan)?);
-        }
-    }
-    Ok(result)
+    Ok((path, data))
 }
 
 fn lookup(catalog: &str, profile: &str, plan: &str, digest: &str) -> Result<LocalPlan, String> {
-    local_launch_catalog(Some(catalog.into()))?
-        .into_iter()
-        .find(|p| p.profile == profile && p.plan == plan && p.digest == digest)
-        .ok_or_else(|| "本机方案已变更，请重新导入并核对启动命令".into())
+    let (path, data) = read_catalog(Some(catalog.into()))?;
+    let changed = "本机方案已变更，请重新导入并核对启动命令";
+    let project = &data["projects"][profile];
+    let root = project["root"].as_str().ok_or(changed)?;
+    let value = project["plans"].get(plan).ok_or(changed)?;
+    let source = parse_plan(&path, profile, root, plan, value)?;
+    if source.digest != digest {
+        return Err(changed.into());
+    }
+    Ok(source)
+}
+
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        path.is_file() && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+fn missing(service: &LocalService) -> Vec<String> {
+    let cwd = Path::new(&service.worktree);
+    if !cwd.is_dir() {
+        return vec!["工作目录不存在或不可访问".into()];
+    }
+    let mut issues = Vec::new();
+    for file in &service.requires {
+        if !cwd.join(file).exists() {
+            issues.push(format!("缺少依赖 {file}"));
+        }
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut seen = HashSet::new();
+    for tool in &service.tools {
+        if !seen.insert(tool) {
+            continue;
+        }
+        let found = if tool.contains('/') {
+            executable(&cwd.join(tool))
+        } else {
+            [
+                PathBuf::from("/opt/homebrew/bin"),
+                PathBuf::from("/usr/local/bin"),
+            ]
+            .into_iter()
+            .chain(std::env::split_paths(&path))
+            .any(|dir| executable(&cwd.join(dir).join(tool)))
+        };
+        if !found {
+            issues.push(format!("找不到可执行工具 {tool}"));
+        }
+    }
+    issues
+}
+
+#[tauri::command]
+pub async fn local_launch_inspect(
+    catalog: String,
+    profile: String,
+    plan: String,
+    digest: String,
+) -> Result<LocalPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut source = lookup(&catalog, &profile, &plan, &digest)?;
+        for service in &mut source.services {
+            service.issues = Some(missing(service));
+        }
+        Ok(source)
+    })
+    .await
+    .map_err(|_| "无法读取本机依赖".to_string())?
+}
+
+// Called once the workbench has established which services really need
+// starting. A healthy service can stay running without its build tools.
+pub(super) fn check_start(
+    launch: &LaunchPlan,
+    reused: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    let LaunchTarget::Local {
+        catalog,
+        profile,
+        plan,
+        digest,
+        ..
+    } = &launch.target
+    else {
+        return Ok(());
+    };
+    let source = lookup(catalog, profile, plan, digest)?;
+    for service in &source.services {
+        if reused(&service.step_id) {
+            continue;
+        }
+        let issues = missing(service);
+        if !issues.is_empty() {
+            return Err(format!("{} · {}", service.name, issues.join("、")));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn allows_reuse(launch: &LaunchPlan, step: &str) -> bool {
@@ -414,6 +541,41 @@ mod tests {
                 config: None,
             },
         }
+    }
+
+    #[test]
+    fn only_selected_services_require_tools_and_files_before_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let (temp, path, mut data) = fixture();
+        data["projects"]["demo"]["plans"]["sl"]["services"][0]["requires"] = json!(["deps"]);
+        let recipe = &data["projects"]["demo"]["plans"]["sl"];
+        let source =
+            parse_plan(&path, "demo", temp.path().to_str().unwrap(), "sl", recipe).unwrap();
+        data["projects"]["demo"]["plans"]["test"] = json!({});
+        fs::write(&path, data.to_string()).unwrap();
+        let launch = target(&source);
+        assert!(check_start(&launch, |id| id == "local-1").is_ok());
+        let error = check_start(&launch, |_| false).unwrap_err();
+        assert!(error.contains("API") && error.contains("deps") && error.contains("./run.sh"));
+        let root = temp.path();
+        fs::create_dir(root.join("deps")).unwrap();
+        fs::write(root.join("run.sh"), "exit 1").unwrap();
+        assert!(check_start(&launch, |_| false).is_err());
+        fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(check_start(&launch, |_| false).is_ok());
+    }
+
+    #[test]
+    fn executable_generated_by_build_is_not_required_before_build() {
+        let (tmp, path, _) = fixture();
+        let recipe = json!({"services":[{"name":"API","port":3131,
+            "before":[["/bin/sh","build.sh"]],"command":["./build/result"]}]});
+        let mut source =
+            parse_plan(&path, "demo", tmp.path().to_str().unwrap(), "sl", &recipe).unwrap();
+        let service = &mut source.services[0];
+        assert!(missing(service).is_empty());
+        service.worktree = tmp.path().join("missing").display().to_string();
+        assert_eq!(missing(service), ["工作目录不存在或不可访问"]);
     }
 
     #[test]

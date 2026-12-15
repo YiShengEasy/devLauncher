@@ -2,7 +2,6 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
-import { applyThemeFromConfig } from "@/api/theme";
 import { SettingsIcon } from "@/icons/controlIcons";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -997,8 +996,6 @@ export function RemoteDeskApp() {
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    applyThemeFromConfig();
-
     const win = getCurrentWindow();
     const unlisten = win.listen("tauri://window-close-requested", () => {
       win.hide();
