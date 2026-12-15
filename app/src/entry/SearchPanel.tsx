@@ -1,11 +1,12 @@
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { ArrowLeft, CircleAlert, CornerDownLeft, Folder, LayoutGrid, Search, Star, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, CornerDownLeft, FileClock, Folder, FolderClock, LayoutGrid, Search, Star, X } from "lucide-react";
 import { BUILTIN_GROUPS } from "@/builtins/catalog";
 import { ACTION_TYPE_META } from "@/types/actions";
 import { ACTION_ICON_COMPONENTS } from "@/icons";
-import { defaultSearchRecords, searchActionRecords, type LauncherActionRecord } from "@/launcher/actionIndex";
+import { isMacPlatform } from "@/platform/shortcuts";
+import { defaultSearchRecords, recentFilters, searchActionRecords, type LauncherActionRecord, type RecentFilter } from "@/launcher/actionIndex";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
@@ -16,7 +17,8 @@ import "@/launcher/search.css";
 interface SearchPanelProps {
   records: LauncherActionRecord[];
   quickActions: LauncherActionRecord[];
-  failureResults: LauncherActionRecord[] | null;
+  filter?: RecentFilter;
+  recentResults: LauncherActionRecord[] | null;
   fileResults?: LauncherActionRecord[];
   onFileAction?: (id: number, action: "reveal" | "copy" | "preview" | "path") => void;
   query: string;
@@ -27,6 +29,13 @@ interface SearchPanelProps {
   onExecute: (record: LauncherActionRecord) => void;
   onClose: () => void;
 }
+
+const filterIcons = { 最近文件: FileClock, 最近项目: FolderClock, 最近失败: CircleAlert };
+const emptyMessages = {
+  最近文件: "没有匹配的文件使用记录。打开、预览或复制文件后可在这里找到。",
+  最近项目: "没有匹配的项目记录。搜索打开或运行项目后可在这里找到。",
+  最近失败: "没有匹配的失败记录",
+};
 
 function ResultIcon({ record }: { record: LauncherActionRecord }) {
   if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
@@ -47,7 +56,7 @@ function actionLabel(record: LauncherActionRecord) {
 }
 
 export function SearchPanel({
-  records, quickActions, query, onQueryChange, failureResults, fileResults, onFileAction, loading, executing, error, onExecute, onClose,
+  records, quickActions, query, onQueryChange, filter, recentResults, fileResults, onFileAction, loading, executing, error, onExecute, onClose,
 }: SearchPanelProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -57,12 +66,12 @@ export function SearchPanel({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const home = !query.trim();
   const results = useMemo(() => {
-    if (failureResults) return failureResults;
+    if (recentResults) return recentResults;
     if (home) return defaultSearchRecords(records, quickActions);
     if (/^(文件|file)[：:]/i.test(query.trim())) return fileResults ?? [];
     const actions = searchActionRecords(records, query).map(({ record }) => record);
     return [...actions, ...(fileResults ?? [])];
-  }, [home, records, quickActions, query, failureResults, fileResults]);
+  }, [home, records, quickActions, query, recentResults, fileResults]);
   const hasHome = records.some(record => record.projectId || (record.lastUsedAt && !quickActions.some(q => q.id === record.id)));
   const showTools = home && (toolsOpen || !hasHome);
   const selected = !showTools && !loading ? results[selectedIndex] : undefined;
@@ -84,7 +93,10 @@ export function SearchPanel({
     function escape(event: globalThis.KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
-      if (toolsOpen) {
+      if (filter) {
+        onQueryChange("");
+        focus();
+      } else if (toolsOpen) {
         setToolsOpen(false);
         focus();
       } else onClose();
@@ -95,7 +107,7 @@ export function SearchPanel({
       window.removeEventListener("focus", focus);
       window.removeEventListener("keydown", escape);
     };
-  }, [onClose, toolsOpen]);
+  }, [onClose, onQueryChange, toolsOpen, filter]);
 
   function changeQuery(value: string) {
     setToolsOpen(false);
@@ -104,7 +116,16 @@ export function SearchPanel({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || loading || executing || showTools) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || executing) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[123]$/.test(event.code)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        const next = recentFilters[Number(event.code.at(-1)) - 1];
+        changeQuery(next === filter ? "" : next + " ");
+      }
+      return;
+    }
+    if (loading || showTools) return;
     if (selected?.fileId && onFileAction && !event.repeat) {
       const modifier = event.metaKey || event.ctrlKey;
       const action = modifier && event.key === "Enter" ? "reveal"
@@ -134,7 +155,7 @@ export function SearchPanel({
     </Button>;
   }
 
-  const heading = showTools ? "内置工具" : home ? "项目与最近使用" : failureResults ? "最近失败" : "搜索结果";
+  const heading = showTools ? "内置工具" : home ? "项目与最近使用" : filter ?? "搜索结果";
   return (
     <div ref={shellRef} className="theme-window-surface launcher-search">
       <header data-tauri-drag-region>
@@ -149,12 +170,17 @@ export function SearchPanel({
       </header>
       {error && <div className="launcher-search-error" role="alert" title={error}>{error}</div>}
       <div className="launcher-search-bar">
-        <h2>{heading}</h2>
-        {selected?.fileId && <span>⌥ 空格预览 · ⌘ ↵ 定位</span>}
-        {home && !showTools && <>
-          <Button variant="plain" type="button" onClick={() => changeQuery("最近失败")}><CircleAlert size={14} />最近失败</Button>
-          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />内置工具</Button>
-        </>}
+        <h2>{filter ? "最近使用" : heading}</h2>
+        {selected?.fileId && <span>{isMacPlatform() ? "⌥ 空格预览 · ⌘ ↵ 定位" : "Alt 空格预览 · Ctrl ↵ 定位"}</span>}
+        {(home || filter) && recentFilters.map((name, i) => {
+          const Icon = filterIcons[name];
+          return <Button variant="plain" key={name} aria-pressed={filter === name} aria-keyshortcuts={`Alt+${i + 1}`}
+            onClick={() => changeQuery(filter === name ? "" : name + " ")}>
+            <Icon size={14} aria-hidden />{name}<kbd aria-hidden>{isMacPlatform() ? "⌥" : "Alt "}{i + 1}</kbd>
+          </Button>;
+        })}
+        {home && !showTools &&
+          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />内置工具</Button>}
         {(!home || (showTools && hasHome)) &&
           <Button variant="plain" type="button" onClick={() => changeQuery("")}><ArrowLeft size={14} />返回</Button>}
       </div>
@@ -166,7 +192,7 @@ export function SearchPanel({
               toolButton(records.find(item => item.builtinFeature === feature)!))}</div>
           </section>
         )) : results.length === 0 ? <p role="status">
-          {failureResults ? "没有匹配的失败记录" : !fileResults && onFileAction ? "正在搜索文件…" : "没有匹配项，试试项目名、文件名或工具名"}
+          {filter ? emptyMessages[filter] : !fileResults && onFileAction ? "正在搜索文件…" : "没有匹配项，试试项目名、文件名或工具名"}
         </p> : results.map(record => (
           <Button variant="plain" type="button" key={record.id} data-result-id={record.id} className="launcher-result"
             aria-current={record === selected || undefined} disabled={executing} onClick={() => onExecute(record)}>

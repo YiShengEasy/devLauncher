@@ -3,6 +3,7 @@ use crate::builtins::quickmemory::{
     quickmemory_data_path, read_quickmemory_data_from_path, write_quickmemory_data_to_path,
     QuickMemoryData,
 };
+use crate::builtins::totp;
 use crate::config::{atomic_write, config_path, lock_config, read_config_from_path};
 use crate::types::KeyboardConfig;
 use serde::{Deserialize, Serialize};
@@ -10,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 const SYNC_SCHEMA_VERSION: u32 = 1;
 const KEYRING_SERVICE: &str = "DevLauncher";
@@ -39,6 +40,7 @@ pub struct CloudSyncSnapshotMeta {
     pub app_version: Option<String>,
     pub content_hash: String,
     pub created_at: String,
+    pub totp_count: Option<usize>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -66,7 +68,7 @@ pub struct CloudSyncRestoreResult {
     pub backup_paths: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotUploadPayload {
     schema_version: u32,
@@ -76,21 +78,18 @@ struct SnapshotUploadPayload {
     keyboard_config: KeyboardConfig,
     quickmemory_data: QuickMemoryData,
     projecttasks_data: ProjectTasksData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    totp_tokens: Option<Vec<totp::Token>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SnapshotPayload {
-    id: String,
-    schema_version: u32,
-    device_name: Option<String>,
-    app_version: Option<String>,
-    content_hash: String,
-    created_at: String,
+    #[serde(flatten)]
+    meta: CloudSyncSnapshotMeta,
     keyboard_config: KeyboardConfig,
     quickmemory_data: QuickMemoryData,
-    #[serde(default)]
-    projecttasks_data: ProjectTasksData,
+    totp_tokens: Option<Vec<totp::Token>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -112,7 +111,7 @@ struct SnapshotMetaEnvelope {
     snapshot: CloudSyncSnapshotMeta,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct SnapshotPayloadEnvelope {
     snapshot: SnapshotPayload,
 }
@@ -264,12 +263,16 @@ fn device_name() -> String {
 fn content_hash(
     keyboard_config: &KeyboardConfig,
     quickmemory_data: &QuickMemoryData,
+    totp_tokens: Option<&[totp::Token]>,
 ) -> Result<String, String> {
-    let value = serde_json::json!({
+    let mut value = serde_json::json!({
         "schemaVersion": SYNC_SCHEMA_VERSION,
         "keyboardConfig": keyboard_config,
         "quickmemoryData": quickmemory_data,
     });
+    if let Some(tokens) = totp_tokens {
+        value["totpTokens"] = serde_json::to_value(tokens).map_err(|e| e.to_string())?;
+    }
     let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     let digest = Sha256::digest(bytes);
     Ok(format!("{:x}", digest))
@@ -311,13 +314,15 @@ fn backup_existing_file(path: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(backup_path))
 }
 
-fn assemble_upload_payload(app: &tauri::AppHandle) -> Result<SnapshotUploadPayload, String> {
-    let keyboard_config = read_config_from_path(&config_path(app))?;
-    let mut quickmemory_data = read_quickmemory_data_from_path(&quickmemory_data_path(app))?;
+fn build_snapshot(config: &Path) -> Result<SnapshotUploadPayload, String> {
+    let keyboard_config = read_config_from_path(config)?;
+    let mut quickmemory_data =
+        read_quickmemory_data_from_path(&config.with_file_name("quickmemory_data.json"))?;
+    let totp_tokens = totp::for_upload(&config.with_file_name(totp::FILE))?;
     // Project roots, task commands, favorites, and run history are device-local.
     // Clear the legacy nested copy before hashing or uploading a sync snapshot.
     quickmemory_data.projecttasks_data = None;
-    let content_hash = content_hash(&keyboard_config, &quickmemory_data)?;
+    let content_hash = content_hash(&keyboard_config, &quickmemory_data, totp_tokens.as_deref())?;
 
     Ok(SnapshotUploadPayload {
         schema_version: SYNC_SCHEMA_VERSION,
@@ -326,6 +331,7 @@ fn assemble_upload_payload(app: &tauri::AppHandle) -> Result<SnapshotUploadPaylo
         content_hash,
         keyboard_config,
         quickmemory_data,
+        totp_tokens,
         // Keep the schema-v1 field for server compatibility, but never upload local paths.
         projecttasks_data: ProjectTasksData::default(),
     })
@@ -430,7 +436,7 @@ pub fn sync_get_status(app: tauri::AppHandle) -> Result<CloudSyncStatus, String>
 pub fn sync_upload_snapshot(app: tauri::AppHandle) -> Result<CloudSyncSnapshotMeta, String> {
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
-    let payload = assemble_upload_payload(&app)?;
+    let payload = build_snapshot(&config_path(&app))?;
     let url = format!("{}/api/sync/snapshots", settings.base_url);
     let body = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
 
@@ -440,6 +446,11 @@ pub fn sync_upload_snapshot(app: tauri::AppHandle) -> Result<CloudSyncSnapshotMe
         .send_string(&body)
         .map_err(map_http_error)?;
     let envelope: SnapshotMetaEnvelope = response_json(response)?;
+    if let Some(tokens) = &payload.totp_tokens {
+        if envelope.snapshot.totp_count != Some(tokens.len()) {
+            return Err("配置已上传，但服务端未确认保存令牌。请更新同步服务后重新上传。".into());
+        }
+    }
     Ok(envelope.snapshot)
 }
 
@@ -455,6 +466,32 @@ fn optional_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
 struct RestoreJournal {
     original_revision: u64,
     memory_backup: Option<String>,
+    // Absent in old journals and for snapshots that leave local tokens untouched.
+    #[serde(default)]
+    tokens: Option<TokenBackup>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TokenBackup {
+    name: Option<String>,
+}
+
+fn undo_file(path: &Path, backup: Option<String>) -> Result<(), String> {
+    if let Some(name) = backup {
+        let file = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("无效的恢复路径")?;
+        let stamp = name.strip_prefix(&format!("{file}.bak-")).unwrap_or("");
+        if stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("恢复记录中的备份名称无效".into());
+        }
+        let saved = fs::read(path.with_file_name(name)).map_err(|e| e.to_string())?;
+        atomic_write(path, &saved)?;
+    } else if path.try_exists().map_err(|e| e.to_string())? {
+        fs::remove_file(path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 // Called with the configuration writer lock. keyboard.yaml is the commit point.
@@ -466,18 +503,12 @@ pub(crate) fn recover_restore(config: &Path) -> Result<(), String> {
     let journal: RestoreJournal = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let revision = crate::config::read_config_unlocked(config)?.revision;
     if revision == journal.original_revision {
-        let memory = config.with_file_name("quickmemory_data.json");
-        if let Some(name) = journal.memory_backup {
-            let stamp = name
-                .strip_prefix("quickmemory_data.json.bak-")
-                .unwrap_or("");
-            if stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
-                return Err("恢复记录中的备份名称无效".into());
-            }
-            let saved = fs::read(config.with_file_name(name)).map_err(|e| e.to_string())?;
-            atomic_write(&memory, &saved)?;
-        } else if memory.try_exists().map_err(|e| e.to_string())? {
-            fs::remove_file(memory).map_err(|e| e.to_string())?;
+        undo_file(
+            &config.with_file_name("quickmemory_data.json"),
+            journal.memory_backup,
+        )?;
+        if let Some(tokens) = journal.tokens {
+            undo_file(&config.with_file_name(totp::FILE), tokens.name)?;
         }
     } else if journal.original_revision.checked_add(1) != Some(revision) {
         return Err("恢复记录与当前配置版本不符，请核对本机备份。".into());
@@ -491,12 +522,16 @@ fn restore_files(
     prior_memory: Option<&[u8]>,
     mut restored: KeyboardConfig,
     mut memory: QuickMemoryData,
+    tokens: Option<&[totp::Token]>,
+    prior_tokens: Option<&[u8]>,
 ) -> Result<(KeyboardConfig, Vec<String>), String> {
     let quickmemory_file = config_file.with_file_name("quickmemory_data.json");
+    let tokens_file = config_file.with_file_name(totp::FILE);
     let lock = lock_config(config_file)?;
     let current = read_config_from_path(config_file)?;
     if current.revision != expected_revision
         || optional_bytes(&quickmemory_file)?.as_deref() != prior_memory
+        || (tokens.is_some() && optional_bytes(&tokens_file)?.as_deref() != prior_tokens)
     {
         return Err("恢复期间本机配置已更新，请重新检查快照。".into());
     }
@@ -507,20 +542,30 @@ fn restore_files(
     memory.projecttasks_data = None;
     let keyboard_backup = backup_existing_file(config_file)?;
     let memory_backup = backup_existing_file(&quickmemory_file)?;
+    let tokens_backup = if tokens.is_some() {
+        backup_existing_file(&tokens_file)?
+    } else {
+        None
+    };
+    let backup_name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned());
     let journal = RestoreJournal {
         original_revision: current.revision,
-        memory_backup: memory_backup
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned()),
+        memory_backup: memory_backup.as_ref().and_then(backup_name),
+        tokens: tokens.map(|_| TokenBackup {
+            name: tokens_backup.as_ref().and_then(backup_name),
+        }),
     };
     let bytes = serde_json::to_vec(&journal).map_err(|e| e.to_string())?;
     atomic_write(&config_file.with_extension("yaml.restore"), &bytes)?;
     let write_result = write_quickmemory_data_to_path(&quickmemory_file, &memory)
+        .and_then(|()| match tokens {
+            Some(list) => totp::write_tokens(&tokens_file, list),
+            None => Ok(()),
+        })
         .and_then(|()| lock.write(&restored));
     recover_restore(config_file)?;
     write_result?;
-    let backups = [keyboard_backup, memory_backup]
+    let backups = [keyboard_backup, memory_backup, tokens_backup]
         .into_iter()
         .flatten()
         .map(|path| path.to_string_lossy().into_owned())
@@ -536,6 +581,7 @@ pub fn sync_restore_latest_snapshot(
     let quickmemory_file = quickmemory_data_path(&app);
     let expected_revision = read_config_from_path(&config_file)?.revision;
     let prior_memory = optional_bytes(&quickmemory_file)?;
+    let prior_tokens = optional_bytes(&config_file.with_file_name(totp::FILE))?;
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
     let url = format!("{}/api/sync/snapshots/latest", settings.base_url);
@@ -547,31 +593,33 @@ pub fn sync_restore_latest_snapshot(
     let envelope: SnapshotPayloadEnvelope = response_json(response)?;
     let snapshot = envelope.snapshot;
 
-    if snapshot.schema_version != SYNC_SCHEMA_VERSION {
-        return Err(format!("不支持的同步数据版本: {}", snapshot.schema_version));
+    if snapshot.meta.schema_version != SYNC_SCHEMA_VERSION {
+        return Err(format!(
+            "不支持的同步数据版本: {}",
+            snapshot.meta.schema_version
+        ));
     }
-
+    if snapshot.meta.totp_count != snapshot.totp_tokens.as_ref().map(Vec::len) {
+        return Err("快照令牌数量不符，请重新检查云端快照。".into());
+    }
     let (restored, backup_paths) = restore_files(
         &config_file,
         expected_revision,
         prior_memory.as_deref(),
         snapshot.keyboard_config,
         snapshot.quickmemory_data,
+        snapshot.totp_tokens.as_deref(),
+        prior_tokens.as_deref(),
     )?;
-    let _ignored_projecttasks_data = snapshot.projecttasks_data;
+    if snapshot.totp_tokens.is_some() {
+        let _ = app.emit_to("totp", "totp-restored", ());
+    }
     if let Err(error) = crate::widget_sync::sync_widget_snapshot(&app, &restored) {
         eprintln!("failed to sync widget shortcuts after restore: {error}");
     }
 
     Ok(CloudSyncRestoreResult {
-        snapshot: CloudSyncSnapshotMeta {
-            id: snapshot.id,
-            schema_version: snapshot.schema_version,
-            device_name: snapshot.device_name,
-            app_version: snapshot.app_version,
-            content_hash: snapshot.content_hash,
-            created_at: snapshot.created_at,
-        },
+        snapshot: snapshot.meta,
         backup_paths,
     })
 }
@@ -579,6 +627,129 @@ pub fn sync_restore_latest_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TOKENS: &[u8] =
+        br#"[{"id":"a","name":"Example","secret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}]"#;
+
+    #[test]
+    fn snapshot_round_trips_tokens_and_preserves_uninitialized_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("keyboard.yaml");
+        let file = config.with_file_name(totp::FILE);
+        let fresh = build_snapshot(&config).unwrap();
+        assert!(serde_json::to_value(&fresh)
+            .unwrap()
+            .get("totpTokens")
+            .is_none());
+        fs::write(&file, TOKENS).unwrap();
+        let upload = build_snapshot(&config).unwrap();
+        assert_ne!(fresh.content_hash, upload.content_hash);
+        let mut payload = serde_json::to_value(upload).unwrap();
+        let expected = serde_json::from_slice::<serde_json::Value>(TOKENS).unwrap();
+        assert_eq!(payload["totpTokens"], expected);
+        payload["id"] = "test".into();
+        payload["createdAt"] = "2026-01-01T00:00:00Z".into();
+        payload["totpCount"] = 1.into();
+        let snapshot: SnapshotPayload = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(snapshot.meta.totp_count, Some(1));
+        assert!(serde_json::to_value(snapshot.meta)
+            .unwrap()
+            .get("totpTokens")
+            .is_none());
+        let dest = tempfile::tempdir().unwrap();
+        let target = dest.path().join("keyboard.yaml");
+        restore_files(
+            &target,
+            0,
+            None,
+            snapshot.keyboard_config,
+            snapshot.quickmemory_data,
+            snapshot.totp_tokens.as_deref(),
+            None,
+        )
+        .unwrap();
+        let restored = serde_json::to_value(build_snapshot(&target).unwrap()).unwrap();
+        assert_eq!(restored["totpTokens"], expected);
+
+        payload.as_object_mut().unwrap().remove("totpTokens");
+        payload.as_object_mut().unwrap().remove("totpCount");
+        let old: SnapshotPayload = serde_json::from_value(payload).unwrap();
+        assert!(old.meta.totp_count.is_none() && old.totp_tokens.is_none());
+        restore_files(
+            &config,
+            0,
+            None,
+            old.keyboard_config,
+            old.quickmemory_data,
+            old.totp_tokens.as_deref(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(fs::read(file).unwrap(), TOKENS);
+    }
+
+    #[test]
+    fn explicit_empty_list_backs_up_local_tokens_and_rejects_concurrent_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("keyboard.yaml");
+        let file = config.with_file_name(totp::FILE);
+        fs::write(&file, TOKENS).unwrap();
+        let restore = |prior: &[u8]| {
+            restore_files(
+                &config,
+                0,
+                None,
+                crate::config::default_config(),
+                Default::default(),
+                Some(&[]),
+                Some(prior),
+            )
+        };
+        assert!(restore(b"[]").is_err());
+        assert_eq!(fs::read(&file).unwrap(), TOKENS);
+        let (_, backups) = restore(TOKENS).unwrap();
+        assert_eq!(fs::read(&backups[0]).unwrap(), TOKENS);
+        assert_eq!(fs::read(&file).unwrap(), b"[]");
+        assert!(build_snapshot(&config)
+            .unwrap()
+            .totp_tokens
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn interrupted_restore_rolls_back_existing_or_new_token_file() {
+        for existed in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = dir.path().join("keyboard.yaml");
+            let file = config.with_file_name(totp::FILE);
+            let name = existed.then(|| {
+                fs::write(&file, TOKENS).unwrap();
+                backup_existing_file(&file)
+                    .unwrap()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            });
+            let journal = RestoreJournal {
+                original_revision: 0,
+                memory_backup: None,
+                tokens: Some(TokenBackup { name }),
+            };
+            fs::write(
+                config.with_extension("yaml.restore"),
+                serde_json::to_vec(&journal).unwrap(),
+            )
+            .unwrap();
+            fs::write(&file, b"[]").unwrap();
+            let tokens = totp::for_upload(&file).unwrap();
+            assert_eq!(tokens.map(|v| v.len()), existed.then_some(1));
+            assert!(!config.with_extension("yaml.restore").exists());
+        }
+    }
 
     #[test]
     fn restore_checks_local_versions_and_backs_up_both_files() {
@@ -593,10 +764,36 @@ mod tests {
         let mut remote = local.clone();
         remote.revision = 900;
         remote.theme.bg_color = "#ffffff".into();
-        assert!(restore_files(&config, 6, Some(old), remote.clone(), Default::default()).is_err());
-        assert!(restore_files(&config, 7, None, remote.clone(), Default::default()).is_err());
-        let (saved, backups) =
-            restore_files(&config, 7, Some(old), remote, Default::default()).unwrap();
+        assert!(restore_files(
+            &config,
+            6,
+            Some(old),
+            remote.clone(),
+            Default::default(),
+            None,
+            None
+        )
+        .is_err());
+        assert!(restore_files(
+            &config,
+            7,
+            None,
+            remote.clone(),
+            Default::default(),
+            None,
+            None
+        )
+        .is_err());
+        let (saved, backups) = restore_files(
+            &config,
+            7,
+            Some(old),
+            remote,
+            Default::default(),
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(saved.revision, 8);
         assert_eq!(
             read_config_from_path(&config).unwrap().theme.bg_color,
@@ -620,6 +817,7 @@ mod tests {
             let backup = backup_existing_file(&memory).unwrap().unwrap();
             let journal = RestoreJournal {
                 original_revision: 4,
+                tokens: None,
                 memory_backup: Some(backup.file_name().unwrap().to_str().unwrap().into()),
             };
             fs::write(

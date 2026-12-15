@@ -418,6 +418,100 @@ pub async fn operations_project_history(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    project_id: String,
+    started_at: u64,
+}
+
+fn recent_projects(projects: &[Project], history: &[WorkflowRun]) -> Vec<RecentProject> {
+    projects
+        .iter()
+        .filter_map(|project| {
+            let started_at = history
+                .iter()
+                .filter(|run| belongs_to(run, project))
+                .map(|run| run.started_at)
+                .max()?;
+            Some(RecentProject {
+                project_id: project.id.clone(),
+                started_at,
+            })
+        })
+        .collect()
+}
+
+// One read for the entire catalog. Opening a project must not target a stale run.
+#[tauri::command]
+pub async fn operations_recent_projects(
+    app: tauri::AppHandle,
+) -> Result<Vec<RecentProject>, String> {
+    let desktop = read(&data_path(&app)?)?;
+    let history = workflow::list_workflow_runs(app.clone(), app.state())?;
+    Ok(recent_projects(&desktop.projects, &history))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandActivity {
+    project_id: String,
+    name: String,
+    running: bool,
+    failed_run_id: Option<String>,
+    started_at: u64,
+}
+
+fn island_activity(project: &Project, runs: ProjectRuns) -> Option<IslandActivity> {
+    let running = runs.active_id.is_some();
+    let failure = runs
+        .latest
+        .as_ref()
+        .filter(|run| run.status == WorkflowRunStatus::Failed);
+    let relevant = failure.or_else(|| runs.current.as_ref().filter(|_| running))?;
+    Some(IslandActivity {
+        project_id: project.id.clone(),
+        name: project.name.clone(),
+        running,
+        failed_run_id: failure.map(|run| run.id.clone()),
+        started_at: relevant.started_at,
+    })
+}
+
+// The island only needs session ownership and the latest outcome. Never launch
+// health probes, inspect ports or send terminal data to the overlay.
+#[tauri::command]
+pub async fn operations_island_activity(
+    app: tauri::AppHandle,
+) -> Result<Vec<IslandActivity>, String> {
+    let desktop = read(&data_path(&app)?)?;
+    let history = workflow::list_workflow_runs(app.clone(), app.state())?;
+    let terminals = app.state::<TerminalState>();
+    let session_ids: Vec<_> = terminals
+        .sessions
+        .lock()
+        .map_err(|e| e.to_string())?
+        .keys()
+        .filter(|id| id.starts_with("workflow-"))
+        .cloned()
+        .collect();
+    let mut result = Vec::new();
+    for project in &desktop.projects {
+        let runs = choose_runs(project, &history, |run| {
+            let prefix = format!("workflow-{}-", run.id);
+            Ok(session_ids
+                .iter()
+                .filter(|id| id.starts_with(&prefix))
+                .count())
+        })?;
+        if let Some(activity) = island_activity(project, runs) {
+            result.push(activity);
+        }
+    }
+    result.sort_by_key(|item| std::cmp::Reverse(item.started_at));
+    Ok(result)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RecentFailure {
     project_id: String,
     run_id: String,
@@ -1856,6 +1950,68 @@ mod tests {
         checks.services[0].owner = None;
         checks.readiness = ProbeReadiness::Failed;
         assert!(!plan_service_steps(&p, &checks).unwrap()["start-api"]);
+    }
+
+    #[test]
+    fn island_reports_live_sessions_and_only_unresolved_failures() {
+        let p = project();
+        let live = sample_run("service", 10, "succeeded", "dev");
+        let failure = sample_run("failure", 20, "failed", "dev");
+        let recovered = sample_run("recovered", 30, "succeeded", "dev");
+        let view = |history: &[WorkflowRun]| {
+            island_activity(
+                &p,
+                choose_runs(&p, history, |run| Ok(usize::from(run.id == "service"))).unwrap(),
+            )
+        };
+        let state = view(&[live.clone(), failure.clone()]).unwrap();
+        assert!(state.running);
+        assert_eq!(state.failed_run_id.as_deref(), Some("failure"));
+        assert_eq!(state.started_at, 20);
+        assert_eq!(
+            serde_json::to_value(&state).unwrap(),
+            serde_json::json!({
+                "projectId":"p", "name":"API", "running":true, "failedRunId":"failure", "startedAt":20
+            })
+        );
+        assert!(!view(std::slice::from_ref(&failure)).unwrap().running);
+        assert!(view(&[failure.clone(), recovered.clone()]).is_none());
+        let state = view(&[live, failure, recovered]).unwrap();
+        assert!(state.running && state.failed_run_id.is_none());
+        assert!(
+            view(&[sample_run("pending", 40, "running", "sl")])
+                .unwrap()
+                .running
+        );
+    }
+
+    #[test]
+    fn recent_projects_include_legacy_and_successful_runs_but_not_unrelated_steps() {
+        let unstarted = Project {
+            id: "empty".into(),
+            workflow_id: String::new(),
+            ..project()
+        };
+        let mut step = sample_run("step", 60, "failed", ORIGINAL);
+        step.operations_launch = None;
+        step.trigger = WorkflowRunTrigger::Step;
+        let mut keyboard = sample_run("keyboard", 20, "succeeded", ORIGINAL);
+        keyboard.operations_launch = None;
+        let mut other = sample_run("other", 40, "running", ORIGINAL);
+        other.operations_launch.as_mut().unwrap().project_id = "deleted".into();
+        let items = recent_projects(
+            &[project(), unstarted],
+            &[
+                step,
+                keyboard,
+                other,
+                sample_run("failed", 10, "failed", ORIGINAL),
+            ],
+        );
+        assert_eq!(
+            serde_json::to_value(items).unwrap(),
+            serde_json::json!([{"projectId":"p","startedAt":20}])
+        );
     }
 
     #[test]

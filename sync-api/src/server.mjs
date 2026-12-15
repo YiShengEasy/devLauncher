@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { promisify } from "node:util";
 import pg from "pg";
+import { readLatestSnapshot, saveSnapshot, validateSnapshotBody } from "./snapshots.mjs";
 
 const { Pool } = pg;
 const scrypt = promisify(crypto.scrypt);
@@ -95,37 +96,6 @@ async function authenticate(req) {
   return null;
 }
 
-function validateSnapshotBody(body) {
-  if (!body || typeof body !== "object") return "payload must be an object";
-  if (body.schemaVersion !== 1) return "schemaVersion must be 1";
-  if (!body.keyboardConfig || typeof body.keyboardConfig !== "object") return "keyboardConfig must be an object";
-  if (!body.quickmemoryData || typeof body.quickmemoryData !== "object") return "quickmemoryData must be an object";
-  if (body.projecttasksData !== undefined && (!body.projecttasksData || typeof body.projecttasksData !== "object")) {
-    return "projecttasksData must be an object";
-  }
-  return null;
-}
-
-function snapshotResponse(row, includePayload) {
-  const base = {
-    id: row.id,
-    schemaVersion: row.schema_version,
-    deviceName: row.device_name,
-    appVersion: row.app_version,
-    contentHash: row.content_hash,
-    createdAt: row.created_at,
-  };
-
-  if (!includePayload) return base;
-
-  return {
-    ...base,
-    keyboardConfig: row.keyboard_config,
-    quickmemoryData: row.quickmemory_data,
-    projecttasksData: row.projecttasks_data,
-  };
-}
-
 async function createKey(req, res) {
   const body = await readJson(req);
   const syncKey = typeof body.syncKey === "string" && body.syncKey.trim() ? body.syncKey.trim() : createSyncKey();
@@ -141,16 +111,8 @@ async function status(req, res) {
   const key = await authenticate(req);
   if (!key) return json(res, 401, { error: "invalid_sync_key" });
 
-  const { rows } = await pool.query(
-    `select id, schema_version, device_name, app_version, content_hash, created_at
-       from sync_snapshots
-      where sync_key_id = $1
-      order by created_at desc
-      limit 1`,
-    [key.id],
-  );
-
-  json(res, 200, { latestSnapshot: rows[0] ? snapshotResponse(rows[0], false) : null });
+  const latestSnapshot = await readLatestSnapshot(pool, key.id, false);
+  json(res, 200, { latestSnapshot });
 }
 
 async function createSnapshot(req, res) {
@@ -161,51 +123,17 @@ async function createSnapshot(req, res) {
   const validationError = validateSnapshotBody(body);
   if (validationError) return json(res, 400, { error: "invalid_snapshot", message: validationError });
 
-  const id = crypto.randomUUID();
-  const deviceName = typeof body.deviceName === "string" ? body.deviceName.slice(0, 160) : null;
-  const appVersion = typeof body.appVersion === "string" ? body.appVersion.slice(0, 80) : null;
-  const contentHash = typeof body.contentHash === "string" && body.contentHash
-    ? body.contentHash
-    : crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex");
-
-  const { rows } = await pool.query(
-    `insert into sync_snapshots (
-       id, sync_key_id, device_name, app_version, schema_version,
-       content_hash, keyboard_config, quickmemory_data, projecttasks_data
-     ) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)
-     returning id, schema_version, device_name, app_version, content_hash, created_at`,
-    [
-      id,
-      key.id,
-      deviceName,
-      appVersion,
-      body.schemaVersion,
-      contentHash,
-      JSON.stringify(body.keyboardConfig),
-      JSON.stringify(body.quickmemoryData),
-      JSON.stringify(body.projecttasksData ?? {}),
-    ],
-  );
-
-  json(res, 201, { snapshot: snapshotResponse(rows[0], false) });
+  const snapshot = await saveSnapshot(pool, key.id, body);
+  json(res, 201, { snapshot });
 }
 
 async function latestSnapshot(req, res) {
   const key = await authenticate(req);
   if (!key) return json(res, 401, { error: "invalid_sync_key" });
 
-  const { rows } = await pool.query(
-    `select id, schema_version, device_name, app_version, content_hash,
-            keyboard_config, quickmemory_data, projecttasks_data, created_at
-       from sync_snapshots
-      where sync_key_id = $1
-      order by created_at desc
-      limit 1`,
-    [key.id],
-  );
-
-  if (!rows[0]) return json(res, 404, { error: "snapshot_not_found" });
-  json(res, 200, { snapshot: snapshotResponse(rows[0], true) });
+  const snapshot = await readLatestSnapshot(pool, key.id, true);
+  if (!snapshot) return json(res, 404, { error: "snapshot_not_found" });
+  json(res, 200, { snapshot });
 }
 
 async function route(req, res) {

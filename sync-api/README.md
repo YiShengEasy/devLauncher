@@ -11,7 +11,7 @@ SYNC_API_PORT=8787
 
 ## Database
 
-Apply the schema:
+Apply the idempotent schema before starting or upgrading the API.
 
 ```bash
 psql "$DATABASE_URL" -f schema.sql
@@ -33,3 +33,17 @@ curl -sS -X POST http://127.0.0.1:8787/api/sync/keys \
 ```
 
 The raw `syncKey` is shown once. Store it in DevLauncher settings.
+
+## Token snapshots
+
+Schema version 1 accepts an optional `totpTokens` array of records with string
+`id`, `name` and `secret` fields. Omitting it or sending `null` keeps the last
+list for the same sync key. Sending `[]` clears the list in the new snapshot.
+An uninitialized list has `totpCount: null`. A cleared list has `totpCount: 0`.
+
+Upload receipts and status responses only include the count. Authenticated
+downloads of the latest snapshot include the list. The database and its
+backups contain the original token secrets. Protect access to them and use
+HTTPS for remote connections.
+
+Run `npm test` for the snapshot contract tests.

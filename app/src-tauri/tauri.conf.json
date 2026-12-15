@@ -15,8 +15,8 @@
       {
         "label": "main",
         "title": "DevLauncher",
-        "width": 920,
-        "height": 540,
+        "width": 1160,
+        "height": 648,
         "resizable": false,
         "decorations": false,
         "transparent": true,

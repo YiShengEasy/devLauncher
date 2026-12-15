@@ -414,12 +414,30 @@ pub fn undo(db: &Connection, step: &Undo) -> Res<()> {
     tx.commit()?;
     Ok(())
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum ImportSource {
+    Manual,
+    ClipboardFile,
+    ClipboardImage,
+}
+
+#[cfg(test)]
 pub fn import(
     db: &Connection,
     settings: &Settings,
     input: &Path,
     mode: &str,
     project: &str,
+) -> Res<Undo> {
+    import_from(db, settings, input, mode, project, ImportSource::Manual)
+}
+pub fn import_from(
+    db: &Connection,
+    settings: &Settings,
+    input: &Path,
+    mode: &str,
+    project: &str,
+    source: ImportSource,
 ) -> Res<Undo> {
     let input = safe_path(input)?;
     let original = display(&input)?;
@@ -461,7 +479,12 @@ pub fn import(
                 r.get(0)
             })
             .optional()?;
-        let (mut f, _) = record(&tx, &target, "手动拖入", project, "")?;
+        let label = if source == ImportSource::Manual {
+            "手动拖入"
+        } else {
+            "剪贴板"
+        };
+        let (mut f, _) = record(&tx, &target, label, project, "")?;
         if copied.is_some() {
             if let Some(data) = tx
                 .query_row("SELECT meta FROM files WHERE path=?", [&original], |r| {
@@ -479,7 +502,7 @@ pub fn import(
             }
         }
         let before = previous.as_ref().map(|_| f.clone());
-        if copied.is_some() {
+        if copied.is_some() && source != ImportSource::ClipboardImage {
             f.original = original;
             f.sensitive |= analysis::sensitive(&input);
             f.created = fs::metadata(&input)?

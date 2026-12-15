@@ -6,6 +6,7 @@ import { BUILTIN_ICON_COMPONENTS, KeyboardIcon, SearchIcon } from "@/icons";
 import { builtinToggleCommand } from "@/launcher/actionExecutor";
 import { hub } from "@/builtins/filehub/api";
 import { createFileTransfers, FileTransferPanel, type FilePanel } from "./IslandEntryApp.files";
+import { IslandActivity, type ProjectTarget } from "./IslandEntryApp.activity";
 import "./island.css";
 
 export const islandShortcuts = [
@@ -77,7 +78,7 @@ export function createIslandControls(
       return resize(active || hovered);
     },
     resize,
-    async activate(shortcut?: typeof islandShortcuts[number]) {
+    async activate(shortcut?: typeof islandShortcuts[number] | ProjectTarget) {
       clearTimeout(errorTimer);
       setError("");
       // Removing the shortcut row under the pointer can skip the DOM mouseleave event.
@@ -86,6 +87,8 @@ export function createIslandControls(
       try {
         if (!shortcut) {
           await invoke("control_main_window", { action: "show" });
+        } else if ("projectId" in shortcut) {
+          await invoke("show_operations_window", shortcut);
         } else {
           if (shortcut.command === "show_screenshot_window" || shortcut.command === "toggle_screenrecord_window") {
             await collapsed;
@@ -93,7 +96,8 @@ export function createIslandControls(
           if (!disposed) await invoke(shortcut.command);
         }
       } catch (error) {
-        fail(`${shortcut?.label ?? "键盘"}打开失败`, error);
+        const label = shortcut ? "projectId" in shortcut ? "项目" : shortcut.label : "键盘";
+        fail(`${label}打开失败`, error);
       }
     },
     dispose() {
@@ -183,6 +187,7 @@ export default function IslandEntryApp() {
               </>
             )}
           </button>
+          {expanded && !error && <IslandActivity open={target => void controls.activate(target)} />}
           {expanded && <button
             className="island-open-hub"
             type="button"

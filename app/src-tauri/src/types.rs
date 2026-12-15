@@ -364,6 +364,8 @@ pub struct ThemeConfig {
     pub key_bg_opacity: f64,
     #[serde(default = "default_show_key_labels")]
     pub show_key_labels: bool,
+    #[serde(default = "default_keyboard_scale")]
+    pub keyboard_scale: u16,
 }
 
 fn default_bg_color() -> String {
@@ -381,6 +383,9 @@ fn default_border_color() -> String {
 fn default_key_bg_opacity() -> f64 {
     0.04
 }
+fn default_keyboard_scale() -> u16 {
+    100
+}
 fn default_show_key_labels() -> bool {
     true
 }
@@ -394,6 +399,7 @@ impl Default for ThemeConfig {
             border_color: default_border_color(),
             key_bg_opacity: default_key_bg_opacity(),
             show_key_labels: default_show_key_labels(),
+            keyboard_scale: default_keyboard_scale(),
         }
     }
 }
@@ -460,12 +466,16 @@ fn default_schema_version() -> u32 {
 }
 
 // -----------------------------------------------
-// Clipboard Entry (text + image, with ID)
+// Clipboard Entry
 // -----------------------------------------------
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ClipboardEntry {
+    Files {
+        id: String,
+        paths: Vec<String>,
+    },
     Text {
         id: String,
         content: String,
@@ -481,6 +491,7 @@ pub enum ClipboardEntry {
 impl ClipboardEntry {
     pub fn id(&self) -> &str {
         match self {
+            ClipboardEntry::Files { id, .. } => id,
             ClipboardEntry::Text { id, .. } => id,
             ClipboardEntry::Image { id, .. } => id,
         }

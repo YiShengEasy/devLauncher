@@ -5,6 +5,7 @@ import {
   clipboardEntryPreview,
   clipboardEntryTitle,
   filterClipboardEntries,
+  isClipboardFile,
   isFavoriteEntry,
   markdownFilename,
   resolveSelectedEntryId,
@@ -25,6 +26,20 @@ const imageEntry = (id: string, width = 1280, height = 720): ClipboardEntry => (
 });
 
 describe("clipboardPanelModel", () => {
+  it("classifies native lists and full local paths while preserving the text action", () => {
+    const entry: ClipboardEntry = { kind: "files", id: "files", paths: ["/demo/Q1.pdf", "/demo/Q2.pdf"] };
+    expect(isClipboardFile(entry)).toBe(true);
+    expect(clipboardEntryTitle(entry)).toBe("2 个文件");
+    expect(clipboardEntryPreview(entry)).toBe("/demo/Q1.pdf\n/demo/Q2.pdf");
+    expect(filterClipboardEntries([entry], "q2")).toEqual([entry]);
+    expect(filterClipboardEntries([entry], "q3")).toEqual([]);
+    for (const path of ["/tmp/文件 1.pdf\n/tmp/文件 2.pdf", "C:\\Work\\plan.pdf"]) {
+      expect(isClipboardFile(textEntry("path", path))).toBe(true);
+    }
+    for (const note of ["// comment", "/* comment */", "./test", "/demo/file\nnotes", "https://example.test", ""]) {
+      expect(isClipboardFile(textEntry("txt", note))).toBe(false);
+    }
+  });
   it("filters text entries by content and keeps images visible while searching", () => {
     const entries = [
       textEntry("a", "alpha build log"),

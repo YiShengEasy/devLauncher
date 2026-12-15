@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaults, fileSize, filterFiles, initialCriteria, loadCollection, selectFile } from "./model";
+import { archiveSelection, defaults, fileSize, filterFiles, initialCriteria, loadCollection, selectFile } from "./model";
 import type { HubFile } from "./api";
 
 const now = new Date(2026, 11, 15, 18);
@@ -13,6 +13,11 @@ const files = [fixture, { ...fixture, id: 2, kind: "图片", project: "", create
   { ...fixture, id: 3, name: "b.docx", favorite: true, temporary: true, duplicate: true, version: "文档", size: 100 * 1024 ** 2, created: +new Date(2026, 11, 9) }];
 
 describe("file hub collections", () => {
+  it("selects the archived batch when opened from the clipboard", () => {
+    expect(initialCriteria("archive:9,12")).toMatchObject({ section: "archive", sort: "added" });
+    expect(archiveSelection("archive:9,12,0,not-an-id,-5")).toEqual([9, 12]);
+    expect(archiveSelection("project:9,12")).toEqual([]);
+  });
   it("opens project-scoped lists and handles unknown view names", () => {
     expect(initialCriteria("project:SL: API")).toMatchObject({ section: "project", project: "SL: API" });
     expect(initialCriteria("temporary").section).toBe("temporary");

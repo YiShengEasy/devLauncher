@@ -6,6 +6,7 @@ import { executeLauncherAction } from "./actionExecutor";
 import {
   buildBuiltinActionRecords, buildKeyboardActionRecords, buildProjectActionRecords,
   defaultSearchRecords, failureSearchTerm, mergeActionRecords, searchActionRecords, searchRecentFailures,
+  recentSearchFilter, searchRecentProjects,
 } from "./actionIndex";
 
 const project: OperationsProject = {
@@ -175,6 +176,34 @@ describe("project search", () => {
       const catalog = buildProjectActionRecords([{ ...project, name: query }], config);
       expect(searchActionRecords(catalog, query)[0].record.id).toBe("project:a");
     }
+  });
+
+  it("keeps recent filters separate from literal titles and explicit file searches", () => {
+    expect(recentSearchFilter("最近文件")).toEqual({ filter: "最近文件", term: "" });
+    expect(recentSearchFilter(" 最近文件：昨天的 PDF ")).toEqual({ filter: "最近文件", term: "昨天的 PDF" });
+    expect(recentSearchFilter("本机启动  最近项目")).toEqual({ filter: "最近项目", term: "本机启动" });
+    expect(recentSearchFilter("启动失败记录 demo")).toEqual({ filter: "最近失败", term: "demo" });
+    for (const query of ["最近文件整理", "最近项目计划", "部署失败重试", "文件：最近失败", "file:报告 最近项目"]) {
+      expect(recentSearchFilter(query)).toBeUndefined();
+    }
+  });
+
+  it("ranks projects by a real opening or run and never executes a launch from a history row", async () => {
+    const invoke = vi.fn();
+    const runs = [{ projectId: "a", startedAt: 40 }, { projectId: "b", startedAt: 35 }, { projectId: "deleted", startedAt: 70 }];
+    expect(searchRecentProjects(records, [], "")).toEqual([]);
+    const matches = searchRecentProjects(records, runs, "");
+    expect(matches.map(r => r.projectId)).toEqual(["a", "b"]);
+    expect(matches[0].subtitle).toContain("运行 ");
+    expect(searchRecentProjects(records, runs, "本机启动 8080").map(r => r.projectId)).toEqual(["a", "b"]);
+    const opened = mergeActionRecords(projects, [], [{ id: "project:b", title: "其他项目", lastUsedAt: 45 }]);
+    const openedFirst = searchRecentProjects(opened, runs, "")[0];
+    expect(openedFirst.projectId).toBe("b");
+    expect(openedFirst.subtitle).toContain("打开 ");
+    expect(searchRecentProjects(records, runs, "demo 测试").map(r => r.projectId)).toEqual(["a"]);
+    expect(searchRecentProjects(catalog, runs, "demo sl")[0].planId).toBe("shared");
+    await executeLauncherAction(matches[0], { invoke });
+    expect(invoke.mock.calls).toEqual([["show_operations_window", { projectId: "a" }]]);
   });
 
   it("merges existing shortcuts while preserving aliases, key names and the native route", async () => {

@@ -33,9 +33,15 @@ export const defaults: Criteria = {
 export const kinds = ["文档", "表格", "图片", "视频", "音频", "压缩包", "代码", "其他"];
 
 export function initialCriteria(value: string | null): Criteria {
+  if (value?.startsWith("archive:")) return { ...defaults, section: "archive", sort: "added" };
   if (value?.startsWith("project:")) return { ...defaults, section: "project", project: value.slice(8) };
   const section = value && Object.hasOwn(sections, value) ? value as Section : "recent";
   return { ...defaults, section };
+}
+
+export function archiveSelection(value: string | null): number[] {
+  if (!value?.startsWith("archive:")) return [];
+  return value.slice(8).split(",").map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
 }
 
 export function loadCollection(filter: string): Criteria {

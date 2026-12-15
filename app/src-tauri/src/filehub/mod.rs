@@ -217,10 +217,18 @@ pub async fn hub_state(window: WebviewWindow) -> Result<State, String> {
     Ok(state)
 }
 #[tauri::command]
-pub async fn hub_search(window: WebviewWindow, query: String) -> Result<Vec<File>, String> {
+pub async fn hub_search(
+    window: WebviewWindow,
+    query: String,
+    recent: Option<bool>,
+) -> Result<Vec<File>, String> {
     let quick = window.label() == "search";
     run(&window, &["filehub", "search"], move |_, db| {
-        search::find(&db, &query, quick)
+        if quick && recent == Some(true) {
+            search::recent(&db, &query)
+        } else {
+            search::find(&db, &query, quick)
+        }
     })
     .await
 }
@@ -254,12 +262,23 @@ fn import_many(
     mode: &str,
     project: &str,
 ) -> Res<Imported> {
+    import_many_from(h, db, paths, mode, project, store::ImportSource::Manual)
+}
+
+fn import_many_from(
+    h: &Hub,
+    db: &Connection,
+    paths: Vec<String>,
+    mode: &str,
+    project: &str,
+    source: store::ImportSource,
+) -> Res<Imported> {
     let _lock = h.writes.lock().unwrap();
     let settings = h.settings(db)?;
     let mut out = Imported::default();
     let mut steps = vec![];
     for path in paths {
-        match store::import(db, &settings, Path::new(&path), mode, project) {
+        match store::import_from(db, &settings, Path::new(&path), mode, project, source) {
             Ok(step) => {
                 if !out.ids.contains(&step.id()) {
                     out.ids.push(step.id());
@@ -276,12 +295,14 @@ fn import_many(
         }
     }
     if !steps.is_empty() {
-        out.undo = format!("{:032x}", rand::random::<u128>());
-        let mut undos = h.undos.lock().unwrap();
-        if undos.len() >= 16 {
-            undos.pop_front();
+        if source != store::ImportSource::ClipboardImage {
+            out.undo = format!("{:032x}", rand::random::<u128>());
+            let mut undos = h.undos.lock().unwrap();
+            if undos.len() >= 16 {
+                undos.pop_front();
+            }
+            undos.push_back((out.undo.clone(), steps));
         }
-        undos.push_back((out.undo.clone(), steps));
         let label = match mode {
             "favorite" => "已收藏",
             "temporary" => "已暂存",
@@ -289,6 +310,67 @@ fn import_many(
         };
         out.message = format!("{label} {} 个文件", out.ids.len());
         h.send(Job::Index)?;
+    }
+    Ok(out)
+}
+
+fn import_clipboard(
+    h: &Hub,
+    db: &Connection,
+    entry: crate::types::ClipboardEntry,
+) -> Res<Imported> {
+    use crate::types::ClipboardEntry;
+    use store::ImportSource;
+    match entry {
+        ClipboardEntry::Files { paths, .. } => {
+            import_many_from(h, db, paths, "archive", "", ImportSource::ClipboardFile)
+        }
+        ClipboardEntry::Text { content, .. } => {
+            let paths: Vec<_> = content
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if paths.is_empty() || paths.iter().any(|p| !Path::new(p).is_absolute()) {
+                return Err("请选择完整的本地文件路径".into());
+            }
+            import_many_from(h, db, paths, "archive", "", ImportSource::ClipboardFile)
+        }
+        ClipboardEntry::Image { data, .. } => {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let bytes = STANDARD.decode(data).map_err(|_| "剪贴板图片已损坏")?;
+            if image::guess_format(&bytes).ok() != Some(image::ImageFormat::Jpeg) {
+                return Err("剪贴板图片格式无效".into());
+            }
+            let dir = tempfile::tempdir()?;
+            let file = dir.path().join(format!(
+                "剪贴板-{}.jpg",
+                chrono::Local::now().format("%Y%m%d-%H%M%S")
+            ));
+            fs::write(&file, bytes)?;
+            import_many_from(
+                h,
+                db,
+                vec![store::display(&file)?],
+                "archive",
+                "",
+                ImportSource::ClipboardImage,
+            )
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn hub_import_clipboard(window: WebviewWindow, id: String) -> Result<Imported, String> {
+    let clipboard = window.clone();
+    let out = run(&window, &["clipboard"], move |h, db| {
+        let entry = crate::builtins::clipboard::find_entry(&clipboard, &id)?;
+        import_clipboard(&h, &db, entry)
+    })
+    .await?;
+    if !out.ids.is_empty() {
+        changed(window.app_handle());
     }
     Ok(out)
 }
@@ -308,24 +390,28 @@ pub async fn hub_import(
 }
 #[tauri::command]
 pub async fn hub_undo(window: WebviewWindow, token: String) -> Result<(), String> {
-    let result = run(&window, &["filehub", "island"], move |h, db| {
-        let _lock = h.writes.lock().unwrap();
-        let mut undos = h.undos.lock().unwrap();
-        let i = undos
-            .iter()
-            .position(|(t, _)| t == &token)
-            .ok_or("撤销已过期")?;
-        let (_, steps) = undos.remove(i).unwrap();
-        let errors: Vec<_> = steps
-            .iter()
-            .rev()
-            .filter_map(|s| store::undo(&db, s).err().map(|e| e.to_string()))
-            .collect();
-        if !errors.is_empty() {
-            return Err(errors.join("、").into());
-        }
-        Ok(())
-    })
+    let result = run(
+        &window,
+        &["filehub", "island", "clipboard"],
+        move |h, db| {
+            let _lock = h.writes.lock().unwrap();
+            let mut undos = h.undos.lock().unwrap();
+            let i = undos
+                .iter()
+                .position(|(t, _)| t == &token)
+                .ok_or("撤销已过期")?;
+            let (_, steps) = undos.remove(i).unwrap();
+            let errors: Vec<_> = steps
+                .iter()
+                .rev()
+                .filter_map(|s| store::undo(&db, s).err().map(|e| e.to_string()))
+                .collect();
+            if !errors.is_empty() {
+                return Err(errors.join("、").into());
+            }
+            Ok(())
+        },
+    )
     .await;
     changed(window.app_handle());
     result

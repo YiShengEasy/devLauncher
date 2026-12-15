@@ -47,11 +47,12 @@ export interface HubState {
 export interface ImportResult { ids: number[]; errors: string[]; undo: string; message: string }
 export const hub = {
   state: () => invoke<HubState>("hub_state"),
-  search: (query = "") => invoke<HubFile[]>("hub_search", { query }),
+  search: (query = "", recent = false) => invoke<HubFile[]>("hub_search", recent ? { query, recent } : { query }),
   save: (settings: HubSettings) => invoke<void>("hub_settings", { settings }),
   scan: () => invoke<void>("hub_scan"),
   add: (paths: string[], mode: Mode = "archive", project = "") =>
     invoke<ImportResult>("hub_import", { paths, mode, project }),
+  fromClipboard: (id: string) => invoke<ImportResult>("hub_import_clipboard", { id }),
   undo: (token: string) => invoke<void>("hub_undo", { token }),
   update: (id: number, patch: Partial<Pick<HubFile, "favorite" | "temporary" | "tags" | "project" | "note" | "source" | "version">>) =>
     invoke<void>("hub_update", { id, patch }),

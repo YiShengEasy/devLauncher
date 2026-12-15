@@ -1,58 +1,47 @@
-use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::PathBuf;
-use tauri::Manager;
+use tauri::{Manager, WebviewWindow};
 
-use crate::window_pinning;
+mod storage;
+pub(crate) use storage::{for_upload, write_tokens, Token, FILE};
+pub use storage::{Change, Codes, Snapshot};
 
-fn apply_pin_state(app: &tauri::AppHandle, label: &str) {
-    let _ = window_pinning::apply_window_pin_state(app, label);
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct TotpToken {
-    pub id: String,
-    pub name: String,
-    pub secret: String,
-}
-
-fn totp_tokens_path(app: &tauri::AppHandle) -> PathBuf {
-    let data_dir = app
+fn path(window: &WebviewWindow, visible: bool) -> Result<PathBuf, String> {
+    if window.label() != "totp" || (visible && !window.is_visible().unwrap_or(false)) {
+        return Err("请先打开令牌生成器".into());
+    }
+    window
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    data_dir.join("totp_tokens.json")
-}
-
-fn default_totp_tokens() -> Vec<TotpToken> {
-    Vec::new()
+        .map(|dir| dir.join(FILE))
+        .map_err(|_| "无法访问令牌存储目录".into())
 }
 
 #[tauri::command]
-pub fn load_totp_tokens(app: tauri::AppHandle) -> Result<Vec<TotpToken>, String> {
-    let path = totp_tokens_path(&app);
-    if !path.exists() {
-        let defaults = default_totp_tokens();
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(&defaults) {
-            let _ = fs::write(&path, json);
-        }
-        return Ok(defaults);
-    }
-    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    serde_json::from_str(&content).map_err(|e| e.to_string())
+pub async fn load_totp_tokens(window: WebviewWindow) -> Result<Snapshot, String> {
+    let file = path(&window, false)?;
+    tauri::async_runtime::spawn_blocking(move || storage::load(&file))
+        .await
+        .map_err(|_| "无法加载令牌".to_string())?
 }
 
 #[tauri::command]
-pub fn save_totp_tokens(app: tauri::AppHandle, tokens: Vec<TotpToken>) -> Result<(), String> {
-    let path = totp_tokens_path(&app);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string_pretty(&tokens).map_err(|e| e.to_string())?;
-    fs::write(&path, json).map_err(|e| e.to_string())
+pub async fn totp_codes(window: WebviewWindow) -> Result<Codes, String> {
+    let file = path(&window, true)?;
+    tauri::async_runtime::spawn_blocking(move || storage::codes(&file))
+        .await
+        .map_err(|_| "无法计算动态码".to_string())?
+}
+
+#[tauri::command]
+pub async fn change_totp_tokens(
+    window: WebviewWindow,
+    revision: String,
+    change: Change,
+) -> Result<Snapshot, String> {
+    let file = path(&window, true)?;
+    tauri::async_runtime::spawn_blocking(move || storage::change(&file, &revision, change))
+        .await
+        .map_err(|_| "无法保存令牌".to_string())?
 }
 
 #[tauri::command]
@@ -61,7 +50,7 @@ pub fn toggle_totp_window(app: tauri::AppHandle) -> Result<(), String> {
         if win.is_visible().unwrap_or(false) {
             win.hide().map_err(|e| e.to_string())?;
         } else {
-            apply_pin_state(&app, "totp");
+            let _ = crate::window_pinning::apply_window_pin_state(&app, "totp");
             win.show().map_err(|e| e.to_string())?;
             win.set_focus().map_err(|e| e.to_string())?;
         }

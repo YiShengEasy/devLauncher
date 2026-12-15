@@ -231,6 +231,24 @@ fn launcher_limits_results_and_preserves_rare_matches_across_large_catalogs() ->
     let newest = search::find(&f.db, "PDF", true)?;
     assert_eq!(newest.len(), 18);
     assert_eq!(newest[0].id, 5000);
+    assert!(search::recent(&f.db, "")?.is_empty());
+    for id in 1..=24 {
+        let mut file = store::get(&f.db, id)?;
+        file.used = 5000 - id;
+        file.missing = id == 1;
+        file.sensitive = id == 2;
+        store::save(&f.db, &file)?;
+    }
+    let recent = search::recent(&f.db, "PDF")?;
+    assert_eq!(recent.len(), 18);
+    assert_eq!(recent[0].id, 3);
+    assert_eq!(recent[17].id, 20);
+    let mut file = store::get(&f.db, 24)?;
+    file.used = now();
+    store::save(&f.db, &file)?;
+    assert_eq!(search::recent(&f.db, "今天")?[0].id, 24);
+    assert_eq!(search::recent(&f.db, "报告-24")?[0].id, 24);
+    assert_eq!(search::find(&f.db, "PDF", true)?[0].id, 5000);
     Ok(())
 }
 
@@ -409,5 +427,91 @@ fn preview_bounds_images_and_hides_missing_or_sensitive_files() -> Res<()> {
     fs::remove_file(path)?;
     let p = load(preview::Size::Detail)?;
     assert!(p.image.is_empty() && p.text.is_empty());
+    Ok(())
+}
+
+#[test]
+fn clipboard_archive_keeps_originals_and_reports_partial_failures() -> Res<()> {
+    use crate::types::ClipboardEntry;
+    let f = Fixture::new()?;
+    let path = f.write("source/项目 计划.md", "一份计划")?;
+    let paths = vec![
+        store::display(&path)?,
+        store::display(&path.with_file_name("gone.md"))?,
+    ];
+    let result = import_clipboard(
+        &f.h,
+        &f.db,
+        ClipboardEntry::Files {
+            id: "a".into(),
+            paths,
+        },
+    )?;
+    assert_eq!(result.ids.len(), 1);
+    assert!(result.errors[0].contains("gone.md"));
+    let file = store::get(&f.db, result.ids[0])?;
+    assert_eq!(file.source, "剪贴板");
+    assert_eq!(file.original, store::display(&path)?);
+    assert_ne!(file.path, file.original);
+    let same = import_clipboard(
+        &f.h,
+        &f.db,
+        ClipboardEntry::Text {
+            id: "b".into(),
+            content: file.original,
+        },
+    )?;
+    assert_eq!(result.ids, same.ids);
+    assert!(import_clipboard(
+        &f.h,
+        &f.db,
+        ClipboardEntry::Text {
+            id: "bad".into(),
+            content: "relative/path".into()
+        }
+    )
+    .is_err());
+    let mut undo = f.h.undos.lock().unwrap();
+    for (_, steps) in undo.drain(..).rev() {
+        for step in steps.iter().rev() {
+            store::undo(&f.db, step)?;
+        }
+    }
+    assert!(path.exists() && !Path::new(&file.path).exists());
+    Ok(())
+}
+
+#[test]
+fn clipboard_image_archives_jpeg_without_a_stale_temp_path() -> Res<()> {
+    use crate::types::ClipboardEntry;
+    let f = Fixture::new()?;
+    let (data, width, height) =
+        crate::utils::image::encode_image_jpeg(&image::RgbaImage::new(40, 40), 1920, 85)?;
+    let entry = ClipboardEntry::Image {
+        id: "img".into(),
+        width,
+        height,
+        data,
+    };
+    let result = import_clipboard(&f.h, &f.db, entry.clone())?;
+    assert_eq!(result.ids.len(), 1, "{:?}", result.errors);
+    assert!(result.undo.is_empty());
+    let file = store::get(&f.db, result.ids[0])?;
+    assert_eq!(file.path, file.original);
+    assert_eq!(file.source, "剪贴板");
+    assert!(file.archived && file.name.ends_with(".jpg"));
+    assert_eq!(image::image_dimensions(&file.path)?, (40, 40));
+    assert_eq!(result.ids, import_clipboard(&f.h, &f.db, entry)?.ids);
+    assert!(import_clipboard(
+        &f.h,
+        &f.db,
+        ClipboardEntry::Image {
+            id: "bad".into(),
+            width,
+            height,
+            data: "invalid".into()
+        }
+    )
+    .is_err());
     Ok(())
 }

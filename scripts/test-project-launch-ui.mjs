@@ -39,8 +39,9 @@ try {
       callbacks[events["operations-navigate"]]({ event: "operations-navigate", payload: null });
     };
     const status = { projectId: "demo", nextPlanId: "original", activeSessions: 0, ports: [], services: [] };
+    const attempts = [];
     const active = () => {
-      status.run = { id: "active", startedAt: Date.now(), status: "succeeded", steps: [
+      status.run = { id: "active", startedAt: Date.now(), status: "succeeded", recipeRevision: "v1", worktreeId: "tree", steps: [
           { stepId: "local-1", name: "后端", status: "succeeded", terminalSessionId: "api-terminal" }],
         operationsLaunch: { projectId: "demo", planId: status.nextPlanId, name: "sl" } };
       status.activeSessions = 1;
@@ -52,6 +53,7 @@ try {
       status.services = [{ serviceId: desktop.projects[0].services[0].id, port: 8888, mode: "tcp",
         owner: "worktree", healthy: true, latencyMs: 2, checkedAt: Date.now(), message: "TCP 可达" }];
       status.latestAttempt = status.run;
+      attempts.unshift(status.run);
       return status.run;
     };
     const calls = window.calls = [];
@@ -72,8 +74,10 @@ try {
             ] }] };
           case "plugin:event|listen": events[args.event] = args.handler; return args.handler;
           case "plugin:event|unlisten": return;
+          case "plugin:window|is_visible": return true;
+          case "plugin:window|is_minimized": return false;
           case "take_operations_navigation": { const request = navigation; navigation = null; return request; }
-          case "operations_project_history": return args.projectId === "second" ? [historical] : status.latestAttempt ? [status.latestAttempt] : [];
+          case "operations_project_history": return args.projectId === "second" ? [historical] : structuredClone(attempts);
           case "list_workflow_capabilities": return [];
           case "load_projecttasks_data": return { schemaVersion: 3, projects: [], projectProfiles: [], lastRoot: "" };
           case "discover_project_tasks": return { projectId: "task-demo", projectName: "Demo", root: args.root, warnings: [], scannedFiles: 1,
@@ -103,10 +107,11 @@ try {
             status.nextPlanId = args.planId;
             return;
           case "operations_prepare_environment":
-            status.latestAttempt = { id: "failure", startedAt: Date.now(), status: "failed", recipeRevision: "v1",
+            status.latestAttempt = { id: "failure", startedAt: Date.now(), status: "failed", recipeRevision: "v1", worktreeId: "tree",
               operationsLaunch: { projectId: "demo", planId: status.nextPlanId, name: "sl" },
               steps: [{ stepId: "preflight", name: "启动预检", status: "failed", message: "端口冲突",
                 output: "private-log", failure: { code: "SERVICE_CONFLICT", port: 8888 } }] };
+            attempts.unshift(status.latestAttempt);
             throw new Error("启动预检失败");
           case "operations_reverify": return active();
           case "operations_restart": return status.run;
@@ -129,6 +134,7 @@ try {
   };
   await page.goto(origin + "/index.html?entry=operations");
   await page.getByText("历史错误", { exact: true }).waitFor();
+  await page.getByText("缺少故障码", { exact: true }).waitFor();
   assert.equal((await calls("operations_project_history"))[0][1].projectId, "second");
   await snapshot("history");
   await page.getByRole("searchbox").fill("5000");
@@ -224,6 +230,7 @@ try {
   await snapshot("tasks");
   await button("服务").click();
   await button("准备环境").click();
+  await page.getByText(/检查占用进程的工作目录/).waitFor();
   await button("复制给 Codex").click();
   const copy = (await calls("set_clipboard_text"))[0][1];
   assert.ok(copy.suppressHistory && copy.text.includes("8888") && !copy.text.includes("private-log") && !copy.text.includes("/mock/"));
@@ -232,7 +239,15 @@ try {
   await snapshot("failure");
   await button("运行历史").click();
   await page.locator(".ops-history-item summary").click();
+  await page.getByText("预览复制内容").click();
+  assert.equal(await page.locator(".ops-history-item > details pre").textContent(), copy.text);
+  await snapshot("diagnosis");
+  await page.getByText("预览复制内容").click();
   await page.locator(".ops-history-item").getByRole("button", { name: "按原方案复验 · sl" }).click();
+  await page.getByLabel("只看失败").check();
+  await button("查看同条件后续运行 · 已完成").click();
+  await page.locator(".ops-history-item[open]").getByText("active", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("只看失败").isChecked(), false);
   await button("运行终端").click();
   await button("重启当前").waitFor();
   assert.equal((await calls("operations_reverify"))[0][1].runId, "failure");

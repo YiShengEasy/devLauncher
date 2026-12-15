@@ -1,0 +1,48 @@
+.totp-window {
+  display: grid;
+  place-items: center;
+  width: 100vw;
+  height: 100vh;
+  color: var(--dl-text);
+  font: 400 var(--dl-font-size)/1.5 var(--dl-font);
+}
+.totp-panel {
+  width: min(380px, 100vw);
+  max-height: min(540px, 100vh);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.totp-panel header, .totp-line { display: flex; align-items: center; gap: 6px; }
+.totp-panel header { padding: 10px 14px; border-bottom: 1px solid var(--dl-border); }
+.totp-panel strong { font-weight: 600; flex: 1; }
+.totp-panel header strong { font-size: var(--dl-font-size-lg); }
+.totp-seconds { font: 400 var(--dl-font-size-sm) var(--dl-mono); color: var(--dl-muted); margin-right: 6px; }
+.totp-progress { background: var(--dl-focus); height: 2px; flex-shrink: 0; }
+.totp-progress[data-expiring="true"] { background: var(--dl-danger); }
+.totp-body { display: grid; gap: 9px; padding: 12px; overflow-wrap: anywhere; }
+.totp-panel article, .totp-panel form {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--dl-input-bg);
+  border: 1px solid color-mix(in srgb, var(--dl-border) 55%, transparent);
+  border-radius: 10px;
+}
+.totp-panel article strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.totp-panel article { grid-template-columns: minmax(0,1fr); }
+.totp-panel article .dl-button[title="删除"]:hover, .totp-panel [role="alert"] { color: var(--dl-danger); }
+.totp-panel [role="alert"] span, .totp-panel footer span, .totp-code { flex: 1; }
+.totp-panel [role="alert"], .totp-panel footer { font-size: var(--dl-font-size-sm); }
+.totp-panel [role="alert"] { padding: 4px; }
+.totp-code { font: 600 25px/1.35 var(--dl-mono); letter-spacing: .06em; }
+.totp-code[data-copied="true"] { color: #8cdeb2; }
+.totp-panel footer {
+  color: var(--dl-muted);
+  border-top: 1px solid var(--dl-border);
+  padding: 10px 14px;
+}
+.totp-empty { padding-block: 38px; text-align: center; color: var(--dl-muted); }
+.totp-panel form { gap: 12px; }
+.totp-panel label { display: grid; gap: 4px; }

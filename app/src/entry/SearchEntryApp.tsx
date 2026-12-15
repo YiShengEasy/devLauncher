@@ -10,11 +10,14 @@ import {
   buildBuiltinActionRecords,
   buildKeyboardActionRecords,
   buildProjectActionRecords,
-  failureSearchTerm,
+  activityTime,
+  recentSearchFilter,
+  searchRecentProjects,
   mergeActionRecords,
   searchRecentFailures,
   type LauncherActionRecord,
   type RecentFailure,
+  type RecentProject,
 } from "@/launcher/actionIndex";
 import { executeLauncherAction } from "@/launcher/actionExecutor";
 import { loadRecentActions, recordRecentAction } from "@/launcher/recentActions";
@@ -30,25 +33,34 @@ export function SearchEntryApp() {
   const [records, setRecords] = useState<LauncherActionRecord[]>(tools);
   const [query, setQuery] = useState("");
   const [revision, setRevision] = useState(0);
-  const [failures, setFailures] = useState<RecentFailure[] | null>(null);
+  const [history, setHistory] = useState<
+    { filter: "最近失败"; items: RecentFailure[] } | { filter: "最近项目"; items: RecentProject[] }
+  >();
   const [loading, setLoading] = useState(true);
   const [executing, setExecuting] = useState(false);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const searchingFailures = failureSearchTerm(query) !== undefined;
+  const scope = recentSearchFilter(query);
+  const filter = scope?.filter;
+  const term = scope?.term ?? "";
+  const historyFilter = filter === "最近文件" ? undefined : filter;
   const [fileResults, setFileResults] = useState<{ query: string; items: LauncherActionRecord[] }>();
-  const fileQuery = searchingFailures ? "" : query.trim();
+  const fileQuery = historyFilter ? "" : query.trim();
   useEffect(() => {
     setFileResults(undefined);
     if (!fileQuery) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      const text = fileQuery.replace(/^(文件|file)[：:]\s*/i, "");
-      void hub.search(text).then(files => {
+      const recent = filter === "最近文件";
+      const text = recent ? term : fileQuery.replace(/^(文件|file)[：:]\s*/i, "");
+      void hub.search(text, recent).then(files => {
         if (!active) return;
         setFileResults({ query: fileQuery, items: files.map(f => ({
           id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
-          title: f.name, subtitle: [f.project, f.source, f.kind, new Date(f.created).toLocaleDateString()].filter(Boolean).join(" · "),
+          title: f.name, subtitle: [
+            recent ? "使用 " + activityTime(f.used) : undefined, f.project, f.source, f.kind,
+            recent ? undefined : new Date(f.created).toLocaleDateString(),
+          ].filter(Boolean).join(" · "),
           keywords: [],
         })) });
       }).catch(reason => {
@@ -56,9 +68,9 @@ export function SearchEntryApp() {
         setFileResults({ query: fileQuery, items: [] });
         setError(`文件检索失败 · ${String(reason)}`);
       });
-    }, 120);
+    }, filter === "最近文件" && !term ? 0 : 120);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [fileQuery, revision]);
+  }, [fileQuery, filter, term, revision]);
 
   useEffect(() => {
     const refresh = () => setRevision(current => current + 1);
@@ -98,22 +110,35 @@ export function SearchEntryApp() {
   }, [revision]);
 
   useEffect(() => {
-    setFailures(null);
-    if (!searchingFailures) return;
+    setHistory(undefined);
+    if (!historyFilter) return;
     let disposed = false;
-    void invoke<RecentFailure[]>("operations_recent_failures")
-      .then(items => { if (!disposed) setFailures(items); })
-      .catch(reason => {
-        if (!disposed) {
-          setFailures([]);
-          setError(`读取失败记录出错：${String(reason)}`);
+    async function readHistory() {
+      try {
+        const next = historyFilter === "最近失败"
+          ? { filter: historyFilter, items: await invoke<RecentFailure[]>("operations_recent_failures") } as const
+          : { filter: "最近项目", items: await invoke<RecentProject[]>("operations_recent_projects") } as const;
+        if (!disposed) setHistory(next);
+      } catch (reason) {
+        if (!disposed && historyFilter) {
+          setHistory({ filter: historyFilter, items: [] });
+          setError(`读取${historyFilter}出错：${String(reason)}`);
         }
-      });
+      }
+    }
+    void readHistory();
     return () => { disposed = true; };
-  }, [revision, searchingFailures]);
+  }, [revision, historyFilter]);
 
-  const failureResults = useMemo(() => searchingFailures
-    ? searchRecentFailures(records, failures ?? [], query) : null, [searchingFailures, records, failures, query]);
+  const files = fileResults?.query === fileQuery ? fileResults.items : undefined;
+  const recentResults = useMemo(() => {
+    if (!filter) return null;
+    if (filter === "最近文件") return files ?? [];
+    if (history?.filter !== filter) return [];
+    return history.filter === "最近项目"
+      ? searchRecentProjects(records, history.items, term)
+      : searchRecentFailures(records, history.items, "最近失败 " + term);
+  }, [filter, term, records, history, files]);
 
   function close() {
     setQuery("");
@@ -138,7 +163,7 @@ export function SearchEntryApp() {
   return (
     <SearchPanel
       records={records}
-      fileResults={fileResults?.query === fileQuery ? fileResults.items : undefined}
+      fileResults={files}
       onFileAction={(id, action) => {
         void hub.action([id], action).then(() => {
           if (action !== "preview") close();
@@ -147,8 +172,9 @@ export function SearchEntryApp() {
       quickActions={quickActions}
       query={query}
       onQueryChange={value => { setQuery(value); setError(""); }}
-      failureResults={failureResults}
-      loading={loading || (searchingFailures && !failures)}
+      filter={filter}
+      recentResults={recentResults}
+      loading={filter === "最近文件" ? !files : loading || (!!historyFilter && history?.filter !== historyFilter)}
       executing={executing}
       error={error || loadError}
       onExecute={execute}

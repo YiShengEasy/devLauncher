@@ -17,14 +17,18 @@ export async function copyCurrentCode(batch: CodeBatch | null, id: string) {
 }
 
 export function watchCodes(
-  generate: (step: number) => Promise<Record<string, string>>,
+  generate: (() => Promise<CodeBatch>) | null,
   setBatch: (batch: CodeBatch | null) => void,
   setRemaining: (seconds: number) => void,
+  onError: (message: string) => void,
+  onHidden: () => void,
 ) {
   const nativeWindow = getCurrentWindow();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let activeStep: number | undefined;
   let generation = 0;
+  let pending = false;
+  let failed = false;
   let visibilityCheck = 0;
   let disposed = false;
 
@@ -32,23 +36,38 @@ export function watchCodes(
     clearTimeout(timer);
     generation++;
     activeStep = undefined;
+    pending = false;
     setBatch(null);
+    onHidden();
   }
 
   function tick() {
     if (document.hidden) return pause();
+    if (!generate || failed) return;
     const now = Date.now();
     const step = stepAt(now);
     setRemaining(30 - Math.floor(now / 1000) % 30);
     // The countdown changes each second, but all tokens share one 30s interval.
-    if (step !== activeStep) {
-      activeStep = step;
+    if (step !== activeStep && !pending) {
+      pending = true;
       const request = ++generation;
       setBatch(null);
-      void generate(step).then(codes => {
-        if (request === generation && stepAt(Date.now()) === step && !document.hidden) {
-          setBatch({ step, codes });
+      void generate().then(batch => {
+        if (request !== generation || document.hidden) return;
+        pending = false;
+        const current = stepAt(Date.now());
+        if (current !== batch.step) {
+          // A delayed response can outlive a time step. Never relabel an old code.
+          if (current === step) throw new Error("验证码时间不同步，请检查系统时间");
+          return;
         }
+        activeStep = current;
+        setBatch(batch);
+      }).catch(reason => {
+        if (request !== generation || document.hidden) return;
+        clearTimeout(timer);
+        failed = true;
+        onError(String(reason));
       });
     }
     clearTimeout(timer);
