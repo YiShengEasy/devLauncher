@@ -1,7 +1,7 @@
 import { Input } from "@/components/ui/controls";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import { BUILTIN_FEATURES, BUILTIN_GROUPS, isBuiltinFeature, type BuiltinFeature } from "@/builtins/catalog";
+import { BUILTIN_FEATURES, builtinGroupsForBinding, isBuiltinFeature, type BuiltinFeature } from "@/builtins/catalog";
 import { BuiltinIcon } from "./BuiltinIcon";
 import "./builtinPicker.css";
 
@@ -13,6 +13,8 @@ interface BuiltinPickerProps {
 export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
   const name = useId();
   const selected = useRef<HTMLLabelElement>(null);
+  // Keep the original choice available if the user changes their mind before saving.
+  const [groups] = useState(() => builtinGroupsForBinding(value));
   const current = isBuiltinFeature(value) ? BUILTIN_FEATURES[value] : undefined;
 
   useEffect(() => {
@@ -24,7 +26,7 @@ export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
       <p aria-live="polite">
         {current ? <><strong>{current.name}</strong>{current.description}</> : "请选择新的内置工具"}
       </p>
-      {BUILTIN_GROUPS.map(group => (
+      {groups.map(group => (
         <fieldset key={group.name}>
           <legend>{group.name}</legend>
           {group.features.map(feature => {

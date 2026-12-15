@@ -69,7 +69,9 @@ export function serviceState(status?: OperationsStatus): ServiceState {
   return status.run ? "stopped" : "unknown";
 }
 
-export function checkedServices(project: OperationsProject, status?: OperationsStatus) {
+type PlanSelection = Pick<OperationsStatus, "checkedPlanId" | "nextPlanId">;
+
+export function checkedServices(project: OperationsProject, status?: PlanSelection) {
   const planId = status?.checkedPlanId ?? status?.nextPlanId ?? project.defaultPlanId ?? "original";
   const local = project.launchPlans?.some(p => p.id === planId && p.target.type === "local");
   return (project.services ?? []).filter(s => s.launch ? s.launch.planId === planId : !local || s.checkOnly);
@@ -85,11 +87,16 @@ export function projectVisitUrl(project: OperationsProject, status?: OperationsS
   return current.size === 1 ? [...current][0] : undefined;
 }
 
-export function checkedPorts(project: OperationsProject, status?: OperationsStatus) {
+export function checkedPorts(project: OperationsProject, status?: PlanSelection) {
   const planId = status?.checkedPlanId ?? status?.nextPlanId ?? project.defaultPlanId;
   if (project.launchPlans?.some(p => p.id === planId && p.target.type === "local")) return [];
   const services = checkedServices(project, status);
   return project.ports.filter(port => !project.services?.some(s => s.port === port) || services.some(s => s.port === port));
+}
+
+export function planPorts(project: OperationsProject, checkedPlanId: string) {
+  const selection = { checkedPlanId };
+  return [...new Set([...checkedPorts(project, selection), ...checkedServices(project, selection).map(s => s.port)])];
 }
 
 export function healthSummary(project: OperationsProject, status?: OperationsStatus): { text: string; healthy: boolean } {

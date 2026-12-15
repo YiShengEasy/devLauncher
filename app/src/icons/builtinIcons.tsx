@@ -125,6 +125,12 @@ export function ProjectTasksIcon(props: IconProps) {
 }
 
 export const BUILTIN_ICON_COMPONENTS = {
+  filehub: (props: IconProps) => (
+    <IconBase {...withIconColor(props, "#52b6f5")}>
+      <path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18"/>
+      <path d="M10 14h4"/>
+    </IconBase>
+  ),
   operations: WorkbenchIcon,
   clipboard: ClipboardIcon,
   json: JsonIcon,

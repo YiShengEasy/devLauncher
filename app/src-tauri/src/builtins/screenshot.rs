@@ -1015,9 +1015,11 @@ pub fn get_pending_screenshot(state: tauri::State<'_, ScreenshotCaptureState>) -
 
 /// Write base64-encoded image bytes to the given file path.
 #[tauri::command]
-pub fn screenshot_write_file(path: String, data: String) -> Result<(), String> {
+pub fn screenshot_write_file(app: tauri::AppHandle, path: String, data: String) -> Result<(), String> {
     let bytes = BASE64.decode(&data).map_err(|e| e.to_string())?;
-    fs::write(&path, &bytes).map_err(|e| e.to_string())
+    fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    crate::filehub::generated(&app, &path, "截图");
+    Ok(())
 }
 
 #[tauri::command]
@@ -1113,6 +1115,7 @@ pub fn complete_screenshot_workflow_capture(
     if let Some(pending) = pending {
         let _ = pending.sender.send(Ok(completion.clone()));
     }
+    crate::filehub::generated(&app, &completion.path, "截图");
     Ok(completion.path)
 }
 

@@ -4,8 +4,8 @@ import type { OperationsProject } from "@/operations/model";
 import type { Action, BuiltinFeature, KeyboardConfig, KeyId } from "@/types/actions";
 import type { RecentAction } from "./recentActions";
 
-export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin";
-export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project";
+export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin" | "file";
+export type LauncherActionKind = "execute-action" | "toggle-builtin" | "open-project" | "open-file";
 
 export interface RecentFailure {
   projectId: string;
@@ -22,6 +22,10 @@ export interface LauncherActionRecord {
   action?: Action;
   builtinFeature?: BuiltinFeature;
   projectId?: string;
+  fileId?: number;
+  planId?: string;
+  planName?: string;
+  planOptions?: { id: string; name: string; terms: string[] }[];
   launchWorkflowIds?: string[];
   launchNames?: string[];
   runId?: string;
@@ -141,6 +145,11 @@ export function buildProjectActionRecords(projects: OperationsProject[], config:
     return {
       id: `project:${project.id}`,
       projectId: project.id,
+      planOptions: plans.map(({ id, name, target }) => ({
+        id, name,
+        terms: unique([name, target.type === "local" ? target.plan : undefined])
+          .flatMap(label => label.split(/[\s·]+/)),
+      })),
       launchWorkflowIds,
       launchNames,
       favorite: project.favorite,
@@ -252,19 +261,45 @@ function scoreRecord(record: LauncherActionRecord, query: string): number {
   return fuzzy ? 180 : 0;
 }
 
+function matchProjectPlan(record: LauncherActionRecord, query: string): LauncherActionRecord {
+  if (!record.planOptions?.length || record.runId) return record;
+  // Require a project-name term and a separate, exact plan term. A partial
+  // keyword match is still useful for ranking, but shouldn't choose a plan.
+  const title = normalize(record.title);
+  const terms = normalize(query).split(/[\s·]+/).filter(Boolean);
+  const planTerms = terms.filter(term => !title.includes(term));
+  if (!planTerms.length || planTerms.length === terms.length) return record;
+  const matches = record.planOptions.filter(plan =>
+    planTerms.every(term => plan.terms.some(word => word.includes(term))));
+  if (matches.length !== 1 || !planTerms.every(term => matches[0].terms.includes(term))) return record;
+  const { id, name } = matches[0];
+  return { ...record, planId: id, planName: name, subtitle: `启动方案 · ${name}` };
+}
+
 export function searchActionRecords(
   records: LauncherActionRecord[],
   query: string,
   limit = 12,
 ): LauncherSearchResult[] {
-  return records
+  const results = records
     .map((record) => {
       const score = scoreRecord(record, query);
       // Never let a recent unrelated command become the Enter target.
       const boost = record.source === "project" ? 50 : record.lastUsedAt ? 30 : 0;
       return { record, score: score ? score + boost : 0 };
     })
-    .filter((item) => item.score > 0)
+    .filter((item) => item.score > 0);
+  // Resolve before truncation so a hidden second project still counts.
+  // A dependent project's plan may mention the requested project's name.
+  const terms = normalize(query).split(/[\s·]+/).filter(Boolean);
+  const projects = results.filter(({ record }) => record.projectId &&
+    terms.some(term => normalize(record.title).includes(term)));
+  if (projects.length === 1) {
+    const item = projects[0];
+    item.record = matchProjectPlan(item.record, query);
+    if (item.record.planId) item.score = Math.max(item.score, 980);
+  }
+  return results
     .sort((a, b) => b.score - a.score || a.record.title.localeCompare(b.record.title))
     .slice(0, limit);
 }
@@ -289,6 +324,7 @@ export function searchRecentFailures(
     if (!project || (term && !scoreRecord(project, term))) return [];
     return [{
       ...project, id: `failure:${projectId}:${runId}`, runId,
+      planId: undefined, planName: undefined,
       subtitle: `${new Date(startedAt).toLocaleString()} · ${runId}`,
     }];
   });

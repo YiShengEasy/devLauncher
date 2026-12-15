@@ -118,6 +118,10 @@ try {
     };
   });
   const button = name => page.getByRole("button", { name, exact: true });
+  async function choose(trigger, name) {
+    await trigger.click();
+    await page.getByRole("option", { name }).click();
+  }
   const calls = cmd => page.evaluate(name => window.calls.filter(([c]) => c === name), cmd);
   const snapshot = async name => {
     if (process.env.OPERATIONS_PREVIEWS_DIR) await page.screenshot({ animations: "disabled",
@@ -154,7 +158,7 @@ try {
   await page.getByRole("searchbox").press("Enter");
   await page.getByRole("searchbox").fill("");
   await button("容器").click();
-  await page.getByLabel("容器引擎").selectOption("podman");
+  await choose(page.getByLabel("容器引擎"), "Podman");
   await button("重新检测 Podman").waitFor();
   await button("关闭容器工具").click();
   assert.equal((await calls("operations_docker_connections")).length, 1);
@@ -169,7 +173,7 @@ try {
   await button("导入启动方案").click();
   const modal = page.getByRole("dialog");
   await modal.getByText("demo --config etc/sl.yaml").waitFor();
-  await modal.getByRole("combobox").nth(1).selectOption("demo");
+  await choose(modal.getByLabel("导入到", { exact: true }), /^Demo/);
   await button("选择文件").click();
   await modal.getByText("demo --config /mock/demo/etc/other.yaml").waitFor();
   await snapshot("import");
@@ -186,12 +190,26 @@ try {
   // The previous file cannot be opened between selecting a plan and receiving its checks.
   await page.evaluate(() => { window.holdSelection = true; });
   const planMenu = page.getByLabel("下次启动", { exact: true });
-  await planMenu.selectOption("original");
+  await choose(planMenu, /启动前后端/);
   await page.waitForFunction(() => Boolean(window.resumeSelection));
   assert.ok(await showConfig.isDisabled());
   await page.evaluate(() => { window.holdSelection = false; window.resumeSelection(); });
   await showConfig.waitFor({ state: "hidden" });
-  await planMenu.selectOption(saved.launchPlans[0].id);
+  const planId = saved.launchPlans[0].id;
+  const planPreview = page.getByRole("region", { name: "搜索方案预览" });
+  await page.evaluate(planId => window.navigate({ projectId: "demo", planId }), planId);
+  await planPreview.getByText(/搜索命中.*8888/).waitFor();
+  await planPreview.getByText(/目标配置.*other.yaml/).waitFor();
+  assert.ok(await button("准备环境").isDisabled());
+  await planPreview.getByRole("button", { name: "取消" }).click();
+  assert.equal((await calls("operations_select_plan")).length, 2);
+  assert.equal((await calls("operations_prepare_environment")).length, 0);
+  await page.getByRole("searchbox").fill("demo sl");
+  await page.getByRole("searchbox").press("Enter");
+  await button("选用此方案").click();
+  await planPreview.waitFor({ state: "hidden" });
+  assert.equal((await calls("operations_select_plan")).at(-1)[1].planId, planId);
+  await page.getByRole("searchbox").fill("");
   await showConfig.waitFor();
   assert.equal((await calls("operations_config_read")).length, 0);
   await showConfig.click();
@@ -240,12 +258,12 @@ try {
   await button("重启当前").click();
   assert.equal((await calls("operations_restart"))[0][1].expectedPlanId, null);
   assert.equal((await calls("operations_restart"))[0][1].expectedRunId, "active");
-  await page.getByLabel("按状态筛选").selectOption("running");
+  await choose(page.getByLabel("按状态筛选"), /运行中/);
   await button("停止").click();
   await page.getByText("没有匹配的项目").waitFor();
   await page.getByRole("heading", { name: "Demo", exact: true }).waitFor();
   assert.deepEqual((await calls("operations_stop"))[0][1], { projectId: "demo", expectedRevision: 2, expectedRunId: "active" });
-  await page.getByLabel("按状态筛选").selectOption("all");
+  await choose(page.getByLabel("按状态筛选"), /全部状态/);
   assert.equal((await calls("operations_stop")).length, 1);
   await page.getByRole("searchbox").fill("8888");
   await page.getByRole("complementary", { name: "项目列表" }).getByText("Demo", { exact: true }).waitFor();
@@ -256,7 +274,7 @@ try {
   assert.equal((await calls("operations_start")).length, 0);
   assert.equal((await calls("run_workflow")).length, 0);
   await button("添加项目").click();
-  await modal.getByRole("combobox", { name: "启动工作流", exact: true }).selectOption("extra");
+  await choose(modal.getByLabel("启动工作流", { exact: true }), /新增项目/);
   assert.equal(await page.getByLabel("项目名称").inputValue(), "新增项目");
   await page.getByText("访问地址与服务检查").click();
   await button("使用工作流检查端口 · 6789").click();

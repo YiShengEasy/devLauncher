@@ -1529,6 +1529,8 @@ pub struct ProjectNavigation {
     #[serde(skip_serializing_if = "Option::is_none")]
     project_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    plan_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     run_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     section: Option<String>,
@@ -1539,7 +1541,11 @@ impl ProjectNavigation {
         project_id: Option<String>,
         run_id: Option<String>,
         section: Option<String>,
+        plan_id: Option<String>,
     ) -> Result<Option<Self>, String> {
+        if plan_id.is_some() && (project_id.is_none() || run_id.is_some() || section.is_some()) {
+            return Err("请单独选择项目和启动方案".into());
+        }
         if !matches!(section.as_deref(), None | Some("tasks" | "workflows")) {
             return Err("无法打开指定页面".into());
         }
@@ -1548,6 +1554,7 @@ impl ProjectNavigation {
         }
         Ok(Some(Self {
             project_id,
+            plan_id,
             run_id,
             section,
         }))
@@ -1571,14 +1578,25 @@ pub fn show_operations_window(
     project_id: Option<String>,
     run_id: Option<String>,
     section: Option<String>,
+    plan_id: Option<String>,
 ) -> Result<(), String> {
-    if let Some(id) = &project_id {
+    let navigation = ProjectNavigation::resolve(project_id, run_id, section, plan_id)?;
+    if let Some(ProjectNavigation {
+        project_id: Some(id),
+        plan_id,
+        ..
+    }) = &navigation
+    {
         let desktop = read(&data_path(&app)?)?;
-        if !desktop.projects.iter().any(|p| &p.id == id) {
-            return Err("项目已移除，请重新搜索".into());
+        let project = desktop
+            .projects
+            .iter()
+            .find(|p| &p.id == id)
+            .ok_or("项目已移除，请重新搜索")?;
+        if let Some(plan_id) = plan_id {
+            project.launch_plan(plan_id)?;
         }
     }
-    let navigation = ProjectNavigation::resolve(project_id, run_id, section)?;
     let window = if let Some(window) = app.get_webview_window("operations") {
         window
     } else {
@@ -1621,23 +1639,40 @@ mod tests {
     use super::*;
     #[test]
     fn navigation_preserves_project_links_and_supports_sections_without_a_project() {
-        assert!(ProjectNavigation::resolve(None, None, None)
+        assert!(ProjectNavigation::resolve(None, None, None, None)
             .unwrap()
             .is_none());
         let project =
-            ProjectNavigation::resolve(Some("p".into()), Some("run".into()), None).unwrap();
+            ProjectNavigation::resolve(Some("p".into()), Some("run".into()), None, None).unwrap();
         assert_eq!(
             serde_json::to_value(project).unwrap(),
             serde_json::json!({"projectId":"p", "runId":"run"})
         );
         for section in ["tasks", "workflows"] {
-            let navigation = ProjectNavigation::resolve(None, None, Some(section.into())).unwrap();
+            let navigation =
+                ProjectNavigation::resolve(None, None, Some(section.into()), None).unwrap();
             assert_eq!(
                 serde_json::to_value(navigation).unwrap(),
                 serde_json::json!({"section":section})
             );
         }
-        assert!(ProjectNavigation::resolve(None, None, Some("invalid".into())).is_err());
+        assert!(ProjectNavigation::resolve(None, None, Some("invalid".into()), None).is_err());
+    }
+
+    #[test]
+    fn plan_preview_needs_one_unambiguous_project_target() {
+        let target = || Some("sl".into());
+        let project = || Some("demo".into());
+        let nav = ProjectNavigation::resolve(project(), None, None, target()).unwrap();
+        assert_eq!(
+            serde_json::to_value(nav).unwrap(),
+            serde_json::json!({"projectId":"demo","planId":"sl"})
+        );
+        assert!(ProjectNavigation::resolve(None, None, None, target()).is_err());
+        assert!(ProjectNavigation::resolve(project(), Some("run".into()), None, target()).is_err());
+        assert!(
+            ProjectNavigation::resolve(project(), None, Some("tasks".into()), target()).is_err()
+        );
     }
 
     #[test]

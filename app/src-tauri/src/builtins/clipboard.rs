@@ -9,6 +9,9 @@ use crate::types::{generate_id, ClipboardEntry};
 use crate::utils::image::encode_image_jpeg;
 use crate::window_pinning;
 
+#[cfg(target_os = "macos")]
+mod preview;
+
 // -----------------------------------------------
 // Favorites persistence helpers
 // -----------------------------------------------
@@ -402,9 +405,46 @@ pub fn save_clipboard_markdown(path: String, content: String) -> Result<(), Stri
 }
 
 #[tauri::command]
+pub fn preview_clipboard_favorite(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ClipboardFavoritesState>,
+    id: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "clipboard" {
+        return Err("Only the clipboard can preview favorites".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _mtm = objc2::MainThreadMarker::new().ok_or("Preview requires the main thread")?;
+        preview::dismiss();
+        let Some(id) = id else { return Ok(()) };
+        let bytes = {
+            let favorites = state.favorites.lock().unwrap();
+            let Some(ClipboardEntry::Image { data, .. }) = favorites.iter().find(|f| f.id() == id)
+            else {
+                return Err("Favorite image unavailable".into());
+            };
+            BASE64.decode(data).map_err(|e| e.to_string())?
+        };
+        let ptr = window.ns_window().map_err(|e| e.to_string())?;
+        // SAFETY: Borrow the live Tauri dock on the main thread for this call only.
+        let parent = unsafe { ptr.cast::<objc2_app_kit::NSWindow>().as_ref() }
+            .ok_or("Missing clipboard window")?;
+        preview::show(parent, &bytes)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (state, id);
+        Ok(())
+    }
+}
+
+#[tauri::command]
 pub fn toggle_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("clipboard") {
         if win.is_visible().unwrap_or(false) {
+            #[cfg(target_os = "macos")]
+            preview::dismiss();
             win.hide().map_err(|e| e.to_string())?;
         } else {
             apply_pin_state(&app, "clipboard");

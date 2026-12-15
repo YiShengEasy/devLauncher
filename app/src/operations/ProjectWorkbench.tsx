@@ -1,18 +1,19 @@
 import { Button, Select } from "@/components/ui/controls";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { hub } from "@/builtins/filehub/api";
 import { Activity, ClipboardCopy, ExternalLink, FolderOpen, History, ListChecks, Maximize2, Minimize2,
   Play, RotateCw, Settings2, Square, Star, Terminal, Workflow } from "lucide-react";
 import type { WorkflowDefinition } from "@/types/actions";
 import { ENVIRONMENTS } from "./ProjectList";
 import { ServiceDetails } from "./ServiceDetails";
-import { ORIGINAL_PLAN, projectPlans, runTitle, type LaunchPlan } from "./launchPlans";
+import { canLaunch, ORIGINAL_PLAN, projectPlans, runTitle, type LaunchPlan } from "./launchPlans";
 import { configDirectory, currentLocalSource, listedConfigFile, localConfigFile, type LocalConfigFile, type LocalPlan } from "./localLaunch";
 import { runDiagnosis } from "./runDiagnosis";
 import { runStatusLabel } from "@/components/workflowContext";
 import { OperationsLogs } from "./OperationsLogs";
 import { ProjectRunHistory } from "./ProjectRunHistory";
-import { canStop, projectVisitUrl, serviceState, STATE_LABELS, type OperationsProject, type OperationsStatus } from "./model";
+import { canStop, planPorts, projectVisitUrl, serviceState, STATE_LABELS, type OperationsProject, type OperationsStatus } from "./model";
 
 const ProjectTasks = lazy(() => import("./ProjectTasks").then(m => ({ default: m.ProjectTasks })));
 
@@ -24,6 +25,8 @@ interface Props {
   workflows: WorkflowDefinition[];
   onWorkflow: (id: string) => void;
   targetRunId?: string;
+  requestedPlanId?: string;
+  onDismissPlan: () => void;
   lastChecked: string;
   onFiles: (file?: LocalConfigFile) => void;
   onFavorite: () => void;
@@ -124,6 +127,11 @@ export function ProjectWorkbench(props: Props) {
   const primary = workflows.find(w => w.id === project.workflowId);
   const planName = (p: LaunchPlan) => p.id === ORIGINAL_PLAN ? primary?.name ?? "工作流不可用" : p.name;
   const disabled = props.loading || busy || preview;
+  const requested = plans.find(p => p.id === props.requestedPlanId && p.id !== next?.id);
+  const describe = (p: LaunchPlan) => {
+    const ports = planPorts(project, p.id);
+    return planName(p) + (ports.length ? " · " + ports.join(" / ") : "");
+  };
   const state = serviceState(status);
   const visitUrl = projectVisitUrl(project, status);
   const failure = latest?.status === "failed" ? latest : undefined;
@@ -160,7 +168,7 @@ export function ProjectWorkbench(props: Props) {
           </Select>
         </label>}
         {(!live || state === "unhealthy") && <Button variant="primary" onClick={() => onPrepare()}
-          disabled={disabled || !props.canPrepare || changed}><Play size={15}/>{busy ? "处理中…" : "准备环境"}</Button>}
+          disabled={disabled || !props.canPrepare || changed || !!requested}><Play size={15}/>{busy ? "处理中…" : "准备环境"}</Button>}
         {live && <>
           <Button disabled={disabled} onClick={props.onRestart}><RotateCw size={14}/>重启当前</Button>
           <Button variant="danger" disabled={disabled} onClick={props.onStop}><Square size={13}/>停止</Button>
@@ -168,10 +176,23 @@ export function ProjectWorkbench(props: Props) {
         <Button aria-label="项目配置" title="项目配置" onClick={() => props.onEdit()}><Settings2 size={16}/></Button>
       </div>
     </header>
+    {requested && <section className="ops-plan-preview" aria-label="搜索方案预览">
+      <div>
+        {current && <span>{live ? "运行中" : "已选"} · {describe(current)}</span>}
+        <strong>搜索命中 · {describe(requested)}</strong>
+        {requested.target.type === "local" && <LocalSource key={requested.id} project={project}
+          plan={requested} label="目标配置" onFiles={props.onFiles} disabled={disabled}/>}
+        {!canLaunch(requested, workflows) && <p role="alert">请先检查方案中的工作流或配置引用。</p>}
+      </div>
+      <Button density="compact" variant="ghost" disabled={busy} onClick={props.onDismissPlan}>取消</Button>
+      <Button density="compact" variant="primary" disabled={disabled || !canLaunch(requested, workflows)}
+        onClick={() => props.onPlan(requested.id)}>{live ? "选为下次启动" : "选用此方案"}</Button>
+    </section>}
     <nav className="ops-detail-nav" aria-label="项目视图">
       <Button variant="plain" aria-pressed={view === "services"} onClick={() => onView("services")}><Activity size={15}/>服务</Button>
       <Button variant="plain" aria-pressed={view === "tasks"} onClick={() => onView("tasks")}><ListChecks size={15}/>项目任务</Button>
       <Button variant="plain" onClick={() => props.onFiles()}><FolderOpen size={15}/>文件与配置</Button>
+      <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(String(e)))}>项目资料</Button>
       {workflow && <Button variant="plain" onClick={() => props.onWorkflow(workflow.id)}><Workflow size={15}/>{changed ? "下次启动步骤" : "启动步骤"}</Button>}
       {visitUrl && <Button variant="plain" onClick={() => props.onVisit(visitUrl)}><ExternalLink size={15}/>访问项目</Button>}
     </nav>

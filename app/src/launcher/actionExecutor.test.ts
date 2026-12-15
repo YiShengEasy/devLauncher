@@ -6,6 +6,20 @@ import { buildBuiltinActionRecords, buildKeyboardActionRecords, searchActionReco
 import { executeAction, executeLauncherAction } from "./actionExecutor";
 
 describe("actionExecutor", () => {
+  it("opens a plan preview without starting it, and gives historical runs priority", async () => {
+    const invoke = vi.fn();
+    const record: LauncherActionRecord = {
+      id: "project:demo", title: "Demo", keywords: [], source: "project",
+      actionKind: "open-project", projectId: "demo", planId: "staging",
+    };
+    await executeLauncherAction(record, { invoke });
+    await executeLauncherAction({ ...record, runId: "old" }, { invoke });
+    expect(invoke.mock.calls).toEqual([
+      ["show_operations_window", { projectId: "demo", planId: "staging" }],
+      ["show_operations_window", { projectId: "demo", runId: "old" }],
+    ]);
+  });
+
   it("preserves retired bindings but skips them in search and execution", async () => {
     const action = JSON.parse('{"type":"builtin","feature":"projectcanvas","name":"Canvas"}') as Action;
     const config = normalizeConfig({ pages: [{ name: "工具", keys: { C: action } }] });

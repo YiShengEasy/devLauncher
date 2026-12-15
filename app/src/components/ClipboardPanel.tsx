@@ -4,6 +4,7 @@ import type { CSSProperties, KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ClipboardEntry } from "@/types/actions";
+import { useFavoriteImagePreview } from "./useFavoriteImagePreview";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
@@ -86,6 +87,7 @@ export function ClipboardPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
+  const imagePreview = useFavoriteImagePreview(filter === "favorites");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -134,9 +136,8 @@ export function ClipboardPanel({
   }, [filtered]);
 
   useEffect(() => {
-    if (filter !== "favorites") return;
-    setSelectedId((current) => resolveSelectedEntryId(filtered, current));
-  }, [filter, filtered]);
+    imagePreview?.dismiss();
+  }, [filtered, imagePreview]);
 
   useEffect(() => {
     updateScrollProgress();
@@ -201,6 +202,7 @@ export function ClipboardPanel({
   }, [windowLabel]);
 
   const copyEntry = (entry: ClipboardEntry) => {
+    imagePreview?.dismiss();
     setCopiedId(entry.id);
     window.setTimeout(() => setCopiedId(null), 950);
     if (entry.kind === "text") {
@@ -361,7 +363,10 @@ export function ClipboardPanel({
           alignItems: "stretch",
           boxSizing: "border-box",
         }}
-        onScroll={updateScrollProgress}
+        onScroll={() => {
+          imagePreview?.dismiss();
+          updateScrollProgress();
+        }}
         data-tauri-drag-region="false"
       >
         {filtered.length === 0 ? (
@@ -387,6 +392,7 @@ export function ClipboardPanel({
                     }
                   : undefined
               }
+              imagePreview={imagePreview}
               onSelect={() => setSelectedId(entry.id)}
               onCopy={() => copyEntry(entry)}
               onToggleFavorite={() => toggleFavorite(entry)}
@@ -619,6 +625,7 @@ function ClipboardCard({
   reducedMotion,
   renderMarkdown,
   onExpandMarkdown,
+  imagePreview,
   onSelect,
   onCopy,
   onToggleFavorite,
@@ -631,6 +638,7 @@ function ClipboardCard({
   reducedMotion: boolean;
   renderMarkdown: boolean;
   onExpandMarkdown?: () => void;
+  imagePreview?: ReturnType<typeof useFavoriteImagePreview>;
   onSelect: () => void;
   onCopy: () => void;
   onToggleFavorite: () => void;
@@ -702,13 +710,16 @@ function ClipboardCard({
         <div style={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) auto", gap: 12, minHeight: 0 }}>
           <img
             src={`data:image/jpeg;base64,${entry.data}`}
-            alt="clipboard image"
+            alt={imagePreview ? "收藏图片，悬停放大，单击复制" : "剪贴板图片"}
+            onMouseEnter={imagePreview && (() => imagePreview.hover(entry.id))}
+            onMouseLeave={imagePreview?.dismiss}
             draggable={false}
             style={{
               width: "100%",
               height: "100%",
               minHeight: 0,
               objectFit: "contain",
+              cursor: imagePreview ? "zoom-in" : "pointer",
               borderRadius: 10,
               background: "rgba(255,255,255,0.08)",
             }}

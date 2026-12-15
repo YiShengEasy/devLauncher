@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BUILTIN_FEATURES, QUICK_BUILTINS } from "@/builtins/catalog";
+import { hub } from "@/builtins/filehub/api";
 import { loadConfig } from "@/api/config";
 import type { OperationsDesktop } from "@/operations/model";
 import {
@@ -35,6 +36,29 @@ export function SearchEntryApp() {
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const searchingFailures = failureSearchTerm(query) !== undefined;
+  const [fileResults, setFileResults] = useState<{ query: string; items: LauncherActionRecord[] }>();
+  const fileQuery = searchingFailures ? "" : query.trim();
+  useEffect(() => {
+    setFileResults(undefined);
+    if (!fileQuery) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const text = fileQuery.replace(/^(文件|file)[：:]\s*/i, "");
+      void hub.search(text).then(files => {
+        if (!active) return;
+        setFileResults({ query: fileQuery, items: files.map(f => ({
+          id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
+          title: f.name, subtitle: [f.project, f.source, f.kind, new Date(f.created).toLocaleDateString()].filter(Boolean).join(" · "),
+          keywords: [],
+        })) });
+      }).catch(reason => {
+        if (!active) return;
+        setFileResults({ query: fileQuery, items: [] });
+        setError(`文件检索失败 · ${String(reason)}`);
+      });
+    }, 120);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [fileQuery, revision]);
 
   useEffect(() => {
     const refresh = () => setRevision(current => current + 1);
@@ -102,7 +126,7 @@ export function SearchEntryApp() {
     setExecuting(true);
     try {
       await executeLauncherAction(record, { invoke });
-      recordRecentAction(record);
+      if (!record.fileId) recordRecentAction(record);
       close();
     } catch (reason) {
       setError(String(reason));
@@ -114,6 +138,12 @@ export function SearchEntryApp() {
   return (
     <SearchPanel
       records={records}
+      fileResults={fileResults?.query === fileQuery ? fileResults.items : undefined}
+      onFileAction={(id, action) => {
+        void hub.action([id], action).then(() => {
+          if (action !== "preview") close();
+        }).catch(reason => setError(String(reason)));
+      }}
       quickActions={quickActions}
       query={query}
       onQueryChange={value => { setQuery(value); setError(""); }}

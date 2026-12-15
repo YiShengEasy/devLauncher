@@ -16,7 +16,7 @@ interface Props {
   selected?: string;
   loading: boolean;
   locked: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, planId?: string) => void;
   onAdd: (env: Environment) => void;
 }
 
@@ -32,8 +32,10 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
   }), [projects, workflows]);
   const byId = new Map(projects.map(p => [p.id, p]));
   const statusById = new Map(statuses.map(s => [s.projectId, s]));
-  const results = query.trim() ? searchActionRecords(searchable, query, searchable.length)
-    .flatMap(r => byId.get(r.record.projectId!) ?? []) : projects;
+  const matches = query.trim() ? searchActionRecords(searchable, query, searchable.length) : undefined;
+  const matchesById = new Map(matches?.map(({ record }) => [record.projectId, record]));
+  const results = matches?.flatMap(r => byId.get(r.record.projectId!) ?? []) ?? projects;
+  const select = (id: string) => onSelect(id, matchesById.get(id)?.planId);
   const scoped = results.filter(p => environment === "all" || (p.environment ?? "local") === environment);
   const counts = { all: scoped.length, running: 0, unhealthy: 0, starting: 0, stopped: 0, completed: 0, unknown: 0 };
   const groups = new Map<string, OperationsProject[]>([["收藏项目", []]]);
@@ -51,7 +53,7 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
       <label className="ops-search"><Search size={15}/><Input density="plain" aria-label="搜索项目或工作流" type="search"
         placeholder="项目、方案或端口" value={query} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) onSelect(sections[0][1][0].id);
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) select(sections[0][1][0].id);
           if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); }
         }}/></label>
       <Button aria-label="添加项目" title="添加项目" disabled={loading}
@@ -79,9 +81,10 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
           const environment = ENVIRONMENTS[item.environment ?? "local"];
           const label = !plan || plan === item.name || plan === environment ? environment
             : plan.startsWith(environment + " · ") ? plan : environment + " · " + plan;
-          return <Button variant="plain" key={item.id} aria-current={item.id === selected ? "true" : undefined} onClick={() => onSelect(item.id)}>
+          const matchedPlan = matchesById.get(item.id)?.planName;
+          return <Button variant="plain" key={item.id} aria-current={item.id === selected ? "true" : undefined} onClick={() => select(item.id)}>
             <ProjectIcon project={item} small />
-            <span><strong>{item.name}</strong><small>{label} · {STATE_LABELS[state]}</small></span>
+            <span><strong>{item.name}</strong><small>{matchedPlan ? "方案 · " + matchedPlan : label + " · " + STATE_LABELS[state]}</small></span>
             <i aria-hidden="true" className={"ops-dot " + state}/>
           </Button>;
         })}

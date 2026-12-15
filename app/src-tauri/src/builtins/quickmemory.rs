@@ -96,7 +96,7 @@ pub fn save_quickmemory_data(app: tauri::AppHandle, data: QuickMemoryData) -> Re
 pub fn show_quickmemory_window(app: tauri::AppHandle) -> Result<(), String> {
     let win = app
         .get_webview_window("quickmemory")
-        .ok_or("找不到快捷记忆窗口")?;
+        .ok_or("找不到命令速查窗口")?;
     apply_pin_state(&app, "quickmemory");
     win.show().map_err(|e| e.to_string())?;
     win.unminimize().map_err(|e| e.to_string())?;

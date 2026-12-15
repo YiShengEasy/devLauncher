@@ -22,7 +22,8 @@ try {
     const label = new URLSearchParams(location.search).get("entry") ?? "main";
     const base = { workflowId: "demo", group: "演示", color: "blue", favorite: false, services: [] };
     const projects = [
-      { ...base, id: "atlas-test", name: "Atlas", environment: "test", ports: [8888], favorite: true },
+      { ...base, id: "atlas-test", name: "Atlas", environment: "test", ports: [8888], favorite: true,
+        launchPlans: [{ id: "shared", name: "SL · 共享服务", target: { type: "workflow", workflowId: "demo" } }] },
       { ...base, id: "atlas-prod", name: "Atlas API", environment: "production", ports: [9001] },
       { ...base, id: "boreal", name: "Boreal", environment: "test", ports: [8888] },
     ];
@@ -49,6 +50,9 @@ try {
           case "plugin:window|hide":
           case "show_operations_window":
           case "toggle_json_helper_window": return;
+          case "hub_search": return args.query === "昨天的 PDF"
+            ? [{ id: 72, name: "交付说明.pdf", project: "Atlas", kind: "文档", created: Date.now() }] : [];
+          case "hub_action": return;
           case "list_installed_plugins": return [];
           case "operations_load": return { revision: 1, projects: structuredClone(projects) };
           case "operations_recent_failures": return [
@@ -77,7 +81,7 @@ try {
   };
 
   await page.goto(origin + "/index.html?entry=search");
-  const input = page.getByLabel("搜索项目、工具或键位", { exact: true });
+  const input = page.getByLabel("搜索项目、文件、工具或键位", { exact: true });
   await result("project:atlas-test").waitFor();
   await snapshot("launcher");
   await input.fill("Atlas");
@@ -101,16 +105,34 @@ try {
   assert.deepEqual(await calls("show_operations_window"), [
     { projectId: "atlas-test" }, { projectId: "atlas-test", runId: "run-1" },
   ]);
-  await button("全部工具").click();
+  await button("内置工具").click();
   await result("builtin:json").waitFor();
+  for (const id of ["projecttasks", "webaccounts", "screenshotai"]) {
+    assert.equal(await result("builtin:" + id).count(), 0);
+  }
   await snapshot("tools");
+  await input.fill("项目任务");
+  await result("builtin:projecttasks").waitFor();
   await input.fill("格式工具");
   assert.equal(await result("builtin:json").count(), 1);
   await result("builtin:json").click();
   assert.equal((await calls("toggle_json_helper_window")).length, 1);
   assert.equal((await calls("plugin:window|hide")).length, 3);
+  await input.fill("atlas sl");
+  await result("project:atlas-test").getByText(/启动方案 · SL/).waitFor();
+  await input.press("Enter");
+  assert.deepEqual((await calls("show_operations_window")).at(-1), { projectId: "atlas-test", planId: "shared" });
   assert.deepEqual(await page.evaluate(() => window.unexpected), []);
 
+  await input.fill("文件：昨天的 PDF");
+  await result("file:72").waitFor();
+  await input.press("Alt+Space");
+  await input.press("Meta+Enter");
+  await input.fill("昨天的 PDF");
+  await result("file:72").waitFor();
+  await input.press("Enter");
+  assert.deepEqual(await calls("hub_action"), ["preview", "reveal", "open"].map(action => ({ ids: [72], action })));
+  assert.deepEqual(await page.evaluate(() => window.unexpected), []);
   await page.setViewportSize({ width: 920, height: 540 });
   await page.goto(origin + "/index.html");
   await button("项目工作台").click();

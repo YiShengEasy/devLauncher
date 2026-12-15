@@ -31,6 +31,7 @@ import {
   type QuickMemoryData,
 } from "./model";
 import { loadQuickMemoryData, saveQuickMemoryData } from "./storage";
+import { manifest } from "./manifest";
 
 async function copyText(value: string) {
   await navigator.clipboard.writeText(value);
@@ -552,7 +553,7 @@ export function QuickMemoryApp() {
               MEM
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: 0 }}>快捷记忆</div>
+              <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: 0 }}>{manifest.name}</div>
               <div style={{ fontSize: 11, color: "rgba(226,232,240,0.56)", marginTop: 2 }}>
                 开发常用命令与快捷键速查
               </div>
@@ -582,7 +583,7 @@ export function QuickMemoryApp() {
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleClose}
               title="关闭 (Esc)"
-              aria-label="关闭快捷记忆"
+              aria-label={`关闭${manifest.name}`}
               density="compact"
               style={{ width: 28, padding: 0 }}
             >

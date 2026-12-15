@@ -1,3 +1,4 @@
+import { manifest as filehub } from "./filehub/manifest";
 import { manifest as clipboard } from "./clipboard/manifest";
 import { manifest as codexremote } from "./codexremote/manifest";
 import { manifest as json } from "./json/manifest";
@@ -17,7 +18,7 @@ import type { BuiltinManifest } from "./types";
 export const BUILTIN_FEATURES = {
   operations, projecttasks, terminal,
   screenshot, screenrecord, screenshotai,
-  clipboard, quickmemory, json,
+  clipboard, filehub, quickmemory, json,
   codexremote, remotedesk, webaccounts, totp,
 } satisfies Record<string, BuiltinManifest>;
 
@@ -28,12 +29,25 @@ export function isBuiltinFeature(feature: string): feature is BuiltinFeature {
   return Object.hasOwn(BUILTIN_FEATURES, feature);
 }
 
-export const BUILTIN_GROUPS: readonly { name: string; features: readonly BuiltinFeature[] }[] = [
+const groups: readonly { name: string; features: readonly BuiltinFeature[] }[] = [
   { name: "项目开发", features: ["operations", "projecttasks", "terminal"] },
   { name: "截图与录屏", features: ["screenshot", "screenrecord", "screenshotai"] },
-  { name: "日常工具", features: ["clipboard", "quickmemory", "json"] },
+  { name: "日常工具", features: ["clipboard", "filehub", "quickmemory", "json"] },
   { name: "远程与账号", features: ["codexremote", "remotedesk", "webaccounts", "totp"] },
 ];
+
+// Secondary views remain searchable and routable. Only offer one in the
+// binding editor when the shortcut being edited already points to it.
+const secondary = new Set<BuiltinFeature>(["projecttasks", "screenshotai", "webaccounts"]);
+
+export function builtinGroupsForBinding(saved?: BuiltinFeature) {
+  return groups.map(({ name, features }) => ({
+    name,
+    features: features.filter(id => id === saved || !secondary.has(id)),
+  }));
+}
+
+export const BUILTIN_GROUPS = builtinGroupsForBinding();
 
 export const QUICK_BUILTINS: readonly BuiltinFeature[] = [
   "operations", "screenshot", "clipboard", "quickmemory", "codexremote",

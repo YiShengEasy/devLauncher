@@ -51,3 +51,5 @@ stable when a file exists.
 - [Workflow Capability Engine](workflow-capability-engine/README.md)
 - [Workflow Launch Configs](workflow-launch-configs/README.md)
 - [Project Task Arguments](project-task-arguments/01-requirements.md)
+
+- [文件库](filehub/README.md)
