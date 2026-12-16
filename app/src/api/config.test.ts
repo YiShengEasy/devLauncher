@@ -85,6 +85,12 @@ describe("config normalization", () => {
     expect(reloaded.pages).toEqual(config.pages);
   });
 
+  it("defaults to Ctrl and preserves the legacy shortcut preference on save", () => {
+    const config = normalizeConfig({ pages: [] });
+    expect(config.macCtrlShortcuts).toBe(true);
+    expect(normalizeConfig(toRawConfig({ ...config, macCtrlShortcuts: false })).macCtrlShortcuts).toBe(false);
+  });
+
   it("adds an empty pet menu for old configs", () => {
     const config = normalizeConfig({ pages: [], pet: { codex: { enabled: true } } });
 

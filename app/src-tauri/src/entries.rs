@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+use crate::main_window_control::{ns_window, run_on_main_thread_sync};
 use crate::{config, window_pinning};
 use std::fs;
 use std::path::PathBuf;
@@ -46,36 +48,6 @@ fn normalize_pet_codex_payload(payload: PetCodexStatusPayload) -> Option<PetCode
     })
 }
 
-#[cfg(target_os = "macos")]
-fn ns_window(win: &tauri::WebviewWindow) -> Result<&objc2_app_kit::NSWindow, String> {
-    use objc2_app_kit::NSWindow;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    (unsafe { ns_window.as_ref() }).ok_or_else(|| "entry ns_window is null".to_string())
-}
-
-#[cfg(target_os = "macos")]
-fn prepare_entry_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindowCollectionBehavior;
-
-    win.set_visible_on_all_workspaces(true)
-        .map_err(|e| e.to_string())?;
-
-    let ns_window = ns_window(win)?;
-    let behavior = ns_window.collectionBehavior()
-        | NSWindowCollectionBehavior::CanJoinAllSpaces
-        | NSWindowCollectionBehavior::FullScreenAuxiliary
-        | NSWindowCollectionBehavior::Stationary;
-    ns_window.setCollectionBehavior(behavior);
-
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn prepare_entry_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-
 fn focus_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
     if cfg!(target_os = "macos") && win.label() == "pet" {
         return Ok(());
@@ -85,8 +57,10 @@ fn focus_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn show_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
-    ns_window(win)?.orderFrontRegardless();
-    Ok(())
+    run_on_main_thread_sync(win, |win| {
+        ns_window(win)?.orderFrontRegardless();
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -99,7 +73,7 @@ fn show_window(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
         .get_webview_window(label)
         .ok_or_else(|| format!("window not found: {}", label))?;
     let _ = window_pinning::apply_window_pin_state(app, label);
-    prepare_entry_window_for_current_space(&win)?;
+    window_pinning::prepare_window_for_current_space(&win)?;
     show_entry_window(&win)?;
     win.unminimize().map_err(|e| e.to_string())?;
     focus_entry_window(&win)?;
@@ -255,7 +229,7 @@ pub fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .ok_or_else(|| "window not found: main".to_string())?;
 
     let _ = window_pinning::apply_window_pin_state(app, "main");
-    prepare_entry_window_for_current_space(&win)?;
+    window_pinning::prepare_window_for_current_space(&win)?;
     fit_keyboard_window(&win);
     show_entry_window(&win)?;
     win.unminimize().map_err(|e| e.to_string())?;
@@ -359,7 +333,7 @@ fn toggle_window(app: tauri::AppHandle, label: &str) -> Result<(), String> {
             win.hide().map_err(|e| e.to_string())?;
         } else {
             let _ = window_pinning::apply_window_pin_state(&app, label);
-            prepare_entry_window_for_current_space(&win)?;
+            window_pinning::prepare_window_for_current_space(&win)?;
             show_entry_window(&win)?;
             focus_entry_window(&win)?;
         }

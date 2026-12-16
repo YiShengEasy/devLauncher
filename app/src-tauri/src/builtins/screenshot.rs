@@ -12,8 +12,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::oneshot;
 
+#[cfg(target_os = "macos")]
+use crate::main_window_control::ns_window;
+use crate::main_window_control::run_on_main_thread_sync;
 #[cfg(not(target_os = "macos"))]
 use crate::utils::image::encode_image_jpeg;
+#[cfg(target_os = "macos")]
+use crate::window_pinning::prepare_window_for_current_space as prepare_capture_window_for_current_space;
 
 #[derive(Default)]
 pub struct ScreenshotCaptureState {
@@ -202,34 +207,6 @@ pub struct PinnedScreenshotPayload {
     pub height: u32,
 }
 
-fn run_on_main_thread_sync<F>(win: &tauri::WebviewWindow, action: F) -> Result<(), String>
-where
-    F: FnOnce(&tauri::WebviewWindow) -> Result<(), String> + Send + 'static,
-{
-    #[cfg(target_os = "macos")]
-    if objc2::MainThreadMarker::new().is_some() {
-        return action(win);
-    }
-
-    let main_win = win.clone();
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    let expired = Arc::new(AtomicBool::new(false));
-    let cancelled = expired.clone();
-    win.run_on_main_thread(move || {
-        if !cancelled.load(Ordering::Acquire) {
-            let _ = sender.send(action(&main_win));
-        }
-    })
-    .map_err(|error| error.to_string())?;
-
-    receiver
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .map_err(|error| {
-            expired.store(true, Ordering::Release);
-            format!("timed out moving screenshot window to main thread: {error}")
-        })?
-}
-
 #[cfg(target_os = "macos")]
 fn set_capture_window_bounds(
     win: &tauri::WebviewWindow,
@@ -333,32 +310,6 @@ fn position_editor(win: &tauri::WebviewWindow, image: (u32, u32)) -> Result<(), 
     let x = area.position.x + (area.size.width.saturating_sub(size.width) / 2) as i32;
     let y = area.position.y + (area.size.height.saturating_sub(size.height) / 2) as i32;
     set_capture_window_bounds(win, x, y, size.width, size.height)
-}
-
-#[cfg(target_os = "macos")]
-fn prepare_capture_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindowCollectionBehavior;
-
-    win.set_visible_on_all_workspaces(true)
-        .map_err(|e| e.to_string())?;
-
-    run_on_main_thread_sync(win, |win| {
-        let ns_window = ns_window(win)?;
-        let behavior = ns_window.collectionBehavior()
-            | NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::FullScreenAuxiliary
-            | NSWindowCollectionBehavior::Stationary;
-        ns_window.setCollectionBehavior(behavior);
-        Ok(())
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn ns_window(win: &tauri::WebviewWindow) -> Result<&objc2_app_kit::NSWindow, String> {
-    use objc2_app_kit::NSWindow;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    (unsafe { ns_window.as_ref() }).ok_or_else(|| "screenshot ns_window is null".to_string())
 }
 
 #[cfg(not(target_os = "macos"))]

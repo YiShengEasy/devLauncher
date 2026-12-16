@@ -379,6 +379,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
 
 export interface KeyboardConfig {
   pages: Page[];
+  macCtrlShortcuts?: boolean;
   theme?: ThemeConfig;
   pet?: PetConfig;
   widget?: WidgetConfig;

@@ -19,6 +19,51 @@ impl MainWindowAction {
     }
 }
 
+// Resolve native handles inside the main-thread callback. Callers that show a
+// window immediately afterwards need the change to finish before returning.
+pub(crate) fn run_on_main_thread_sync<F>(
+    win: &tauri::WebviewWindow,
+    action: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&tauri::WebviewWindow) -> Result<(), String> + Send + 'static,
+{
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_some() {
+        return action(win);
+    }
+
+    let main_win = win.clone();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let expired = Arc::new(AtomicBool::new(false));
+    let cancelled = expired.clone();
+    win.run_on_main_thread(move || {
+        if !cancelled.load(Ordering::Acquire) {
+            let _ = sender.send(action(&main_win));
+        }
+    })
+    .map_err(|error| error.to_string())?;
+
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .map_err(|error| {
+            expired.store(true, Ordering::Release);
+            format!("main-thread operation failed for {}: {error}", win.label())
+        })?
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn ns_window(win: &tauri::WebviewWindow) -> Result<&objc2_app_kit::NSWindow, String> {
+    use objc2_app_kit::NSWindow;
+
+    objc2::MainThreadMarker::new().ok_or("NSWindow access requires the main thread")?;
+    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
+    (unsafe { ns_window.as_ref() }).ok_or_else(|| "NSWindow is null".to_string())
+}
+
 pub fn dispatch(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), String> {
     let queued_app = app.clone();
     app.run_on_main_thread(move || {

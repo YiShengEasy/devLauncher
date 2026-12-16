@@ -14,6 +14,7 @@ pub fn config_path(app: &tauri::AppHandle) -> PathBuf {
 
 pub fn default_config() -> KeyboardConfig {
     KeyboardConfig {
+        mac_ctrl_shortcuts: true,
         schema_version: 2,
         revision: 0,
         pages: vec![],
@@ -164,7 +165,14 @@ pub fn save_edits(
     let proposed = fields(next)?;
     let mut merged = fields(&current)?;
     let mut changed = false;
-    for key in ["pages", "workflows", "theme", "pet", "widget"] {
+    for key in [
+        "pages",
+        "workflows",
+        "theme",
+        "pet",
+        "widget",
+        "macCtrlShortcuts",
+    ] {
         if proposed[key] == base[key] || proposed[key] == merged[key] {
             continue;
         }
@@ -266,6 +274,22 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), before);
         let _cli_lock = lock_config(&path).unwrap();
         assert!(save_edits(&path, &base, &stale).unwrap_err().contains("锁"));
+    }
+
+    #[test]
+    fn old_keyboards_default_to_control_and_can_restore_three_key_bindings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keyboard.yaml");
+        fs::write(&path, "pages: []\n").unwrap();
+        let base = read_config_from_path(&path).unwrap();
+        assert!(base.mac_ctrl_shortcuts);
+        let mut edited = base.clone();
+        edited.mac_ctrl_shortcuts = false;
+        save_edits(&path, &base, &edited).unwrap();
+        let reloaded = read_config_from_path(&path).unwrap();
+        assert!(!reloaded.mac_ctrl_shortcuts);
+        save_edits(&path, &reloaded, &base).unwrap();
+        assert!(read_config_from_path(&path).unwrap().mac_ctrl_shortcuts);
     }
 
     #[test]

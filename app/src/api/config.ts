@@ -21,6 +21,7 @@ interface RawPetConfig {
 
 interface RawConfig {
   pages: RawPage[];
+  macCtrlShortcuts?: boolean;
   theme?: Partial<ThemeConfig>;
   pet?: RawPetConfig;
   widget?: WidgetConfig;
@@ -52,6 +53,7 @@ export function normalizeConfig(raw: RawConfig): KeyboardConfig {
   return {
     schemaVersion: raw.schemaVersion ?? 1,
     revision: raw.revision ?? 0,
+    macCtrlShortcuts: raw.macCtrlShortcuts ?? true,
     pages: raw.pages.map((p) => ({
       name: p.name,
       keys: Object.fromEntries(
@@ -71,6 +73,7 @@ export function toRawConfig(config: KeyboardConfig): RawConfig {
   return {
     schemaVersion: Math.max(2, config.schemaVersion ?? 1),
     revision: config.revision ?? 0,
+    macCtrlShortcuts: config.macCtrlShortcuts ?? true,
     pages: config.pages.map((p) => ({
       name: p.name,
       keys: Object.fromEntries(

@@ -122,25 +122,25 @@ pub fn list_window_pin_states(app: tauri::AppHandle) -> Result<Vec<WindowPinStat
 }
 
 #[cfg(target_os = "macos")]
-fn prepare_pinned_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+pub(crate) fn prepare_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
+    use crate::main_window_control::{ns_window, run_on_main_thread_sync};
+    use objc2_app_kit::NSWindowCollectionBehavior;
 
-    win.set_visible_on_all_workspaces(true)
-        .map_err(|e| e.to_string())?;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    let ns_window =
-        unsafe { ns_window.as_ref() }.ok_or_else(|| "window ns_window is null".to_string())?;
-    let behavior = ns_window.collectionBehavior()
-        | NSWindowCollectionBehavior::CanJoinAllSpaces
-        | NSWindowCollectionBehavior::FullScreenAuxiliary
-        | NSWindowCollectionBehavior::Stationary;
-    ns_window.setCollectionBehavior(behavior);
-    Ok(())
+    run_on_main_thread_sync(win, |win| {
+        win.set_visible_on_all_workspaces(true)
+            .map_err(|e| e.to_string())?;
+        let window = ns_window(win)?;
+        let behavior = window.collectionBehavior()
+            | NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Stationary;
+        window.setCollectionBehavior(behavior);
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn prepare_pinned_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn prepare_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
@@ -187,7 +187,7 @@ pub fn apply_window_pin_state(
     apply_always_on_top(&win, state.pinned)?;
 
     if state.pinned {
-        prepare_pinned_window_for_current_space(&win)?;
+        prepare_window_for_current_space(&win)?;
     }
 
     Ok(state)
@@ -208,7 +208,7 @@ pub async fn set_window_pin_state(
         if let Some(win) = operation_app.get_webview_window(&label) {
             apply_always_on_top(&win, pinned)?;
             if pinned {
-                prepare_pinned_window_for_current_space(&win)?;
+                prepare_window_for_current_space(&win)?;
             }
         } else if label != "pet" {
             return Err(format!("window not found: {label}"));

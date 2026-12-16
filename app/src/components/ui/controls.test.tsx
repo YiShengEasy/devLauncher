@@ -68,7 +68,7 @@ it("routes desktop forms through the shared component library", () => {
   const sources = import.meta.glob<string>(["../../**/*.tsx", "!../../**/*.test.tsx"], {
     eager: true, query: "?raw", import: "default",
   });
-  const exceptions = /\/(?:controls|MacWindowControls|WindowPinButton|PetEntryApp|PetRadialMenu|BrowserPreviewApp|UiAuditPreviewApp)\.tsx$/;
+  const exceptions = /\/(?:controls|MacWindowControls|PetEntryApp|PetRadialMenu|BrowserPreviewApp|UiAuditPreviewApp)\.tsx$/;
   const nativeControls = Object.entries(sources)
     .filter(([path, code]) => !exceptions.test(path) && /<(?:button|input|select|textarea)\b/.test(code))
     .map(([path]) => path);

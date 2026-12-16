@@ -114,7 +114,7 @@ pub fn capabilities_for(platform: Platform) -> PlatformCapabilities {
         supports_ocr: matches!(platform, Platform::Windows | Platform::Macos),
         supports_wsl: platform == Platform::Windows,
         preferred_shortcut_modifier: if platform == Platform::Macos {
-            "Cmd+Opt".to_string()
+            "Ctrl".to_string()
         } else {
             "Ctrl+Alt".to_string()
         },
@@ -348,7 +348,7 @@ mod tests {
         assert!(!caps.supports_windows_ocr);
         assert!(caps.supports_ocr);
         assert!(!caps.supports_wsl);
-        assert_eq!(caps.preferred_shortcut_modifier, "Cmd+Opt");
+        assert_eq!(caps.preferred_shortcut_modifier, "Ctrl");
     }
 
     #[test]

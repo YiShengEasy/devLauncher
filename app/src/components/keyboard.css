@@ -23,9 +23,18 @@
 .keyboard-brand strong { font-size: var(--dl-title); font-weight: 650; letter-spacing: -.025em; }
 .keyboard-brand span { margin-left: 4px; color: var(--dl-muted); font-size: var(--dl-font-size-sm); }
 .keyboard-actions { gap: 10px; }
+/* Keep hit targets and icon rasterization stable over the glass background. */
+:is(.keyboard-actions, .keyboard-pages) button, button.keyboard-key {
+  filter: none;
+  transform: none;
+}
+:is(.keyboard-actions, .keyboard-pages) button > svg { pointer-events: none; }
+.keyboard-actions button:hover > svg { color: #fff; }
+.keyboard-actions > .dl-button:hover { border-color: #ffffff42; }
+.keyboard-actions > .dl-button:active, .keyboard-pages button:active { background-color: var(--dl-highlight); }
 .keyboard-actions > .dl-button { height: 34px; border-radius: 9px; border-color: #ffffff1f; }
 .keyboard-actions .keyboard-workbench { color: #d5edff; border-color: #7dd3fc4d; background: #38bdf81c; }
-.keyboard-actions .keyboard-workbench:hover { background: #38bdf838; }
+.keyboard-actions .keyboard-workbench:hover { background: #38bdf838; border-color: #7dd3fc80; }
 .keyboard-divider { width: 1px; height: 18px; background: var(--dl-border); margin-inline: 6px; }
 .keyboard-pages {
   flex: 0 0 46px;
@@ -169,7 +178,6 @@
 .keyboard-key[data-hover="true"], .keyboard-key:focus-visible {
   border-color: #92c6ff9c;
   background-color: rgb(95 152 225 / 17%);
-  transform: translateY(-2px);
 }
 .keyboard-key[data-hover="true"] .key-legend { color: #edf6ff; }
 .keyboard-key:active:not([data-source="true"]) { transform: scale(.975); transition-duration: 50ms; }

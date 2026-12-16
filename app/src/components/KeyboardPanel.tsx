@@ -5,7 +5,7 @@ import { ACTION_TYPE_META, KEY_ROWS, type KeyId, type KeyMap } from "@/types/act
 import { KeyCell, KeyFace } from "./KeyCell";
 import { nextKeyboardHoverKey } from "./keyboardHoverState";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
-import { isMacPlatform } from "@/platform/shortcuts";
+import { bindingModifier } from "@/platform/shortcuts";
 
 interface KeyboardPanelProps {
   keys: KeyMap;
@@ -25,7 +25,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
   const grid = useRef<HTMLDivElement>(null);
   const dragged = useRef(false);
   const cancel = useRef<(() => void) | null>(null);
-  const { swapKeys, activePageIndex, theme } = useKeyboardStore();
+  const { swapKeys, activePageIndex, theme, config } = useKeyboardStore();
+  const modifier = bindingModifier(navigator.platform, config?.macCtrlShortcuts);
   const labels = theme.showKeyLabels;
   // Follow the rendered key dimensions, including when the screen caps a large preference.
   const iconSize = Math.max(16, Math.min(
@@ -128,7 +129,7 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
         : current && !action ? <span>单击绑定动作</span>
         : <div className="keyboard-hints">
           <span>单击执行</span>
-          <span><kbd>{isMacPlatform() ? "⌘ ⌥" : "Alt"}</kbd> + 按键后台执行</span>
+          <span><kbd>{modifier} + {current ?? "按键"}</kbd>后台执行</span>
           <span>右键编辑</span><span>拖动换位</span>
         </div>}
     </footer>

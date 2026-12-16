@@ -26,11 +26,11 @@ export function MinimizeIcon(props: IconProps) {
   );
 }
 
-export function PinIcon(props: IconProps) {
+export function PinIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
   return (
-    <IconBase {...props} strokeWidth={1.9}>
-      <path d="M8 4h8l-1 5 4 4v2H5v-2l4-4L8 4z" strokeLinejoin="round" />
-      <path d="M12 15v6" strokeLinecap="round" />
+    <IconBase {...withIconColor(props, iconColors.pin)}>
+      <path d="M14 3l7 7-6 4-1 5-9-9 5-1 4-6Z" fill={filled ? "currentColor" : "none"} />
+      <path d="M9.5 14.5 3 21" />
     </IconBase>
   );
 }

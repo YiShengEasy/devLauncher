@@ -436,6 +436,22 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         Ok(())
     }
 
+    fn check_pinned(win: &tauri::WebviewWindow) -> Result<()> {
+        use crate::main_window_control::{ns_window, run_on_main_thread_sync};
+        use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
+
+        check(win.is_always_on_top()?, "window did not restore pin")?;
+        run_on_main_thread_sync(win, |win| {
+            let flags =
+                Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary | Behavior::Stationary;
+            if !ns_window(win)?.collectionBehavior().contains(flags) {
+                return Err(format!("{} missing pinned space behavior", win.label()));
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     fn check_windows(app: &AppHandle) -> Result<()> {
         use crate::builtins::*;
         type Toggle = fn(AppHandle) -> std::result::Result<(), String>;
@@ -447,6 +463,17 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
             ("totp", totp::toggle_totp_window),
             ("terminal", terminal::toggle_terminal_window),
         ];
+        // Match async IPC with a previously pinned token window on first creation.
+        check(
+            objc2::MainThreadMarker::new().is_none(),
+            "expected worker thread",
+        )?;
+        let dir = app.path().app_data_dir()?;
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            dir.join("window-pin-states.json"),
+            r#"{"windows":{"totp":true}}"#,
+        )?;
         for (label, toggle) in tools {
             check(
                 app.get_webview_window(label).is_none(),
@@ -455,6 +482,11 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
             toggle(app.clone())?;
             let win = app.get_webview_window(label).ok_or("window not created")?;
             check(win.is_visible()?, "first show failed")?;
+            if label == "totp" {
+                check_pinned(&win)?;
+            } else {
+                check(!win.is_always_on_top()?, "unexpected default pin")?;
+            }
             let id = win.ns_window()? as usize;
             toggle(app.clone())?;
             check(!win.is_visible()?, "hide failed")?;
@@ -464,6 +496,10 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
                 reopened.is_visible()? && reopened.ns_window()? as usize == id,
                 "window not reused",
             )?;
+            if label == "totp" {
+                check_pinned(&reopened)?;
+                println!("PASS pinned token window restored on first show and reuse");
+            }
             toggle(app.clone())?;
             println!("PASS lazy create, hide, reuse {label}");
         }

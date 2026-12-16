@@ -446,6 +446,8 @@ impl Default for PetCodexConfig {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct KeyboardConfig {
+    #[serde(default = "default_true", rename = "macCtrlShortcuts")]
+    pub mac_ctrl_shortcuts: bool,
     #[serde(default = "default_schema_version", rename = "schemaVersion")]
     pub schema_version: u32,
     #[serde(default)]
