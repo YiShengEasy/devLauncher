@@ -40,11 +40,16 @@ export function getGlobalShortcutLabels(platform = navigator.platform): GlobalSh
   };
 }
 
-export function keyIdToShortcut(keyId: string, platform = navigator.platform): string {
+export function bindingModifier(platform = navigator.platform, macCtrlShortcuts = true): string {
+  if (!isMacPlatform(platform)) return "Alt";
+  return macCtrlShortcuts ? "Ctrl" : "⌘ ⌥";
+}
+
+export function keyIdToShortcut(keyId: string, platform = navigator.platform, macCtrlShortcuts = true): string {
   const normalizedKey = keyId.toUpperCase();
   const keyPart = /^\d$/.test(normalizedKey) ? `Digit${normalizedKey}` : `Key${normalizedKey}`;
-  if (isMacPlatform(platform)) {
+  if (isMacPlatform(platform) && !macCtrlShortcuts) {
     return `CommandOrControl+Option+${keyPart}`;
   }
-  return `Alt+${keyPart}`;
+  return `${bindingModifier(platform, macCtrlShortcuts)}+${keyPart}`;
 }

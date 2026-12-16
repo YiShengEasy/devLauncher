@@ -5,77 +5,92 @@ mod macos {
     use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     const DOUBLE_CONTROL_WINDOW_SECONDS: f64 = 0.35;
     const LEFT_CONTROL_KEY_CODE: u16 = 59;
     const RIGHT_CONTROL_KEY_CODE: u16 = 62;
 
+    #[derive(Default)]
     struct ControlTapState {
-        last_tap_timestamp: Option<f64>,
-        control_down: bool,
+        pressed_at: Option<f64>,
+        last_tap: Option<f64>,
     }
 
     impl ControlTapState {
-        fn register_control_press(&mut self, timestamp: f64) -> bool {
-            if self.control_down {
+        fn cancel(&mut self) {
+            *self = Self::default();
+        }
+
+        // Wait for release: a second press may still become Ctrl + another key.
+        fn control_changed(&mut self, down: bool, now: f64) -> bool {
+            if down {
+                if self.pressed_at.is_some() {
+                    self.cancel();
+                } else {
+                    self.pressed_at = Some(now);
+                }
                 return false;
             }
 
-            self.control_down = true;
-            let is_double_tap = self
-                .last_tap_timestamp
-                .map(|last| timestamp - last <= DOUBLE_CONTROL_WINDOW_SECONDS)
-                .unwrap_or(false);
-
-            self.last_tap_timestamp = if is_double_tap { None } else { Some(timestamp) };
-            is_double_tap
-        }
-
-        fn register_control_release(&mut self) {
-            self.control_down = false;
+            let Some(start) = self.pressed_at.take() else {
+                return false;
+            };
+            let window = 0.0..=DOUBLE_CONTROL_WINDOW_SECONDS;
+            if !window.contains(&(now - start)) {
+                self.cancel();
+                return false;
+            }
+            if self
+                .last_tap
+                .is_some_and(|last| window.contains(&(now - last)))
+            {
+                self.last_tap = None;
+                return true;
+            }
+            self.last_tap = Some(now);
+            false
         }
     }
 
     static EVENT_MONITORS_INSTALLED: AtomicBool = AtomicBool::new(false);
+    static CONTROL_TAPS: Mutex<ControlTapState> = Mutex::new(ControlTapState {
+        pressed_at: None,
+        last_tap: None,
+    });
 
-    fn is_control_key_code(key_code: u16) -> bool {
-        key_code == LEFT_CONTROL_KEY_CODE || key_code == RIGHT_CONTROL_KEY_CODE
+    // Registered global shortcuts can consume the key-down event before AppKit sees it.
+    pub(crate) fn cancel_control_tap() {
+        if let Ok(mut state) = CONTROL_TAPS.lock() {
+            state.cancel();
+        }
     }
 
-    fn control_without_other_shortcut_modifiers(flags: NSEventModifierFlags) -> bool {
-        flags.contains(NSEventModifierFlags::Control)
-            && !flags.intersects(
+    fn handle_control_event(event: NonNull<NSEvent>, app: &tauri::AppHandle) {
+        let event = unsafe { event.as_ref() };
+        // Only modifier events need a key code. Other input just breaks the gesture.
+        if event.r#type() != NSEventType::FlagsChanged
+            || !matches!(
+                event.keyCode(),
+                LEFT_CONTROL_KEY_CODE | RIGHT_CONTROL_KEY_CODE
+            )
+            || event.modifierFlags().intersects(
                 NSEventModifierFlags::Shift
                     | NSEventModifierFlags::Option
-                    | NSEventModifierFlags::Command,
+                    | NSEventModifierFlags::Command
+                    | NSEventModifierFlags::Function,
             )
-    }
-
-    fn handle_control_event(
-        event: NonNull<NSEvent>,
-        app: &tauri::AppHandle,
-        state: &Arc<Mutex<ControlTapState>>,
-    ) {
-        let event = unsafe { event.as_ref() };
-        if !is_control_key_code(event.keyCode()) {
+        {
+            cancel_control_tap();
             return;
         }
 
-        let flags = event.modifierFlags();
-        let is_control_press = control_without_other_shortcut_modifiers(flags);
-        let should_toggle = {
-            let Ok(mut state) = state.lock() else {
-                return;
-            };
-            if is_control_press {
-                state.register_control_press(event.timestamp())
-            } else {
-                state.register_control_release();
-                false
-            }
-        };
-
+        let down = event
+            .modifierFlags()
+            .contains(NSEventModifierFlags::Control);
+        let should_toggle = CONTROL_TAPS
+            .lock()
+            .is_ok_and(|mut state| state.control_changed(down, event.timestamp()));
         if should_toggle {
             let _ = entries::toggle_keyboard_window(app.clone());
         }
@@ -86,35 +101,27 @@ mod macos {
             return;
         }
 
-        let state = Arc::new(Mutex::new(ControlTapState {
-            last_tap_timestamp: None,
-            control_down: false,
-        }));
-
+        let mask = NSEventMask::FlagsChanged
+            | NSEventMask::KeyDown
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown
+            | NSEventMask::OtherMouseDown;
         let global_app = app.clone();
-        let global_state = Arc::clone(&state);
         let global_block = RcBlock::new(move |event: NonNull<NSEvent>| {
-            handle_control_event(event, &global_app, &global_state);
+            handle_control_event(event, &global_app);
         });
 
-        let global_monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
-            NSEventMask::from_type(NSEventType::FlagsChanged),
-            &global_block,
-        );
+        let global_monitor =
+            NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global_block);
 
         let local_app = app.clone();
-        let local_state = Arc::clone(&state);
         let local_block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-            handle_control_event(event, &local_app, &local_state);
+            handle_control_event(event, &local_app);
             event.as_ptr()
         });
 
-        let local_monitor = unsafe {
-            NSEvent::addLocalMonitorForEventsMatchingMask_handler(
-                NSEventMask::from_type(NSEventType::FlagsChanged),
-                &local_block,
-            )
-        };
+        let local_monitor =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local_block) };
 
         if let Some(monitor) = global_monitor {
             std::mem::forget(monitor);
@@ -124,8 +131,53 @@ mod macos {
         }
         EVENT_MONITORS_INSTALLED.store(true, Ordering::Relaxed);
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::ControlTapState;
+
+        fn tap(state: &mut ControlTapState, start: f64) -> bool {
+            assert!(!state.control_changed(true, start));
+            state.control_changed(false, start + 0.05)
+        }
+
+        #[test]
+        fn toggles_once_on_second_clean_release() {
+            let mut state = ControlTapState::default();
+            assert!(!tap(&mut state, 0.0));
+            assert!(tap(&mut state, 0.2));
+            assert!(!state.control_changed(false, 0.26));
+            assert!(!tap(&mut state, 0.3));
+        }
+
+        #[test]
+        fn shortcuts_and_intervening_input_break_the_gesture() {
+            let mut state = ControlTapState::default();
+            assert!(!tap(&mut state, 0.0));
+            for start in [0.1, 0.2] {
+                assert!(!state.control_changed(true, start));
+                state.cancel();
+                assert!(!state.control_changed(false, start + 0.05));
+            }
+            assert!(!tap(&mut state, 0.3));
+            state.cancel();
+            assert!(!tap(&mut state, 0.4));
+            assert!(tap(&mut state, 0.5));
+        }
+
+        #[test]
+        fn long_holds_and_slow_pairs_do_not_toggle() {
+            let mut state = ControlTapState::default();
+            assert!(!state.control_changed(true, 0.0));
+            assert!(!state.control_changed(false, 0.6));
+            assert!(!tap(&mut state, 0.7));
+            assert!(!tap(&mut state, 1.2));
+        }
+    }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use macos::cancel_control_tap;
 #[cfg(target_os = "macos")]
 pub use macos::setup;
 

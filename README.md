@@ -35,12 +35,14 @@ DevLauncher 是一个常驻后台的桌面效率启动器。它用 Tauri 2 + Rea
 | macOS | `Option+K` | 打开搜索。 |
 | macOS | `Option+V` | 打开剪贴板历史。 |
 | macOS | `Option+P` | 呼出/隐藏桌面宠物。 |
-| macOS | `Cmd+Opt+<key>` | 触发当前页面对应按键绑定。 |
+| macOS | `Ctrl+字母或数字` | 在后台执行当前页对应的键位绑定。 |
 | Windows/Linux | `Ctrl+Alt+J` | 呼出/隐藏虚拟键盘。 |
 | Windows/Linux | `Ctrl+Alt+K` | 打开搜索。 |
 | Windows/Linux | `Ctrl+Alt+V` | 打开剪贴板历史。 |
 | Windows/Linux | `Ctrl+Alt+P` | 呼出/隐藏电子宠物。 |
 | Windows/Linux | `Alt+<key>` | 触发当前页面对应按键绑定。 |
+
+macOS 默认仅为当前页已绑定的键注册两键快捷键。绑定 C、D 等键会占用终端的 `Ctrl+C`、`Ctrl+D` 等组合。可在「设置 → 入口 → 虚拟键盘与搜索」关闭「使用 Ctrl 两键快捷键」，改用 `Cmd+Option+按键`。
 
 虚拟键盘聚焦时还支持 `Tab` / `Shift+Tab` 切换页面。多数工具窗口支持 `Esc` 关闭或取消当前操作。
 

@@ -87,6 +87,20 @@
 .dl-button:where([data-variant="secondary"],[data-variant="ghost"]):where(:hover:not(:disabled),[aria-pressed="true"]) {
   background: var(--dl-control-hover);
 }
+.dl-button.window-pin-button {
+  filter: none;
+  transform: none;
+}
+.window-pin-button[data-density="compact"] {
+  --dl-control-height: 24px;
+  width: var(--dl-control-height);
+  padding: 0;
+}
+.dl-button.window-pin-button[aria-pressed="true"] {
+  background: var(--dl-highlight);
+  border-color: color-mix(in srgb, var(--dl-focus) 55%, transparent);
+}
+.window-pin-button:hover > svg { color: var(--dl-text); }
 .dl-field:where(:not([data-density="plain"],:disabled)):hover { border-color: color-mix(in srgb, var(--dl-text) 35%, transparent); }
 :where(.dl-field, .dl-button):disabled { opacity: .48; cursor: default; }
 :where(.dl-button, .dl-field):focus-visible,

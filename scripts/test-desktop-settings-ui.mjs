@@ -8,7 +8,7 @@ const dist = resolve(process.argv[2] ?? "app/dist");
 const origin = "https://desktop.invalid";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 try {
-  const page = await browser.newPage({ viewport: { width: 1160, height: 648 }, reducedMotion: "reduce", serviceWorkers: "block" });
+  const page = await browser.newPage({ viewport: { width: 1160, height: 648 }, reducedMotion: "no-preference", serviceWorkers: "block" });
   page.setDefaultTimeout(4500);
   const errors = [];
   page.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
@@ -19,6 +19,7 @@ try {
     return route.fulfill({ path: file });
   });
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     const label = new URLSearchParams(location.search).get("view") || "main";
     let config = JSON.parse(localStorage.getItem("demo") ?? '{"pages":[{"name":"开发","keys":{}}]}');
     let snapshot = { tokens: [{ id: "a", name: "演示账号" }], revision: "1" };
@@ -41,6 +42,7 @@ try {
         switch (cmd) {
           case "load_config": return structuredClone(config);
           case "get_window_pin_state": return { label, supported: true, pinned: false };
+          case "set_window_pin_state": return { label: args.label, supported: true, pinned: args.pinned };
           case "plugin:event|listen":
             if (args.event === "open-settings") settingsHandler = args.handler;
             if (args.event === "totp-restored") restoreHandler = args.handler;
@@ -80,6 +82,46 @@ try {
     });
   };
   await page.goto(origin + "/index.html");
+  // Reduced motion hides the key lift and shortens the global filter transition.
+  await button("置顶").waitFor();
+  await page.locator("button.keyboard-key").first().waitFor();
+  await page.mouse.move(2, 2);
+  await page.waitForFunction(() => {
+    const shell = document.querySelector(".keyboard-shell");
+    return shell.style.opacity === "1" && new DOMMatrix(getComputedStyle(shell).transform).isIdentity;
+  });
+  const controls = await page.locator(".keyboard-actions button, .keyboard-pages button").all();
+  for (const target of [...controls, page.locator("button.keyboard-key").first()]) {
+    const before = await target.boundingBox();
+    const x = Math.floor(before.x + before.width / 2);
+    const y = Math.ceil(before.y + before.height) - 1;
+    await page.mouse.move(x, y);
+    await target.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(animation => animation.finished));
+    });
+    await page.mouse.move(x + 1, y);
+    const name = await target.getAttribute("title") ?? "keyboard key";
+    assert.deepEqual(await target.boundingBox(), before, name + " moved on hover");
+    assert.equal(await target.evaluate(el => el.matches(":hover")), true, name + " lost hover");
+    assert.equal(await target.evaluate(el => getComputedStyle(el).filter), "none", name + " changed filter");
+  }
+  console.log("PASS stable keyboard toolbar and key edges on hover");
+  const pin = button("置顶");
+  const settingsBox = await button("设置").boundingBox();
+  const pinBox = await pin.boundingBox();
+  assert.equal(pinBox.width, settingsBox.width);
+  assert.equal(pinBox.height, settingsBox.height);
+  assert.equal(pinBox.y, settingsBox.y);
+  assert.equal(await pin.getAttribute("aria-pressed"), "false");
+  await pin.click();
+  await page.locator('.window-pin-button[aria-pressed="true"][title="取消置顶"]').waitFor();
+  assert.deepEqual(await pin.boundingBox(), pinBox);
+  assert.equal(await pin.locator("path").first().getAttribute("fill"), "currentColor");
+  await pin.click();
+  await page.locator('.window-pin-button[aria-pressed="false"]').waitFor();
+  assert.equal(await pin.locator("path").first().getAttribute("fill"), "none");
+  console.log("PASS pin alignment, active and inactive states");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await button("设置").click();
   const size = page.getByRole("group", { name: "键盘大小" });
   const slider = size.getByRole("slider", { name: "自定义键盘大小" });
@@ -99,6 +141,22 @@ try {
   await page.reload();
   await button("设置").click();
   assert.equal(await slider.inputValue(), String(saved));
+  await button("入口").click();
+  const twoKeys = page.getByRole("switch", { name: "使用 Ctrl 两键快捷键" });
+  assert.equal(await twoKeys.getAttribute("aria-checked"), "true");
+  await twoKeys.click();
+  await page.waitForFunction(() => JSON.parse(localStorage.demo).macCtrlShortcuts === false);
+  await page.reload();
+  await page.locator(".keyboard-hints kbd").filter({ hasText: "⌘ ⌥ + 按键" }).waitFor();
+  await button("设置").click();
+  await button("入口").click();
+  assert.equal(await twoKeys.getAttribute("aria-checked"), "false");
+  await twoKeys.click();
+  await page.waitForFunction(() => JSON.parse(localStorage.demo).macCtrlShortcuts === true);
+  await button("关闭设置").click();
+  await page.locator(".keyboard-hints kbd").filter({ hasText: "Ctrl + 按键" }).waitFor();
+  console.log("PASS macOS Ctrl shortcuts, legacy preference and reload");
+  await button("设置").click();
   await page.evaluate(() => window.openAccounts());
   await page.getByText("Chrome 自动填入设置").click();
   await page.getByText("com.devlauncher.webaccounts", { exact: true }).waitFor();
@@ -110,6 +168,7 @@ try {
   await page.setViewportSize({ width: 400, height: 560 });
   await page.goto(origin + "/index.html?view=totp");
   await page.getByText("123 456").waitFor();
+  assert.equal((await pin.boundingBox()).width, 24);
   await page.getByText("令牌密钥随云端快照上传和恢复").waitFor();
   await shot("tokens");
   await button("编辑 演示账号").click();

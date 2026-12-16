@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bindingModifier,
   getGlobalShortcutLabels,
   getGlobalShortcuts,
   isMacPlatform,
@@ -25,23 +26,26 @@ describe("shortcut platform mapping", () => {
     expect(keyIdToShortcut("1", "Win32")).toBe("Alt+Digit1");
   });
 
-  it("uses double Control for keyboard mode on macOS while keeping key shortcuts", () => {
+  it("uses Control for macOS bindings and keeps Option entry shortcuts", () => {
     expect(getGlobalShortcuts("MacIntel")).toEqual({
       keyboard: "DoubleControl",
       clipboard: "Option+V",
       search: "Option+K",
       pet: "Option+P",
     });
-    expect(keyIdToShortcut("Q", "MacIntel")).toBe("CommandOrControl+Option+KeyQ");
-    expect(keyIdToShortcut("1", "MacIntel")).toBe("CommandOrControl+Option+Digit1");
+    expect(keyIdToShortcut("Q", "MacIntel")).toBe("Ctrl+KeyQ");
+    expect(keyIdToShortcut("1", "MacIntel")).toBe("Ctrl+Digit1");
   });
 
-  it("keeps direct virtual-key shortcuts separate from macOS fixed actions", () => {
-    expect(keyIdToShortcut("J", "MacIntel")).toBe("CommandOrControl+Option+KeyJ");
-    expect(keyIdToShortcut("K", "MacIntel")).toBe("CommandOrControl+Option+KeyK");
-    expect(keyIdToShortcut("P", "MacIntel")).toBe("CommandOrControl+Option+KeyP");
-    expect(keyIdToShortcut("V", "MacIntel")).toBe("CommandOrControl+Option+KeyV");
-    expect(keyIdToShortcut("p", "MacIntel")).toBe("CommandOrControl+Option+KeyP");
+  it("uses two keys even for macOS fixed entry letters and allows opting out", () => {
+    for (const key of ["J", "K", "p", "V"]) {
+      expect(keyIdToShortcut(key, "MacIntel")).toBe(`Ctrl+Key${key.toUpperCase()}`);
+    }
+    expect(bindingModifier("MacIntel")).toBe("Ctrl");
+    expect(bindingModifier("MacIntel", false)).toBe("⌘ ⌥");
+    expect(keyIdToShortcut("q", "MacIntel", false)).toBe("CommandOrControl+Option+KeyQ");
+    expect(keyIdToShortcut("5", "MacIntel", false)).toBe("CommandOrControl+Option+Digit5");
+    expect(bindingModifier("Win32", false)).toBe("Alt");
   });
 
   it("returns readable labels for settings text", () => {

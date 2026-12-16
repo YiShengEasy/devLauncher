@@ -46,7 +46,9 @@ fn open_tool(app: &tauri::AppHandle, label: &str, toggle: bool) -> Result<(), St
                 .map_err(|e| e.to_string())?
         }
     };
-    let _ = crate::window_pinning::apply_window_pin_state(app, label);
+    if let Err(error) = crate::window_pinning::apply_window_pin_state(app, label) {
+        eprintln!("Failed to restore pin for {label}: {error}");
+    }
     window.unminimize().map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())

@@ -1,5 +1,6 @@
 import { Button } from "./ui/controls";
 import { MacWindowControls } from "./MacWindowControls";
+import { WindowPinButton } from "./WindowPinButton";
 import { SettingsIcon, WorkbenchIcon } from "@/icons";
 import { SearchIcon } from "@/icons/entryIcons";
 
@@ -12,7 +13,7 @@ interface KeyboardHeaderProps {
   showPin?: boolean;
 }
 
-export function KeyboardHeader({ onWorkbench, onSearch, onSettings, onClose, onMinimize, showPin }: KeyboardHeaderProps) {
+export function KeyboardHeader({ onWorkbench, onSearch, onSettings, onClose, onMinimize, showPin = true }: KeyboardHeaderProps) {
   return (
     <header className="keyboard-header" data-tauri-drag-region>
       <div className="keyboard-brand" data-tauri-drag-region>
@@ -31,11 +32,12 @@ export function KeyboardHeader({ onWorkbench, onSearch, onSettings, onClose, onM
         <Button title="设置" aria-label="设置" onClick={onSettings}>
           <SettingsIcon size={18} decorative />
         </Button>
+        {showPin && <WindowPinButton density="regular" />}
         <span className="keyboard-divider"/>
         <MacWindowControls
           onClose={onClose}
           onMinimize={onMinimize}
-          showPin={showPin}
+          showPin={false}
           closeTitle="隐藏到托盘"
           minimizeTitle="最小化"
         />

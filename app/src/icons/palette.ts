@@ -32,6 +32,7 @@ export const iconColors = {
   pet: "#f9a8d4",
 
   settings: "#93c5fd",
+  pin: "#93c5fd",
   add: "#34d399",
   rename: "#fbbf24",
   delete: "#fb7185",

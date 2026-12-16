@@ -458,6 +458,19 @@ export function SettingsPanel({
     }
   }
 
+  async function updateMacCtrlShortcuts(macCtrlShortcuts: boolean) {
+    if (!config) return;
+    setSavingEntry(true);
+    setEntryError("");
+    try {
+      await persistKeyboardEdit(config, { ...config, macCtrlShortcuts });
+    } catch (error) {
+      setEntryError(`保存后台快捷键失败，${String(error)}`);
+    } finally {
+      setSavingEntry(false);
+    }
+  }
+
   function entrySwitch(entry: keyof DesktopEntries, label: string) {
     return <Switch label={label} checked={desktopEntries?.[entry] ?? false}
       disabled={!desktopEntries || savingEntry} onCheckedChange={enabled => void updateDesktopEntry(entry, enabled)} />;
@@ -1023,6 +1036,18 @@ export function SettingsPanel({
                 <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
                   {shortcutLabels.keyboard} 打开虚拟键盘。按 {shortcutLabels.search} 搜索工具、按键绑定和最近动作。
                 </div>
+                {isMacPlatform() && <>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
+                    <strong>后台执行</strong>
+                    <Switch label="使用 Ctrl 两键快捷键" checked={config?.macCtrlShortcuts ?? true}
+                      disabled={!config || savingEntry} onCheckedChange={updateMacCtrlShortcuts} />
+                  </div>
+                  <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
+                    {config?.macCtrlShortcuts === false
+                      ? "按 ⌘ + ⌥ + 字母或数字执行当前页绑定。"
+                      : "按 Ctrl + 字母或数字执行当前页绑定。绑定 C、D 等键会占用终端的 Ctrl+C、Ctrl+D 等组合。关闭后改用 ⌘ + ⌥ + 按键。"}
+                  </div>
+                </>}
               </div>
               {entryError && <div role="alert" style={{ color: "#fca5a5", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>{entryError}</div>}
               {isMacPlatform() && (
