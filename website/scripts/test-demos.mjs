@@ -1,0 +1,289 @@
+// Run after npm run build. Playwright is only needed for this optional browser test.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const url = new URL('../dist/index.html',import.meta.url).href;
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+});
+const errors = [];
+
+async function load(width, touch = false) {
+  const page = await browser.newPage({
+    viewport:{width,height:900}, hasTouch:touch, reducedMotion:'reduce',
+  });
+  page.setDefaultTimeout(4500);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('requestfailed', request => errors.push(request.url()));
+  await page.goto(url);
+  assert(await page.evaluate(() => {
+    const links = [...document.querySelectorAll('a[href^="#"]')];
+    const controls = [...document.querySelectorAll('#notch button, #pad button, #folders button, #phone-nav button')];
+    const pad = document.querySelector('.key-shell').getBoundingClientRect();
+    const search = document.querySelector('.window').getBoundingClientRect();
+    const handset = document.querySelector('.handset').getBoundingClientRect();
+    const pairing = document.querySelector('#pairing').getBoundingClientRect();
+    return pad.width <= 649 && (innerWidth <= 820 || (pad.right < search.left && Math.abs(pad.top - search.top) < 2 &&
+      handset.left > pairing.right && handset.top < pairing.bottom && handset.bottom > pairing.top))
+      && document.documentElement.scrollWidth <= innerWidth
+      && links.every(a => document.querySelector(a.hash))
+      && controls.every(b => b.scrollWidth <= b.clientWidth + 2 && b.scrollHeight <= b.clientHeight + 2);
+  }), 'Layout and links at width ' + width);
+  return page;
+}
+
+async function tourControls() {
+  const page = await load(1280);
+  const click = selector => page.click(selector);
+  const text = selector => page.innerText(selector);
+  await click('[data-image="coast"]');
+  const wallpaper = await page.locator('#desktop').evaluate(el => getComputedStyle(el).backgroundImage);
+  assert(wallpaper.includes(new URL('./public/coast.svg',url).href));
+
+  await click('#samples button:nth-child(3)');
+  await click('#play');
+  await page.waitForSelector('#recent-file');
+  assert.match(await text('.success'),/接口文档.md/);
+  assert.match(await text('#companion'),/接口文档.md/);
+  await click('#recent-file');
+  assert.match(await text('#library-preview'),/接口文档.md/);
+  await click('#queries button');
+  assert.equal(await page.locator('#library-list .entry').count(),1);
+  await page.waitForSelector('#nav [href="#files"][aria-current]');
+  await click('[data-action="undo"]');
+  assert(await page.isHidden('#recent'));
+  assert.match(await text('#companion'),/Codex/);
+
+  await click('#nav [href="#keyboard"]');
+  await page.waitForSelector('#nav [href="#keyboard"][aria-current]');
+  await click('#platform button:last-child');
+  assert.match(await text('#search-combo'),/Ctrl.*Alt.*K/);
+  await click('#platform button:first-child');
+  assert.match(await text('#key-combo'),/双击/);
+  await page.dragAndDrop('#pad .clip','#pad [data-key="B"]');
+  assert.equal(await text('#key-demo-title button'),'B');
+  await click('#key-demo-title button');
+  assert.equal(await text('#filters [aria-pressed=true]'),'剪贴记录');
+  await click('#key-demo-title button:last-child');
+  assert.equal(await text('#filters [aria-pressed=true]'),'最近项目');
+
+  await click('#cases [data-case="组件库"]');
+  assert.match(await text('#case-title'),/版本不匹配/);
+  await click('#retry');
+  assert.match(await text('#case-title'),/就绪/);
+  await click('#cases [data-case="管理后台"]');
+  assert.match(await text('#log'),/依赖/);
+  await page.close();
+
+  const mobile = await load(390,true);
+  await mobile.tap('#menu');
+  await mobile.tap('#nav [href="#remote"]');
+  assert(await mobile.locator('#pairing').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+  await mobile.close();
+  console.log('Product preview, navigation and scene controls passed');
+}
+
+async function archiveByDrag(page) {
+  const file = page.locator('#samples button').first();
+  const source = await file.boundingBox();
+  await page.mouse.move(source.x + 12,source.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(source.x + 12,source.y - 15);
+  const drop = page.locator('[data-target="archive"]');
+  await drop.waitFor();
+  await drop.hover();
+  await page.mouse.up();
+  await page.waitForSelector('[data-action="mobile"]');
+  assert(await page.locator('[data-open="plan"]').count());
+}
+
+async function demo(touch) {
+  const p = await load(touch ? 390 : 1440,touch);
+  const click = selector => touch ? p.tap(selector) : p.click(selector);
+  const content = selector => p.locator(selector).innerText();
+
+  if (touch) {
+    await click('#menu');
+    await click('#nav a[href="#island"]');
+    assert(await p.locator('#nav').isHidden());
+    await click('#samples button');
+    await click('[data-target="archive"]');
+  } else {
+    await archiveByDrag(p);
+  }
+  await click('[data-action="mobile"]');
+  assert.match(await content('#pair-status'),/请用/);
+  await click('#scan');
+  assert.match(await content('#phone-body'),/实时共享/);
+  assert(await p.isHidden('#phone-nav [data-channel="files"]'));
+  await click('#file-permission');
+  await click('#grant-files');
+  assert(await p.isHidden('#file-permission'));
+  assert.match(await content('#phone-body'),/上线方案.pdf/);
+  await click('[data-back]');
+  await click('[data-view="archived"]');
+  await p.waitForSelector('[data-file="plan"]');
+  await click('[data-action="undo"]');
+  assert.equal(await p.locator('[data-file="plan"],[data-open="plan"]').count(),0);
+
+  for (const [mode,key] of [['temporary','temporary'],['favorite','favorite'],['project','project']]) {
+    await click('#samples button:nth-child(2)');
+    await click('[data-target="' + mode + '"]');
+    if (mode === 'project') await click('[data-project="商城前后端"]');
+    await click('[data-action="hub"]');
+    await click('[data-key="' + key + '"]');
+    await p.waitForSelector('[data-open="coast"]');
+  }
+
+  await click('#queries button');
+  assert.equal(await p.locator('#library-list .entry').count(),1);
+  await click('[data-open="review"]');
+  await click('#to-phone');
+  assert.match(await content('#phone-body'),/设计评审.pdf/);
+  await click('#library-preview button');
+  await click('[data-star="review"]');
+  await click('[data-back]');
+  await click('[data-view="favorite"]');
+  await p.fill('#phone-body input','评审');
+  assert.equal(await p.locator('#phone-list [data-file]').count(),1);
+  await click('#layout');
+  await p.fill('#file-query','不存在');
+  await click('#clear-query');
+  await click('#layout');
+  assert.equal(await p.locator('#library-list .entry').count(),7);
+
+  await click('#phone-nav [data-channel="codex"]');
+  await click('#history');
+  await click('#back-chat');
+  await click('#history');
+  await click('[data-thread="queued"]');
+  await click('.send');
+  assert.match(await content('#phone-body'),/已排队/);
+  await click('#history');
+  await click('[data-thread="codex"]');
+  assert.match(await content('#phone-body'),/实时共享/);
+
+  // Issuing a restricted code must not downgrade a device already paired.
+  await click('input[name="access"][value="只读"]');
+  await click('input[name="scope"][value="商城前后端"]');
+  assert(await p.isVisible('.send'));
+  await click('#to-camera');
+  assert.match(await content('.scanner'),/只读 · 商城前后端/);
+  await click('#scan');
+  assert.match(await content('#phone-body'),/只读/);
+  assert(await p.isHidden('.send'));
+  await click('#history');
+  assert.equal(await p.locator('.thread-link').count(),1);
+  await click('[data-thread="codex"]');
+  assert(await p.isHidden('#grants'));
+  await click('#disable-code');
+  assert(await p.isDisabled('#scan'));
+  assert.match(await content('#phone-body'),/8080/);
+  await click('#renew');
+  await click('#revoke');
+  assert(await p.isDisabled('#scan'));
+  assert.match(await content('#phone-body'),/授权已撤销/);
+  assert.doesNotMatch(await content('#phone-body'),/8080/);
+  await click('#guest');
+  await click('#phone-scan');
+  assert.match(await content('#phone-body'),/游客对话/);
+  assert(await p.isHidden('#phone-nav'));
+  assert(await p.isHidden('#history'));
+  await click('.send');
+  await p.getByText(/用半分钟介绍问题/).waitFor();
+  await click('#personal');
+  await click('input[name="devices"][value="1"]');
+  assert.match(await content('#phone-body'),/实时共享/);
+  assert(await p.isVisible('#phone-nav [data-channel="files"]'));
+  await click('#phone-nav [data-channel="files"]');
+  await click('#grant-files');
+  assert(await p.isHidden('#phone-list'));
+  assert(await p.isHidden('#phone-nav [data-channel="files"]'));
+  await click('#grant-buddy');
+  assert.match(await content('#phone-body'),/发布文案/);
+
+  assert.deepEqual(await p.locator('.key-row').evaluateAll(rows => rows.map(r => [...r.children].map(b => b.dataset.key).join(''))),
+    ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM']);
+  await click('#pages button:nth-child(2)');
+  await click('#pad [data-key="U"]');
+  await click('#binding button');
+  assert(await p.locator('#pad .terminal[data-key="U"]').count());
+  if (!touch) {
+    await p.dragAndDrop('#pad [data-key="U"]','#pad [data-key="I"]');
+    assert(await p.locator('#pad .terminal[data-key="I"]').count());
+  }
+  await click('#key-reset');
+  await click('#phone-nav [data-channel="buddy"]');
+  await click('.send');
+  await p.getByText('电脑留在家，文件随身带。').waitFor();
+  await click('#phone-nav [data-channel="codex"]');
+  await click('summary');
+  await click('.send');
+  await p.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
+  assert.match(await content('#services'),/8081/);
+  await click('.send');
+  await click('.again');
+  assert.match(await content('.thread'),/8080/);
+  await click('#retry');
+  assert.match(await content('#log'),/端口/);
+
+  await click('#pad .search');
+  await p.fill('#quick-query','商城');
+  assert.equal(await p.locator('#hits li').count(),1);
+  await p.keyboard.press('Enter');
+  await click('#retry');
+  assert.match(await content('#log'),/端口/);
+  await click('#retry');
+  assert.match(await content('#log'),/复验通过/);
+  await click('#pad .clip');
+  await click('#hits button');
+  assert.match(await content('#search-note'),/模拟复制/);
+  await p.focus('#quick-query');
+  await p.keyboard.press('Alt+Digit3');
+  await click('#hits li:last-child button');
+  assert.match(await content('#log'),/依赖/);
+
+  await click('.after-save [data-action="home"]');
+  await click('[data-action="record"]');
+  await click('.timer');
+  assert.match(await content('#island-output'),/已保存/);
+  await click('#island-output button');
+  await click('[data-action="fold"]');
+  if (touch) await click('#compact');
+  else {
+    await p.mouse.move(0,0);
+    await p.hover('#notch');
+  }
+  await p.waitForSelector('#island-panel .shortcuts');
+  await click('#play');
+  await p.waitForSelector('[data-action="undo"]');
+  await p.close();
+  console.log(touch ? 'Touch demos passed' : 'Desktop demos passed');
+}
+
+try {
+  for (const width of [320,768,834,1024]) {
+    const p = await load(width);
+    await p.close();
+  }
+  await tourControls();
+  await demo(false);
+  await demo(true);
+  const motion = await load(1280);
+  await motion.emulateMedia({reducedMotion:'no-preference'});
+  await motion.click('#phone-scan');
+  await motion.waitForSelector('#history');
+  assert.match(await motion.innerText('#connection'),/手机 1/);
+  await motion.click('#play');
+  await motion.waitForSelector('.flying');
+  await motion.waitForSelector('[data-action="undo"]');
+  await motion.click('[data-action="undo"]');
+  await motion.click('#retry');
+  await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
+  await motion.close();
+  assert.deepEqual(errors,[]);
+  console.log('Six layouts, animations and local assets passed');
+} finally {
+  await browser.close();
+}

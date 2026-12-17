@@ -1,494 +1,298 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      name="description"
-      content="DevLauncher 用虚拟键盘、工作流和项目工作台连接桌面动作、项目启动、服务状态与运行日志。"
-    />
-    <meta name="theme-color" content="#030712" />
-    <title>DevLauncher - 可绑定的桌面虚拟键盘</title>
-    <link rel="icon" href="./public/devlauncher-icon.png?v=2026071601" />
-    <link rel="stylesheet" href="./src/styles.css?v=2026071901" />
-  </head>
-  <body>
-    <div class="background" aria-hidden="true">
-      <div class="radial-field"></div>
-      <div class="aurora aurora-cyan"></div>
-      <div class="aurora aurora-violet"></div>
-      <div class="dot-grid"></div>
-      <div class="data-streams">
-        <span style="--left: 15%; --delay: 0s; --duration: 12s"></span>
-        <span style="--left: 35%; --delay: 4s; --duration: 15s"></span>
-        <span style="--left: 55%; --delay: 2s; --duration: 10s"></span>
-        <span style="--left: 75%; --delay: 7s; --duration: 14s"></span>
-        <span style="--left: 90%; --delay: 1s; --duration: 11s"></span>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevLauncher · 桌面启动器与手机远程会话</title>
+  <meta name="description" content="用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 和 WorkBuddy 会话。">
+  <link rel="icon" href="./public/devlauncher-icon.png">
+  <link rel="stylesheet" href="./src/styles.css?v=7">
+  <link rel="stylesheet" href="./src/desktop.css?v=7">
+  <link rel="stylesheet" href="./src/remote.css?v=7">
+  <link rel="stylesheet" href="./src/launcher.css?v=7">
+  <script defer src="./src/key-icons.js?v=7"></script>
+  <script defer src="./src/keyboard.js?v=7"></script>
+  <script defer src="./src/main.js?v=7"></script>
+  <script defer src="./src/files.js?v=7"></script>
+  <script defer src="./src/island.js?v=7"></script>
+  <script defer src="./src/pairing.js?v=7"></script>
+  <script defer src="./src/remote.js?v=7"></script>
+  <script defer src="./src/launcher.js?v=7"></script>
+  <script defer src="./src/guide.js?v=7"></script>
+</head>
+<body id="top">
+  <header class="site-header">
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="./public/devlauncher-icon.png" width="36" height="36" alt="">DevLauncher</a>
+      <nav aria-label="产品功能" id="nav">
+        <a href="#island">灵动岛</a>
+        <a href="#files">文件整理</a>
+        <a href="#remote">手机远程</a>
+        <a href="#keyboard">快捷启动</a>
+        <a href="#operations">项目工作台</a>
+      </nav>
+      <div class="bar-links">
+        <a class="git" href="https://github.com/YiShengEasy/devLauncher" aria-label="GitHub 仓库"><i data-icon="git"></i>GitHub</a>
+        <a class="download" href="#downloads">下载<i data-icon="download"></i></a>
+        <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="展开或收起导航"><i data-icon="menu"></i></button>
       </div>
     </div>
-
-    <header class="site-header">
-      <div class="header-inner">
-        <a class="brand" href="#top" aria-label="DevLauncher 首页">
-          <span class="brand-icon"><img src="./public/devlauncher-icon.png?v=2026071601" alt="" /></span>
-          <span>DevLauncher</span>
-        </a>
-        <nav class="nav-links" aria-label="主导航">
-          <a href="#keyboard">虚拟键盘</a>
-          <a href="#screenshot">截图</a>
-          <a href="#workflow">工作流</a>
-          <a href="#operations">项目工作台</a>
-          <a href="#ecosystem">插件</a>
-          <a href="./docs/DevLauncher产品说明书-v0.2.0.docx" download>产品说明书</a>
-          <a href="https://github.com/YiShengEasy/devLauncher">GitHub</a>
-        </nav>
-        <a class="download-mini" href="https://github.com/YiShengEasy/devLauncher/releases">Releases</a>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="intro wrap">
+        <h1>开发者的<span>桌面启动器<svg viewBox="0 0 194 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 11Q74 -1 190 6M32 12Q119 4 172 10"/></svg></span></h1>
+        <p>用 DevLauncher 一键启动应用和项目，把文件拖到 Mac 灵动岛归档。<br>手机扫码配对后，随时取文件、继续 Codex 或 WorkBuddy 会话。</p>
+        <div class="hero-actions">
+          <a class="primary" href="#downloads"><i data-icon="download"></i>下载 DevLauncher</a>
+          <button id="play"><i data-icon="play"></i>看灵动岛演示</button>
+        </div>
+        <small>适用于 macOS 和 Windows<a class="mobile-remote" href="#remote">体验手机远程 <i data-icon="arrow"></i></a></small>
       </div>
-    </header>
-
-    <main id="top">
-      <section class="hero-section">
-        <div class="hero-inner">
-          <div class="release-badge">
-            <span class="icon terminal-icon"></span>
-            <span>Windows x64 与 macOS Apple Silicon 版本已发布</span>
-          </div>
-
-          <h1>
-            <span class="gradient-title">DevLauncher</span>
-            <span>把高频动作绑定到一张虚拟键盘</span>
-          </h1>
-
-          <p class="hero-copy">
-            双击 Control 或使用全局快捷键唤起真实的 DevLauncher 虚拟键盘，把应用、文件夹、网址、SSH、脚本、内置工具和插件动作放到最顺手的位置。
-          </p>
-
-          <div class="hero-actions">
-            <a class="primary-action" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.2.0/DevLauncher_0.2.0_x64-setup.exe">下载 Windows 安装包<span>→</span></a>
-            <a class="secondary-action" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.2.0/DevLauncher_0.2.0_aarch64.dmg">下载 macOS DMG</a>
-            <a class="secondary-action" href="https://github.com/YiShengEasy/devLauncher/releases"><span class="icon search-icon"></span>全部版本</a>
-          </div>
-
-          <section class="keyboard-demo" aria-label="虚拟键盘演示">
-            <div class="glow-edge"></div>
-            <div class="keyboard-window">
-              <div class="launcher-preview-header">
-                <div class="launcher-brand-block">
-                  <button class="launcher-logo-button" type="button" aria-label="键盘模式">
-                    <img src="./public/devlauncher-icon.png?v=2026071601" alt="" />
-                  </button>
-                  <strong>DevLauncher</strong>
-                  <span></span>
-                  <p>一键启动你的开发工作流</p>
-                </div>
-                <div class="launcher-toolbar" aria-hidden="true">
-                  <button class="launcher-search-button" type="button"><span class="icon search-icon"></span>搜索</button>
-                  <button class="launcher-icon-button" type="button">⚙</button>
-                  <i></i>
-                  <button class="launcher-pin-button" type="button" aria-label="置顶" title="置顶">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M8 4h8l-1 5 4 4v2H5v-2l4-4L8 4z"></path>
-                      <path d="M12 15v6"></path>
-                    </svg>
-                  </button>
-                  <div class="launcher-window-controls"><span></span><span></span></div>
-                </div>
-              </div>
-              <div class="launcher-tabs" aria-hidden="true">
-                <button class="is-active" type="button">开发</button>
-                <button type="button">网站</button>
-                <button type="button">程序启动</button>
-                <button class="add-tab" type="button">+</button>
-              </div>
-              <div class="keyboard-operation-strip" aria-label="虚拟键盘操作演示">
-                <kbd>Double Ctrl</kbd>
-                <div class="operation-typed-line">
-                  <span id="typedText"></span><i></i>
-                </div>
-              </div>
-              <div class="keyboard-stage">
-                <div class="keyboard-board" id="keyboardBoard" aria-hidden="true"></div>
-                <aside class="keyboard-inspector" id="keyboardInspector" aria-live="polite"></aside>
-              </div>
-              <div class="action-type-explorer" id="actionTypeExplorer" aria-label="支持的动作类型"></div>
+      <div id="island" class="showcase">
+        <div class="mac-demo">
+          <div class="desktop" id="desktop" role="group" aria-label="Mac 桌面与灵动岛演示">
+            <div class="menubar" aria-hidden="true">
+              <img src="./public/devlauncher-icon.png" alt="">DevLauncher <i data-icon="wifi"></i><i data-icon="battery"></i> 09:41
             </div>
-          </section>
+            <div id="notch">
+              <button id="compact" aria-expanded="true" aria-label="展开灵动岛"><i data-icon="keyboard"></i></button>
+              <div id="island-panel"></div>
+            </div>
+            <div class="drag-tip" aria-hidden="true">
+              <svg viewBox="0 0 60 54"><path d="M54 50Q4 50 8 5m-6 9 6-10 8 8"/></svg>
+              拖到这里
+            </div>
+            <div id="samples" role="group" aria-label="示例文件，拖到灵动岛或点击选择去向"></div>
+            <div id="island-output" hidden></div>
+          </div>
+          <div class="laptop-base" aria-hidden="true"></div>
         </div>
-      </section>
+        <a href="#remote" class="companion" id="companion" aria-label="体验手机远程会话">
+          <span class="pocket-screen">
+            <span class="pocket-bar">9:41 <i data-icon="wifi"></i><i data-icon="battery"></i></span>
+            <span class="pocket-title"><i data-icon="terminal"></i>Codex <small>已连接</small></span>
+            <span class="pocket-content" id="pocket-content">
+              <span class="pocket-question">商城为什么没启动？</span>
+              <span class="pocket-reply">接口服务的 8080 端口被占用了，换个端口就能继续。</span>
+              <samp>npm run dev<br><b>EADDRINUSE :8080</b></samp>
+              <span class="pocket-question">换成 8081 再试一次。</span>
+              <span class="pocket-ok"><i data-icon="check"></i>复验通过，服务已启动。</span>
+            </span>
+            <span class="pocket-link">体验手机远程<i data-icon="arrow"></i></span>
+          </span>
+        </a>
+        <div class="caption">
+          <i data-icon="island"></i><strong>Mac 灵动岛</strong>
+          <span id="instruction" role="status">拖放示例文件，体验智能归档</span>
+          <div class="wallpapers" role="group" aria-label="切换演示桌面壁纸">
+            <button data-image="lake" aria-label="湖畔日出" aria-pressed="true" title="湖畔日出"></button>
+            <button data-image="coast" aria-label="海岸线" aria-pressed="false" title="海岸线"></button>
+          </div>
+        </div>
+      </div>
+    </section>
 
-      <section id="keyboard" class="virtual-keyboard-section">
-        <div class="section-heading centered">
-          <h2>虚拟键盘是 DevLauncher 的主入口</h2>
-          <p>按键就是动作。常用工作流绑定一次，之后用肌肉记忆直接触发。</p>
+    <section class="wrap chapter" id="files">
+      <div class="file-stage">
+        <div class="query-list">
+          <div class="feature"><i data-icon="folder"></i>文件整理</div>
+          <h2>找文件，不必记全名</h2>
+          <p>灵动岛按年月和类型归档副本，原件留在原处。只记得时间、类型或项目名，也能找到文件。</p>
+          <div id="queries" role="group" aria-label="文件搜索示例">
+            <button>昨天的 PDF</button><button>今天的图片</button><button>项目:商城</button>
+          </div>
+          <div id="recent" hidden>
+            <div class="index-title">刚从灵动岛收下</div>
+            <button id="recent-file"></button>
+          </div>
         </div>
-        <div class="keyboard-feature-layout">
-          <article>
-            <span>⌃</span>
-            <small>Summon</small>
-            <h3>快捷唤起</h3>
-            <p>Windows 下双击 Ctrl 唤起或隐藏虚拟键盘，并使用 Alt + 字母/数字触发键位；macOS 下双击 Control 唤起或隐藏。</p>
-          </article>
-          <article>
-            <span>⌘</span>
-            <small>Bind</small>
-            <h3>点击绑定</h3>
-            <p>点击空键位，选择动作类型，填写目标后保存。已绑定键位可以再次编辑或拖拽交换位置。</p>
-          </article>
-          <article>
-            <span>▦</span>
-            <small>Actions</small>
-            <h3>覆盖高频动作</h3>
-            <p>支持应用、文件夹、文件、网址、SSH、脚本、系统命令、内置功能和 marketplace 插件动作。</p>
-          </article>
-        </div>
-        <div class="binding-type-strip" aria-label="支持的绑定类型">
-          <span>应用程序</span>
-          <span>文件夹</span>
-          <span>文件</span>
-          <span>网址</span>
-          <span>SSH</span>
-          <span>脚本</span>
-          <span>系统</span>
-          <span>内置</span>
-          <span>插件</span>
-        </div>
-      </section>
-
-      <section id="screenshot" class="product-showcase-section screenshot-showcase">
-        <div class="product-showcase-inner">
-          <div class="product-showcase-copy" data-reveal>
-            <div class="showcase-kicker"><span>CAPTURE</span> 截图</div>
-            <h2>从屏幕素材到<br /><strong>可直接发布的产品画面</strong></h2>
-            <p>
-              保留当前桌面上下文，框选重点区域，加入标注与说明；也可以直接识别文字、系统翻译、复制或保存图片。
-            </p>
-            <div class="showcase-step-list" role="tablist" aria-label="截图演示步骤">
-              <button class="showcase-step is-active" type="button" data-screenshot-step="0" role="tab" aria-selected="true">
-                <span>01</span><strong>框选画面</strong><small>保留桌面原始状态</small>
-              </button>
-              <button class="showcase-step" type="button" data-screenshot-step="1" role="tab" aria-selected="false">
-                <span>02</span><strong>标注重点</strong><small>编号、文字与局部强调</small>
-              </button>
-              <button class="showcase-step" type="button" data-screenshot-step="2" role="tab" aria-selected="false">
-                <span>03</span><strong>识别文字</strong><small>拖选、复制与系统翻译</small>
-              </button>
+        <div class="library-scene">
+          <div class="library" role="group" aria-label="本地文件库演示">
+            <div class="titlebar">
+              <span class="traffic" aria-hidden="true"></span>
+              <strong>文件库</strong>
+              <label class="search-box"><i data-icon="search"></i>
+                <input type="search" id="file-query" aria-label="搜索文件库" placeholder="按名称、时间、类型查找" autocomplete="off">
+              </label>
+              <button id="layout"></button>
+            </div>
+            <div class="library-body">
+              <div id="folders" role="group" aria-label="文件分类"></div>
+              <div class="library-main">
+                <div id="file-count" role="status"></div>
+                <div id="library-list"></div>
+                <div id="library-preview" hidden></div>
+              </div>
             </div>
           </div>
-
-          <div class="product-showcase-visual screenshot-demo" id="screenshotDemo" data-demo-step="0" data-reveal>
-            <div class="showcase-window">
-              <div class="showcase-window-bar">
-                <div class="showcase-window-title"><span class="window-product-icon">▧</span><strong>截图</strong><small>Capture Studio</small></div>
-                <div class="showcase-window-status"><i></i><span id="screenshotStatus">正在框选区域</span></div>
+          <div class="caption">
+            <span id="file-note" role="status">点开预览，标星收藏</span>
+            <button id="to-phone"><i data-icon="phone"></i>在手机上看<i data-icon="arrow"></i></button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="remote">
+      <div class="connect-stage">
+        <div class="remote-info">
+          <div class="feature"><i data-icon="phone"></i>手机远程会话 · macOS</div>
+          <h2>离开电脑，继续原来的对话</h2>
+          <p>手机扫码连接 Mac，在浏览器里打开 Codex 原始会话，查看之前的消息和命令输出，接着处理手头的任务。</p>
+          <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
+            <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
+          </div>
+          <div class="pair-window" id="pairing" role="group" aria-label="Mac 端扫码配对与安全管理">
+            <div class="titlebar"><span class="traffic"></span><strong>Codex 远程访问</strong><small>离线演示</small></div>
+            <div class="pair-tabs">
+              <button id="personal" aria-pressed="true">我的设备</button>
+              <button id="guest" aria-pressed="false">游客模式</button>
+            </div>
+            <div class="pair-grid">
+              <div class="pair-image">
+                <img src="./public/pair-1.svg" id="pair-code" alt="演示二维码，仅含说明文字">
+                <span id="code-off" hidden><i data-icon="token"></i>配对码已停用</span>
+                <button id="scan">模拟扫码</button>
               </div>
-              <div class="screenshot-workspace">
-                <div class="capture-surface">
-                  <div class="mock-product-header">
-                    <span></span><span></span><span></span>
-                    <div>localhost / dashboard</div>
-                  </div>
-                  <div class="mock-product-body">
-                    <aside>
-                      <i></i><i></i><i></i><i></i>
-                    </aside>
-                    <div class="mock-product-content">
-                      <div class="mock-heading-line"></div>
-                      <div class="mock-copy-line"></div>
-                      <div class="mock-metric-grid"><i></i><i></i><i></i></div>
-                      <div class="mock-chart">
-                        <span style="--height: 34%"></span><span style="--height: 58%"></span><span style="--height: 45%"></span>
-                        <span style="--height: 76%"></span><span style="--height: 68%"></span><span style="--height: 88%"></span>
-                      </div>
+              <div class="pair-config">
+                <form id="permissions">
+                  <fieldset class="pair-options">
+                    <legend>设备权限</legend>
+                    <div>
+                      <label><input type="radio" name="access" value="可操作" checked><span>可操作<i data-icon="check"></i></span></label>
+                      <label><input type="radio" name="access" value="只读"><span>只读<i data-icon="check"></i></span></label>
                     </div>
-                  </div>
-                  <div class="capture-dim"></div>
-                  <div class="capture-selection">
-                    <span class="selection-size">1240 × 760</span>
-                    <i class="handle top-left"></i><i class="handle top-right"></i>
-                    <i class="handle bottom-left"></i><i class="handle bottom-right"></i>
-                    <div class="capture-scanline"></div>
-                  </div>
-                  <div class="annotation annotation-one"><b>1</b><span>关键指标</span></div>
-                  <div class="annotation annotation-two"><b>2</b><span>趋势变化</span></div>
-                  <div class="capture-toolbar">
-                    <button type="button" aria-label="矩形标注">□</button>
-                    <button type="button" aria-label="箭头标注">↗</button>
-                    <button type="button" aria-label="文字标注">T</button>
-                    <i></i>
-                    <button class="toolbar-confirm" type="button" aria-label="完成截图">✓</button>
-                  </div>
-                </div>
-                <aside class="capture-report">
-                  <div class="report-heading">
-                    <span>OCR</span>
-                    <div><strong>文字识别</strong><small>已识别 6 行文字</small></div>
-                  </div>
-                  <div class="report-field"><small>识别语言</small><strong>简体中文 + English</strong></div>
-                  <div class="report-lines"><i></i><i></i><i></i><i></i></div>
-                  <div class="report-output">
-                    <span>Selected text</span>
-                    <p>DevLauncher Dashboard<br />运行状态与趋势变化</p>
-                  </div>
-                  <button type="button">复制文字 <span>⌘C</span></button>
-                </aside>
+                  </fieldset>
+                  <fieldset class="pair-options">
+                    <legend>项目范围</legend>
+                    <div>
+                      <label><input type="radio" name="scope" value="全部项目" checked><span>全部项目<i data-icon="check"></i></span></label>
+                      <label><input type="radio" name="scope" value="商城前后端"><span>商城前后端<i data-icon="check"></i></span></label>
+                    </div>
+                  </fieldset>
+                </form>
+                <p id="scope-note"></p>
+                <div class="code-buttons"><button id="renew">更换配对码</button><button id="disable-code">停用配对码</button></div>
               </div>
-              <div class="showcase-progress" aria-hidden="true"><span></span></div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="workflow" class="product-showcase-section workflow-product-showcase">
-        <div class="product-showcase-inner is-reversed">
-          <div class="product-showcase-visual workflow-demo" id="workflowDemo" data-reveal>
-            <div class="showcase-window">
-              <div class="showcase-window-bar">
-                <div class="showcase-window-title"><span class="window-product-icon workflow-icon">⌘</span><strong>启动步骤</strong><small>Release Pipeline</small></div>
-                <div class="showcase-window-status workflow-run-status"><i></i><span id="workflowStatus">准备执行</span></div>
+            <div id="paired">
+              <div class="device-row">
+                <strong id="device-count">已授权设备 · 0</strong>
+                <button id="to-camera" hidden>返回扫码</button>
+                <button id="revoke" hidden>撤销授权</button>
               </div>
-              <div class="workflow-workspace">
-                <div class="workflow-canvas">
-                  <div class="workflow-canvas-heading">
-                    <div><small>工作流</small><strong>发布 DevLauncher</strong></div>
-                    <button type="button"><span>▶</span> 运行</button>
-                  </div>
-                  <div class="workflow-pipeline" id="workflowPipeline">
-                    <div class="workflow-track"><span></span></div>
-                    <article class="workflow-node is-active" data-workflow-node="0">
-                      <b>01</b><span class="node-icon">▻</span><div><strong>测试与前端构建</strong><small>npm run test && npm run build</small></div><em>运行中</em>
-                    </article>
-                    <article class="workflow-node" data-workflow-node="1">
-                      <b>02</b><span class="node-icon">◇</span><div><strong>生成 macOS DMG</strong><small>签名并打包 Apple Silicon 版本</small></div><em>等待</em>
-                    </article>
-                    <article class="workflow-node" data-workflow-node="2">
-                      <b>03</b><span class="node-icon">◆</span><div><strong>人工确认发布</strong><small>确认版本说明与产物</small></div><em>等待</em>
-                    </article>
-                    <article class="workflow-node" data-workflow-node="3">
-                      <b>04</b><span class="node-icon">◎</span><div><strong>部署官网并检查</strong><small>发布静态站点并运行健康检查</small></div><em>等待</em>
-                    </article>
-                  </div>
-                </div>
-                <aside class="workflow-console">
-                  <div class="console-heading"><span></span><strong>运行日志</strong><small id="workflowCounter">1 / 4</small></div>
-                  <div class="console-summary">
-                    <small>本次运行</small>
-                    <strong id="workflowSummary">正在执行测试与前端构建</strong>
-                  </div>
-                  <div class="console-lines" id="workflowConsoleLines">
-                    <p data-console-line="0"><b>$</b> npm run test</p>
-                    <p data-console-line="1"><b>✓</b> 92 tests passed</p>
-                    <p data-console-line="2"><b>✓</b> DevLauncher_0.2.0_aarch64.dmg</p>
-                    <p data-console-line="3"><b>?</b> 等待人工确认</p>
-                  </div>
-                  <div class="console-health"><i></i><span>本地执行 · 查看每一步状态与输出</span></div>
-                </aside>
+              <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
+              <div id="grants" hidden>
+                <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
+                <button role="switch" id="grant-files" aria-checked="false">文件访问</button>
               </div>
-              <div class="showcase-progress workflow-progress" aria-hidden="true"><span></span></div>
             </div>
+            <div id="pair-status" role="status"></div>
           </div>
-
-          <div class="product-showcase-copy" data-reveal>
-            <div class="showcase-kicker workflow-kicker"><span>FLOW</span> 启动步骤</div>
-            <h2>把重复操作变成<br /><strong>可观察的执行流程</strong></h2>
-            <p>
-              组合脚本、应用和人工确认步骤。在项目内修改执行条件、单步调试，再从运行历史查看每一步的结果。
-            </p>
-            <div class="workflow-benefits" aria-label="工作流能力">
-              <div><span>01</span><p><strong>步骤编排</strong><small>保存、复制与调整执行步骤</small></p></div>
-              <div><span>02</span><p><strong>完成条件</strong><small>等待进程、服务或人工确认</small></p></div>
-              <div><span>03</span><p><strong>运行终端</strong><small>逐步骤输出与失败详情</small></p></div>
-            </div>
+          <div class="pair-guide">
+            <p>配对范围为「全部项目」时，可为每台手机单独开启 WorkBuddy 续聊和文件访问。撤销授权即断开连接。</p>
+            <p>Mac 需保持唤醒、联网并登录。配对码 1 小时内有效，设备授权 7 天。</p>
           </div>
         </div>
-      </section>
-
-      <section id="operations" class="operations-section">
-        <div class="operations-inner">
-          <div class="operations-heading" data-reveal>
-            <div class="showcase-kicker operations-kicker"><span>OPS</span> 项目工作台</div>
-            <h2>项目、服务和日志，<br /><strong>放在同一张桌面上</strong></h2>
-            <p>搜索项目并准备环境。在服务行检查端口和健康状态，打开对应终端，再按原方案复验。</p>
-            <small class="operations-availability">源码功能持续完善中，当前下载页的安装包尚未包含本轮运维工具。</small>
-          </div>
-          <div class="operations-preview" aria-label="DevLauncher 项目工作台界面示意" data-reveal>
-            <div class="operations-preview-top">
-              <span class="ops-preview-brand"><img src="./public/devlauncher-icon.png?v=2026071601" alt="" />DevLauncher</span>
-              <span class="ops-preview-tab">项目工作台</span><span>端口</span><span>容器</span>
-            </div>
-            <div class="operations-preview-toolbar">
-              <span class="ops-preview-search">⌕ &nbsp;搜索项目或工作流</span>
-              <span class="ops-preview-filter active">本地</span><span class="ops-preview-filter">测试</span><span class="ops-preview-filter">生产</span>
-              <span class="ops-preview-status">● &nbsp;运行中 3</span><span class="ops-preview-status muted">● &nbsp;已停止 2</span>
-            </div>
-            <div class="operations-preview-main">
-              <div class="operations-preview-grid">
-                <h3>收藏项目</h3>
-                <div class="ops-preview-tiles">
-                  <div class="ops-preview-tile selected"><span class="ops-preview-icon cyan">▰</span><strong>前端服务</strong><small class="running">● 运行中</small></div>
-                  <div class="ops-preview-tile"><span class="ops-preview-icon green">⌘</span><strong>API 网关</strong><small class="running">● 运行中</small></div>
-                  <div class="ops-preview-tile"><span class="ops-preview-icon amber">▤</span><strong>数据库</strong><small>● 已停止</small></div>
-                </div>
-                <h3>开发服务</h3>
-                <div class="ops-preview-tiles">
-                  <div class="ops-preview-tile"><span class="ops-preview-icon rose">◈</span><strong>消息队列</strong><small class="running">● 运行中</small></div>
-                  <div class="ops-preview-tile"><span class="ops-preview-icon blue">▣</span><strong>管理后台</strong><small>● 已停止</small></div>
-                </div>
+        <div id="phone-stage">
+          <div class="handset" role="group" aria-label="模拟手机">
+            <div class="phone-screen">
+              <div class="signal" aria-hidden="true">9:41 <span></span><i data-icon="wifi"></i><i data-icon="battery"></i></div>
+              <div class="connection" id="connection" hidden></div>
+              <button id="file-permission" hidden>回到 Mac 开启文件访问 ↑</button>
+              <div id="phone-body"></div>
+              <div id="phone-nav" hidden role="group" aria-label="手机演示功能">
+                <button data-channel="codex"><i data-icon="terminal"></i>Codex</button>
+                <button data-channel="buddy"><i data-icon="chat"></i>WorkBuddy</button>
+                <button data-channel="files"><i data-icon="folder"></i>文件</button>
               </div>
-              <aside class="operations-preview-detail">
-                <h3>前端服务</h3><p class="running">● 运行中 &nbsp;·&nbsp; 本地</p>
-                <div class="ops-preview-actions"><span>↻ 重启当前</span><span>■ 停止</span></div>
-                <div class="ops-preview-detail-tabs"><strong>服务</strong><span>项目任务</span><span>文件与配置</span><span>启动步骤</span></div>
-                <div class="ops-preview-service"><span>● &nbsp;Web</span><strong>:5173</strong></div>
-                <div class="ops-preview-service"><span>● &nbsp;API</span><strong>:8888</strong></div>
-                <div class="ops-preview-detail-note">启动步骤<br /><strong>启动本地项目</strong></div>
-              </aside>
-            </div>
-            <div class="operations-preview-terminal">
-              <div class="ops-preview-terminal-header"><span>›_ &nbsp;运行终端</span><span>全部 &nbsp;&nbsp; 前端 &nbsp;&nbsp; 后端</span></div>
-              <pre>[17:32:08] [前端] VITE ready
-[17:32:09] [后端] Server listening :8888
-[17:32:10] [服务] health check passed</pre>
             </div>
           </div>
-          <div class="operations-points" data-reveal>
-            <div><strong>01 · 项目启动</strong><span>选择环境、配置启动步骤与复用健康服务</span></div>
-            <div><strong>02 · 服务检查</strong><span>端口、HTTP 健康状态和失败原因</span></div>
-            <div><strong>03 · 运维工具</strong><span>本机 Docker、按地址添加 MySQL、文件和 SSH/SFTP</span></div>
+          <div class="phone-help"><a href="#pairing" class="back-to-pair">配对与权限 ↑</a><span id="phone-hint" role="status"></span><button id="phone-reset"></button></div>
+        </div>
+      </div>
+    </section>
+    <section class="wrap chapter" id="keyboard">
+      <div class="scene-head" id="tools">
+        <div>
+          <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
+          <h2>常用工具，一键直达</h2>
+          <p>把应用、文件夹和命令放上虚拟键盘。偶尔用到的项目、剪贴记录和工具，随时用全局搜索找回来。</p>
+        </div>
+        <div id="platform" role="group" aria-label="查看不同系统的快捷键">
+          <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
+        </div>
+      </div>
+      <div class="launcher">
+        <div class="keypad">
+          <div class="shortcut">虚拟键盘 <span id="key-combo">双击 <kbd>Ctrl</kbd></span></div>
+          <div class="key-shell">
+            <div class="key-head">
+              <img src="./public/devlauncher-icon.png" alt=""><strong>DevLauncher</strong><span id="key-trigger">双击 Ctrl 唤起</span>
+              <button id="key-work"><i data-icon="work"></i>项目工作台</button>
+              <button id="key-search"><i data-icon="search"></i>搜索</button>
+              <button id="key-settings" aria-label="键盘显示设置"><i data-icon="settings"></i></button>
+              <span class="lights"></span>
+            </div>
+            <div id="pages" role="group" aria-label="键盘分页"></div>
+            <div id="pad" role="group" aria-label="虚拟键盘"></div>
+            <div class="readout"><span id="hint" role="status"></span><span>单击执行　 Ctrl + 按键 后台执行　 右键编辑　 拖动换位</span></div>
+            <div id="binding" hidden></div>
           </div>
+          <div class="caption"><span id="key-demo-title">点空键绑定动作，拖动键帽换位。</span><button id="key-reset">恢复示例</button></div>
         </div>
-      </section>
-
-      <section class="workflow-section">
-        <div class="section-heading centered">
-          <h2>从入口到沉淀，形成一条动作链</h2>
-          <p>入口、工具与自动化彼此衔接，把桌面高频操作逐步固化为自己的工作方式。</p>
-        </div>
-        <div class="workflow-grid">
-          <div class="workflow-line"><span></span></div>
-          <article>
-            <div class="step-icon">⌁</div>
-            <small>Step 01</small>
-            <h3>召唤入口</h3>
-            <p>通过桌面悬浮宠物、全局快捷键或虚拟键盘，瞬间唤醒你的工作流控制中心。</p>
-          </article>
-          <article>
-            <div class="step-icon">⌕</div>
-            <small>Step 02</small>
-            <h3>选择内置工具</h3>
-            <p>打开剪切板历史、截图、JSON 助手、快捷记忆、终端、TOTP 或远程桌面等真实内置功能。</p>
-          </article>
-          <article>
-            <div class="step-icon">▰</div>
-            <small>Step 03</small>
-            <h3>运行本地动作</h3>
-            <p>调用 Tauri 本地能力、终端命令、SSH 会话或静态 WebView 插件，不打断当前思路。</p>
-          </article>
-          <article>
-            <div class="step-icon">◇</div>
-            <small>Step 04</small>
-            <h3>沉淀为插件/快捷键</h3>
-            <p>将高频操作固化到 keyboard.yaml、自定义宠物菜单或 marketplace 插件中，持续进化。</p>
-          </article>
-        </div>
-      </section>
-
-      <section id="features" class="capabilities-section">
-        <div class="section-heading">
-          <h2>全能的核心能力矩阵</h2>
-          <p>来自项目内置 manifest 和已打包 marketplace 插件的真实能力。</p>
-        </div>
-        <div class="feature-grid">
-          <article><span>♟</span><h3>桌面宠物入口</h3><p>支持点击展开、固定层级、自定义菜单，以及 Codex 状态联动。</p></article>
-          <article><span>▤</span><h3>剪切板历史</h3><p>打开历史记录窗口，搜索复制内容并一键粘贴。</p></article>
-          <article><span>⌗</span><h3>截图与 OCR</h3><p>区域截图、重点标注、取色、保存与固定，并用系统 OCR 拖选、复制或翻译文字。</p></article>
-          <article><span>⌘</span><h3>启动步骤</h3><p>串联脚本、应用与人工确认，查看逐步骤状态、输出和失败原因。</p></article>
-          <article><span>▦</span><h3>项目工作台</h3><p>按项目集中管理工作流、服务健康和终端，接入本机 Docker 与 MySQL 地址连接。安装包待更新。</p></article>
-          <article><span>{ }</span><h3>JSON 助手</h3><p>格式化、转义/去转义 JSON，并生成 OpenAI 文档片段。</p></article>
-          <article><span>MEM</span><h3>快捷记忆</h3><p>沉淀开发常用命令与快捷键，作为本地速查面板使用。</p></article>
-          <article><span>▰</span><h3>终端与 SSH</h3><p>内置终端窗口，支持命令执行与 SSH 会话。</p></article>
-          <article><span>▣</span><h3>远程桌面</h3><p>RDP 管理与 P2P 屏幕共享入口集中管理。</p></article>
-          <article><span>WEB</span><h3>网页账号</h3><p>管理 Chrome 网页账号绑定、扩展安装和安全填充说明。</p></article>
-          <article><span>▦</span><h3>插件市场</h3><p>已打包 API Lab、Developer Toolkit、Writing & Code Toolkit 等 WebView 插件。</p></article>
-        </div>
-      </section>
-
-      <section id="ecosystem" class="ecosystem-section">
-        <div class="ecosystem-glow"></div>
-        <div class="ecosystem-inner">
-          <div class="ecosystem-copy">
-            <div class="violet-badge"><span>▦</span>Extensible Architecture</div>
-            <h2>插件不是附属品，<br />而是工作流的延伸</h2>
-            <p>
-              项目已经内置静态 WebView 插件市场与 release zip 包。你可以用 HTML、CSS、JS 编写工具界面，打包后通过 marketplace 分发到 DevLauncher。
-            </p>
-            <a href="https://github.com/YiShengEasy/devLauncher/tree/main/marketplace">查看 marketplace 配置 →</a>
+        <div id="search">
+          <div class="shortcut">全局搜索 <span id="search-combo"><kbd>Option</kbd> + <kbd>K</kbd></span></div>
+          <div class="window">
+            <label><i data-icon="search"></i><input id="quick-query" type="search" aria-label="筛选搜索示例" placeholder="搜索文件、项目、命令…" autocomplete="off"><kbd>Esc</kbd></label>
+            <div id="filters" role="group" aria-label="搜索范围"></div>
+            <ul id="hits" aria-live="polite"></ul>
+            <div id="tool-output" hidden></div>
           </div>
-          <div class="ecosystem-grid">
-            <article><span>⌘</span><h3>API Lab</h3><p>轻量 API 请求工具，支持环境、集合、历史与 JSON 响应查看。</p></article>
-            <article><span>▧</span><h3>Developer Toolkit</h3><p>时间戳、编码、哈希、正则、Cron 与二维码等开发小工具集合。</p></article>
-            <article><span>☷</span><h3>Writing & Code Toolkit</h3><p>Diff、Markdown 预览、代码截图与 snippets，服务写作和代码整理。</p></article>
-            <article><span>▶</span><h3>Video Frame Sampler</h3><p>本地采样视频帧并生成 MP4 预览，无需上传文件。</p></article>
+          <div class="caption" id="search-note" role="status"></div>
+        </div>
+      </div>
+    </section>
+    <section class="wrap chapter" id="operations">
+      <div class="work-stage">
+        <div class="work-copy">
+          <div class="feature"><i data-icon="work"></i>项目工作台</div>
+          <h2>每个服务的状态，一目了然</h2>
+          <p>启动项目时自动复用已运行的服务。遇到故障，工作台会标出失败的步骤，保留日志供你复查。</p>
+          <div id="cases" role="group" aria-label="切换排障示例">
+              <button aria-pressed="true" data-case="商城前后端">商城前后端<small>端口占用</small></button>
+              <button aria-pressed="false" data-case="管理后台">管理后台<small>缺少依赖</small></button>
+              <button aria-pressed="false" data-case="组件库">组件库<small>版本不匹配</small></button>
+            </div>
+        </div>
+        <div class="console-stage">
+          <div class="console">
+            <div class="line"><span class="traffic"></span><strong id="project">商城前后端</strong><span>本地环境</span></div>
+            <div id="services"></div>
+            <div class="line"><samp role="status" id="log"></samp><button id="retry"></button></div>
           </div>
+          <div class="case-notes"><strong id="case-title"></strong><span id="case-detail"></span></div>
         </div>
-      </section>
-
-      <section class="local-section">
-        <div class="local-title">
-          <h2><span>Local</span>-First</h2>
-          <div></div>
-        </div>
-        <div class="local-grid">
-          <article><span>▥</span><h3>数据存留本机</h3><p>keyboard.yaml、插件包、截图记录与工具状态优先保存在本地应用目录。运维连接密码不写入项目配置。</p></article>
-          <article><span>◈</span><h3>桌面原生响应</h3><p>基于 Tauri 调用本地能力，工具窗口可置顶、可独立打开，适合高频小任务。</p></article>
-          <article><span>⬟</span><h3>完全掌控</h3><p>配置、插件与文档都在仓库里可追溯，适合按自己的桌面习惯持续打磨。</p></article>
-        </div>
-      </section>
-
-      <section class="usecases-section">
-        <h2>为真实的极客场景而生</h2>
-        <div class="usecase-grid">
-          <article><span>▱</span><h3>启动项目环境</h3><p>通过虚拟键盘绑定文件夹、URL、App 或脚本，一次打开项目相关入口。</p></article>
-          <article><span>⌕</span><h3>找回复制记录</h3><p>呼出剪切板历史，搜索刚复制过的报错、命令或链接，回车直接粘贴。</p></article>
-          <article><span>⚡</span><h3>快速调试 API</h3><p>打开 API Lab，管理环境和集合，复用历史请求并查看响应。</p></article>
-          <article><span>✕</span><h3>提取截图文字</h3><p>截取任意区域后运行 OCR，直接拖选文字、复制内容，或调用系统能力进行中英文翻译。</p></article>
-          <article><span>▰</span><h3>终端与远程连接</h3><p>打开内置终端执行本地命令，或进入 SSH、RDP、P2P 屏幕共享相关工作流。</p></article>
-          <article><span>{ }</span><h3>处理临时文本</h3><p>用 JSON 助手和 Developer Toolkit 处理格式化、编码、哈希、时间戳和正则。</p></article>
-        </div>
-      </section>
-
-      <section id="download" class="cta-section">
-        <div class="cta-gradient"></div>
-        <div class="cta-inner">
-          <h2>准备好重塑桌面体验了吗？</h2>
-          <p>完全开源，免费使用。Windows 10/11 x64 可下载安装包，macOS Apple Silicon 可下载 DMG；Windows 关闭窗口后会隐藏到系统托盘并继续运行。</p>
-          <div class="cta-actions">
-            <a class="primary-action" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.2.0/DevLauncher_0.2.0_x64-setup.exe">下载 Windows x64</a>
-            <a class="secondary-action" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.2.0/DevLauncher_0.2.0_aarch64.dmg">下载 macOS DMG</a>
-            <a class="secondary-action" href="https://github.com/YiShengEasy/devLauncher">访问 GitHub 仓库</a>
-          </div>
-          <div class="cta-links">
-            <a href="https://github.com/YiShengEasy/devLauncher/tree/main/marketplace">▦ 浏览插件市场</a>
-            <a href="https://github.com/YiShengEasy/devLauncher/blob/main/website/README.md">▤ 官网部署说明</a>
-            <a href="https://github.com/YiShengEasy/devLauncher/blob/main/README.md">▤ 阅读项目 README</a>
-            <a href="https://github.com/YiShengEasy/devLauncher/commits/main">▤ 查看提交记录</a>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <p>© <span id="year"></span> DevLauncher. 开源协议: MIT.</p>
-      <a
-        class="icp-link"
-        href="https://beian.miit.gov.cn/"
-        target="_blank"
-        rel="noreferrer"
-        title="审核通过日期：2026-07-14"
-      >
-        浙ICP备2026053456号
-      </a>
-    </footer>
-
-    <script src="./src/main.js?v=2026071901"></script>
-  </body>
+      </div>
+    </section>
+    <section class="closing" id="downloads">
+      <img src="./public/devlauncher-icon.png" alt="" width="58" height="58">
+      <h2>下载 DevLauncher v0.3.0</h2>
+      <div class="installers">
+        <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/DevLauncher_0.3.0_aarch64.dmg"><i data-icon="download"></i>macOS · Apple Silicon (DMG)</a>
+        <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/DevLauncher_0.3.0_x64-setup.exe"><i data-icon="download"></i>Windows · x64 (EXE)</a>
+      </div>
+      <div class="release-links">
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/DevLauncher_0.3.0_aarch64-mac.zip">macOS 压缩包 (ZIP)</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/SHA256SUMS.txt">SHA256 校验值</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/tag/v0.3.0">版本说明 ↗</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap bar"><span>© DevLauncher</span>
+    <a href="https://github.com/YiShengEasy/devLauncher#readme">使用说明</a>
+    <a href="https://github.com/YiShengEasy/devLauncher">GitHub</a>
+    <a href="https://beian.miit.gov.cn/">浙ICP备2026053456号</a>
+  </footer>
+</body>
 </html>
