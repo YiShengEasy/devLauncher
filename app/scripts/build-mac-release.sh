@@ -11,4 +11,4 @@ export CI=true
 unset TAURI_BUNDLER_DMG_IGNORE_CI
 
 cd "$APP_DIR"
-npm run tauri -- build --target aarch64-apple-darwin --bundles dmg
+npm run tauri -- build --target aarch64-apple-darwin --bundles app,dmg
