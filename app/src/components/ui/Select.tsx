@@ -1,3 +1,4 @@
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Combobox } from "@base-ui/react/combobox";
 import { Select as BaseSelect } from "@base-ui/react/select";
 import { Check, ChevronDown, Search } from "lucide-react";
@@ -97,7 +98,7 @@ export function Select({
         <Combobox.Positioner {...placement}>
           <Combobox.Popup className="dl-popup" aria-label={rest["aria-label"] ?? "选择选项"}>
             <div className="dl-filter">
-              <Search size={14} aria-hidden />
+              <ThemedIcon kind="search" size={14} classic={<Search size={14} aria-hidden />} />
               <Combobox.Input placeholder="搜索选项" aria-label="搜索选项" />
             </div>
             <Combobox.Empty className="dl-no-matches">没有匹配的选项</Combobox.Empty>

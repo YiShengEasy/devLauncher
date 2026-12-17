@@ -349,6 +349,15 @@ pub struct Page {
     pub keys: HashMap<String, Action>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum IconSkin {
+    Classic,
+    #[default]
+    #[serde(other)]
+    Minimal,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeConfig {
@@ -364,6 +373,8 @@ pub struct ThemeConfig {
     pub key_bg_opacity: f64,
     #[serde(default = "default_show_key_labels")]
     pub show_key_labels: bool,
+    #[serde(default)]
+    pub icon_skin: IconSkin,
     #[serde(default = "default_keyboard_scale")]
     pub keyboard_scale: u16,
 }
@@ -399,6 +410,7 @@ impl Default for ThemeConfig {
             border_color: default_border_color(),
             key_bg_opacity: default_key_bg_opacity(),
             show_key_labels: default_show_key_labels(),
+            icon_skin: IconSkin::default(),
             keyboard_scale: default_keyboard_scale(),
         }
     }

@@ -9,6 +9,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 import { useFavoriteImagePreview } from "./useFavoriteImagePreview";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { WindowPinButton } from "@/components/WindowPinButton";
@@ -816,7 +817,7 @@ function ClipboardCard({
           <Button density="compact" disabled={archive?.busy}
             title="复制到文件库的归档目录，保留原件"
             onClick={() => onArchive("add")}>
-            <Archive size={14} aria-hidden />{archive?.busy ? "处理中…" : "存入文件库"}
+            <ThemedIcon kind="filehub" size={14} classic={<Archive size={14} aria-hidden />} />{archive?.busy ? "处理中…" : "存入文件库"}
           </Button>
         )}
         <Button density="compact" aria-pressed={!!favorite}

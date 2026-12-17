@@ -18,6 +18,11 @@
 }
 .launcher-search header { gap: 16px; }
 .launcher-search button { cursor: pointer; border-radius: 7px; }
+.launcher-search-bar button, .launcher-tool-row button, .launcher-result {
+  filter: none;
+  transform: none;
+  transition: background-color 120ms ease;
+}
 .launcher-search button:focus-visible { outline-offset: -2px; }
 .launcher-search label {
   flex: 1;

@@ -25,7 +25,8 @@ try {
     let snapshot = { tokens: [{ id: "a", name: "演示账号" }], revision: "1" };
     const callbacks = new Map();
     let sequence = 0;
-    let restoreHandler, settingsHandler;
+    let restoreHandler, settingsHandler, themeHandler;
+    window.switchSkin = iconSkin => callbacks.get(themeHandler)({ event: "theme-config-changed", payload: { iconSkin } });
     window.openAccounts = () => callbacks.get(settingsHandler)({event: "open-settings", payload: "webaccounts"});
     window.restoreTokens = () => {
       snapshot = { tokens: [{ id: "cloud", name: "云端账号" }], revision: "restored" };
@@ -46,6 +47,7 @@ try {
           case "plugin:event|listen":
             if (args.event === "open-settings") settingsHandler = args.handler;
             if (args.event === "totp-restored") restoreHandler = args.handler;
+            if (args.event === "theme-config-changed") themeHandler = args.handler;
             return args.handler;
           case "plugin:event|unlisten": callbacks.delete(args.eventId); return;
           case "plugin:window|is_visible": return true;
@@ -141,6 +143,27 @@ try {
   await page.reload();
   await button("设置").click();
   assert.equal(await slider.inputValue(), String(saved));
+  const skins = page.getByRole("group", { name: "图标皮肤" });
+  const classic = skins.getByRole("button", { name: "经典", exact: true });
+  const minimal = skins.getByRole("button", { name: "简约", exact: true });
+  assert.equal(await minimal.getAttribute("aria-pressed"), "true");
+  assert.equal(await minimal.locator(".minimal-icon").count(), 3);
+  await button("网页账号").locator('[data-glyph="webaccounts"]').waitFor();
+  await classic.click();
+  await page.waitForFunction(() => JSON.parse(localStorage.demo).theme.iconSkin === "classic");
+  assert.equal(await page.locator(".dl-settings-nav .minimal-icon, .keyboard-actions .minimal-icon").count(), 0);
+  await button("暖棕").click();
+  await page.waitForFunction(() => JSON.parse(localStorage.demo).theme.bgColor === "#17130f");
+  await page.reload();
+  await button("设置").click();
+  assert.equal(await classic.getAttribute("aria-pressed"), "true");
+  assert.equal(await slider.inputValue(), String(saved));
+  await minimal.click();
+  await page.waitForFunction(() => JSON.parse(localStorage.demo).theme.iconSkin === "minimal");
+  await button("插件").locator('[data-glyph="plugin"]').waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.demo).theme.bgColor), "#17130f");
+  await shot("minimal-settings");
+  console.log("PASS default skin, switching, independent theme preset and reload");
   await button("入口").click();
   const twoKeys = page.getByRole("switch", { name: "使用 Ctrl 两键快捷键" });
   assert.equal(await twoKeys.getAttribute("aria-checked"), "true");
@@ -168,6 +191,12 @@ try {
   await page.setViewportSize({ width: 400, height: 560 });
   await page.goto(origin + "/index.html?view=totp");
   await page.getByText("123 456").waitFor();
+  const tokenIcon = page.locator('[data-glyph="totp"]');
+  await tokenIcon.waitFor();
+  await page.evaluate(() => window.switchSkin("classic"));
+  await tokenIcon.waitFor({ state: "detached" });
+  await page.evaluate(() => window.switchSkin("minimal"));
+  await tokenIcon.waitFor();
   assert.equal((await pin.boundingBox()).width, 24);
   await page.getByText("令牌密钥随云端快照上传和恢复").waitFor();
   await shot("tokens");

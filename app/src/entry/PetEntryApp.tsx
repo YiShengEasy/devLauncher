@@ -9,6 +9,7 @@ import {
   PhysicalPosition,
 } from "@tauri-apps/api/window";
 import { loadConfig } from "@/api/config";
+import { loadActionImages } from "@/icons/actionImages";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
 import type { Action } from "@/types/actions";
 import { listInstalledPlugins } from "@/plugins/api";
@@ -363,6 +364,8 @@ export function PetEntryApp() {
   const codexMessageKey = codexStatus.message ? `${codexStatus.status}:${codexStatus.message}` : "";
   const codexMessageVisible = Boolean(codexStatus.message && codexMessageKey !== dismissedCodexMessageKey);
   const menuItems = useMemo(() => buildPetMenuItems(customMenuActions), [customMenuActions]);
+
+  useEffect(() => loadActionImages(customMenuActions), [customMenuActions]);
 
   const clearThinkingStatusTimer = useCallback(() => {
     if (thinkingStatusTimerRef.current === null) return;

@@ -41,6 +41,7 @@
   border: 1px solid transparent;
   border-radius: var(--dl-radius);
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .builtin-picker label:hover > span {

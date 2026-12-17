@@ -2,7 +2,7 @@ import { Input } from "@/components/ui/controls";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { BUILTIN_FEATURES, builtinGroupsForBinding, isBuiltinFeature, type BuiltinFeature } from "@/builtins/catalog";
-import { BuiltinIcon } from "./BuiltinIcon";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import "./builtinPicker.css";
 
 interface BuiltinPickerProps {
@@ -43,7 +43,7 @@ export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
                   onChange={() => onChange(feature)}
                 />
                 <span>
-                  <BuiltinIcon feature={feature} size={19} />
+                  <ThemedIcon kind={feature} size={19} />
                   {tool.name}
                   {checked && <Check size={16} aria-hidden="true" />}
                 </span>

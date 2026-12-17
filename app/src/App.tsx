@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import gsap from "gsap";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { loadConfig, saveConfig } from "@/api/config";
+import { loadActionImages } from "@/icons/actionImages";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { KeyboardHeader } from "@/components/KeyboardHeader";
@@ -83,16 +84,6 @@ function launcherShellBackground(theme: ThemeConfig): string {
     "radial-gradient(circle at 8% 96%, rgba(113,58,77,0.47), transparent 24%)",
     hexToRgba(theme.bgColor, theme.bgOpacity),
   ].join(", ");
-}
-
-function getUrlOrigin(value: string): string | null {
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
 }
 
 export default function App() {
@@ -215,54 +206,6 @@ export default function App() {
     animateDialogEnter(settingsDialogRef.current, reducedMotion);
   }, [showSettings, reducedMotion]);
 
-  // Extract app icons from .exe files.
-  const extractAllAppIcons = useCallback(async (cfg: KeyboardConfig) => {
-    const paths = new Set<string>();
-    for (const page of cfg.pages) {
-      for (const binding of Object.values(page.keys)) {
-        const action = (binding as { action: Action | null })?.action;
-        if (action?.type === "app" && (action as { target: string }).target) {
-          paths.add((action as { target: string }).target);
-        }
-      }
-    }
-    if (paths.size === 0) return;
-    try {
-      const icons = await invoke<Record<string, string>>("extract_app_icons", {
-        targets: Array.from(paths),
-      });
-      useKeyboardStore.getState().setAppIcons(icons);
-    } catch (e) {
-      console.error("[DevLauncher] extract_app_icons failed:", e);
-    }
-  }, []);
-
-  const loadFavicons = useCallback(async (cfg: KeyboardConfig) => {
-    const origins = new Set<string>();
-    for (const page of cfg.pages) {
-      for (const binding of Object.values(page.keys)) {
-        const action = (binding as { action: Action | null })?.action;
-        if (action?.type === "url" && (action as { target: string }).target) {
-          const origin = getUrlOrigin((action as { target: string }).target);
-          if (origin) origins.add(origin);
-        }
-      }
-    }
-    if (origins.size === 0) return;
-    const requests = Array.from(origins).map((origin) => ({ origin }));
-    try {
-      const cachedFavicons = await invoke<Record<string, string>>("get_cached_favicons", {
-        requests,
-      });
-      useKeyboardStore.getState().setFavicons(cachedFavicons);
-      invoke<Record<string, string>>("refresh_favicons", { requests })
-        .then((favicons) => useKeyboardStore.getState().setFavicons(favicons))
-        .catch((e) => console.warn("[DevLauncher] refresh_favicons failed:", e));
-    } catch (e) {
-      console.warn("[DevLauncher] get_cached_favicons failed:", e);
-    }
-  }, []);
-
   const refreshPluginIcons = useCallback(async () => {
     try {
       const plugins = await listInstalledPlugins();
@@ -350,16 +293,11 @@ export default function App() {
     };
   }, [refreshPluginIcons]);
 
-  // Re-extract app icons whenever config changes (handles cases where
-  // initial extraction ran before icons were available or failed silently)
   useEffect(() => {
     if (!config) return;
-    const timer = window.setTimeout(() => {
-      extractAllAppIcons(config);
-      loadFavicons(config);
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, [config, extractAllAppIcons, loadFavicons]);
+    const actions = config.pages.flatMap(page => Object.values(page.keys).map(binding => binding.action));
+    loadActionImages([...actions, ...(config.pet?.menu.customActions ?? [])]);
+  }, [config]);
 
   useEffect(() => {
     recordConfiguredPermissionFeatures(config);

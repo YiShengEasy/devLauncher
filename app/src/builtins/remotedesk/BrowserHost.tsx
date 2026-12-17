@@ -1,3 +1,4 @@
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -226,7 +227,7 @@ function ActiveShare(props: BrowserState & { host: HostStatus }) {
       {error && <p role="alert">{error}</p>}
       {host.connections > 0 && !showInvite ? (
         <div className="rd-centered">
-          <MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />
+          <ThemedIcon kind="remotedesk" size={48} classic={<MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />} />
           <h2>{host.connections} 台设备正在控制本机</h2>
           <p className="rd-muted">关闭窗口后仍会共享。停止共享将断开所有设备，链接和 PIN 同时失效。</p>
           <Button onClick={() => setShowInvite(true)}><QrCode size={16} />显示连接信息</Button>
@@ -308,7 +309,7 @@ export function ConnectTab() {
   return (
     <form className="rd-page" onSubmit={e => { e.preventDefault(); void connect(); }}>
       <div className="rd-centered">
-        <MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />
+        <ThemedIcon kind="remotedesk" size={48} classic={<MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />} />
         <h2>连接另一台电脑</h2>
         <p className="rd-muted">在对方电脑上开启「共享本机」，将链接粘贴到下方。</p>
       </div>

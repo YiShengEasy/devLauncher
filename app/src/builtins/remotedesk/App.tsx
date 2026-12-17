@@ -3,6 +3,7 @@ import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/cont
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { Monitor } from "lucide-react";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { BrowserHost, ConnectTab, CopyButton, useBrowserHost } from "./BrowserHost";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -479,7 +480,7 @@ export function RemoteDeskApp() {
   return (
     <div ref={rootRef} className="glass rd-window">
       <header className="rd-titlebar" data-tauri-drag-region>
-        <h1 data-tauri-drag-region><Monitor size={17} aria-hidden />远程桌面</h1>
+        <h1 data-tauri-drag-region><ThemedIcon kind="remotedesk" size={17} classic={<Monitor size={17} aria-hidden />} />远程桌面</h1>
         {browser.host?.running && (
           <Button variant="ghost" density="compact" className="rd-running" onClick={() => setTab("host")}>
             <span aria-hidden />共享中 · {browser.host.connections} 台已连接

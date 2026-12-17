@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save as dialogSave } from "@tauri-apps/plugin-dialog";
 import { Maximize, Video } from "lucide-react";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { captureShortcut, includeAnnotation, openRecorder, type Phase, type Tool } from "./captureActions";
 import { layoutText, layoutCallout } from "./annotationText";
 import { BADGE_R, annotationBounds, hitAnnotation, moveAnnotation, constrainDrawing, type Ann } from "./annotationEditing";
@@ -1944,7 +1945,7 @@ export function ScreenshotApp() {
             <RetryIcon size={15} />重截鼠标所在屏 <kbd>空格</kbd>
           </Button>}
           {!workflow && !editing && !reselecting && (
-            <Button onClick={() => void runAction(switchToRecorder)}><Video size={16} />录屏</Button>
+            <Button onClick={() => void runAction(switchToRecorder)}><ThemedIcon kind="screenrecord" size={16} classic={<Video size={16} />} />录屏</Button>
           )}
           <Button onClick={handleEscape}>{reselecting ? "返回选区" : "取消"} <kbd>Esc</kbd></Button>
         </div>

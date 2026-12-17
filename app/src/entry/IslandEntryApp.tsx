@@ -2,8 +2,9 @@ import { Button } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { FolderOpen } from "lucide-react";
-import { BUILTIN_ICON_COMPONENTS, KeyboardIcon, SearchIcon } from "@/icons";
+import { KeyboardIcon } from "@/icons";
 import { builtinToggleCommand } from "@/launcher/actionExecutor";
 import { hub } from "@/builtins/filehub/api";
 import { createFileTransfers, FileTransferPanel, type FilePanel } from "./IslandEntryApp.files";
@@ -12,14 +13,14 @@ import { RecordingControl, useIslandRecording } from "./IslandEntryApp.recording
 import "./island.css";
 
 export const islandShortcuts = [
-  { label: "搜索", icon: SearchIcon, command: "show_search_window" },
-  { label: "剪贴板", icon: BUILTIN_ICON_COMPONENTS.clipboard, command: builtinToggleCommand("clipboard") },
-  { label: "截图", icon: BUILTIN_ICON_COMPONENTS.screenshot, command: "show_screenshot_window" },
-  { label: "录屏", icon: BUILTIN_ICON_COMPONENTS.screenrecord, command: builtinToggleCommand("screenrecord") },
-  { label: "令牌", icon: BUILTIN_ICON_COMPONENTS.totp, command: builtinToggleCommand("totp") },
-  { label: "命令速查", icon: BUILTIN_ICON_COMPONENTS.quickmemory, command: "show_quickmemory_window" },
-  { label: "工作台", icon: BUILTIN_ICON_COMPONENTS.operations, command: builtinToggleCommand("operations") },
-];
+  { label: "搜索", kind: "search", command: "show_search_window" },
+  { label: "剪贴板", kind: "clipboard", command: builtinToggleCommand("clipboard") },
+  { label: "截图", kind: "screenshot", command: "show_screenshot_window" },
+  { label: "录屏", kind: "screenrecord", command: builtinToggleCommand("screenrecord") },
+  { label: "令牌", kind: "totp", command: builtinToggleCommand("totp") },
+  { label: "命令速查", kind: "quickmemory", command: "show_quickmemory_window" },
+  { label: "工作台", kind: "operations", command: builtinToggleCommand("operations") },
+] as const;
 
 export function createIslandControls(
   setExpanded: (expanded: boolean) => void,
@@ -187,7 +188,7 @@ export default function IslandEntryApp() {
               <>
                 {!expanded && recording.sample && <span className="island-recording-dot" role="status"
                   aria-label={recording.sample.phase === "stopping" ? "正在保存录屏" : "正在录屏"} />}
-                <KeyboardIcon size={20} color="currentColor" />
+                <ThemedIcon kind="keyboard" size={19} classic={<KeyboardIcon size={20} color="currentColor" />} />
                 {expanded && <span>虚拟键盘</span>}
               </>
             )}
@@ -199,7 +200,7 @@ export default function IslandEntryApp() {
             type="button"
             title="打开文件库，或将文件拖入灵动岛"
             onClick={() => openHub()}
-          ><FolderOpen size={14} />文件库</Button>}
+          ><ThemedIcon kind="filehub" size={16} classic={<FolderOpen size={14} />} />文件库</Button>}
           {expanded && (
             <div className="launcher-island-actions">
               {islandShortcuts.map(shortcut => (
@@ -208,7 +209,7 @@ export default function IslandEntryApp() {
                   type="button"
                   onClick={() => void controls.activate(shortcut)}
                 >
-                  <shortcut.icon size={23} />
+                  <ThemedIcon kind={shortcut.kind} size={23} />
                   {shortcut.label}
                 </Button>
               ))}

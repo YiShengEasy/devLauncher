@@ -1,15 +1,22 @@
 import SwiftUI
 import WidgetKit
 import Darwin
+import ImageIO
 
 private let appGroupIdentifier = "group.com.yisheng.devlauncher"
 
-struct DevLauncherShortcut: Codable, Identifiable {
+struct DevLauncherShortcut: Decodable, Identifiable {
     let pageIndex: Int
     let keyId: String
     let name: String
     let symbol: String
     let color: String
+    var iconKey: String?
+    var artwork: CGImage?
+
+    private enum CodingKeys: String, CodingKey {
+        case pageIndex, keyId, name, symbol, color, iconKey
+    }
 
     var id: String { "\(pageIndex):\(keyId)" }
 
@@ -25,7 +32,7 @@ struct DevLauncherShortcut: Codable, Identifiable {
     }
 }
 
-private struct DevLauncherSnapshot: Codable {
+private struct DevLauncherSnapshot: Decodable {
     let shortcuts: [DevLauncherShortcut]
 }
 
@@ -82,7 +89,23 @@ struct DevLauncherProvider: TimelineProvider {
             else {
                 continue
             }
-            return snapshot.shortcuts
+            var shortcuts = snapshot.shortcuts
+            let icons = url.deletingLastPathComponent().appendingPathComponent("widget-icons.json")
+            if shortcuts.contains(where: { $0.iconKey != nil }),
+               let bytes = try? Data(contentsOf: icons),
+               let cache = try? JSONDecoder().decode([String: String].self, from: bytes) {
+                for index in shortcuts.indices {
+                    guard let key = shortcuts[index].iconKey, let encoded = cache[key],
+                          let data = Data(base64Encoded: encoded),
+                          let source = CGImageSourceCreateWithData(data as CFData, nil)
+                    else { continue }
+                    shortcuts[index].artwork = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 64,
+                    ] as CFDictionary)
+                }
+            }
+            return shortcuts
         }
 
         return nil
@@ -110,10 +133,18 @@ struct ShortcutTile: View {
     var body: some View {
         Link(destination: shortcut.deepLink) {
             VStack(spacing: 5) {
-                Image(systemName: shortcut.symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Color(widgetHex: shortcut.color))
-                    .frame(height: 22)
+                if let artwork = shortcut.artwork {
+                    Image(decorative: artwork, scale: 2)
+                        .renderingMode(.original)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 22, height: 22)
+                } else {
+                    Image(systemName: shortcut.symbol)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Color(widgetHex: shortcut.color))
+                        .frame(height: 22)
+                }
 
                 Text(shortcut.name)
                     .font(.caption2.weight(.semibold))

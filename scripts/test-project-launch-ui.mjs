@@ -33,6 +33,7 @@ try {
     const historical = { id: "older-failure", workflowId: "wf2", workflowName: "Second", startedAt: 1000,
       status: "failed", steps: [{ stepId: "s", name: "检查服务", status: "failed", message: "历史错误", output: "private-log" }] };
     const callbacks = [], events = {};
+    window.switchSkin = iconSkin => callbacks[events["theme-config-changed"]]({ payload: { iconSkin } });
     let navigation = { projectId: "second", runId: historical.id };
     window.navigate = request => {
       navigation = request;
@@ -156,9 +157,17 @@ try {
   assert.equal((await calls("operations_save")).length, 0);
   await snapshot("single");
   assert.equal(await page.getByLabel("下次启动").count(), 0);
+  await button("启动步骤").locator('[data-glyph="workflow"]').waitFor();
+  await button("文件与配置").locator('[data-glyph="folder"]').waitFor();
   await button("启动步骤").click();
   await page.getByText("启动步骤 · 启动前后端", { exact: true }).waitFor();
   await button("保存步骤").waitFor();
+  const stepIcon = page.locator('.ops-step-row [data-glyph="script"]');
+  await stepIcon.waitFor();
+  await page.evaluate(() => window.switchSkin("classic"));
+  await stepIcon.waitFor({ state: "detached" });
+  await page.evaluate(() => window.switchSkin("minimal"));
+  await stepIcon.waitFor();
   await snapshot("steps");
   await button("返回").click();
   await button("文件与配置").click();

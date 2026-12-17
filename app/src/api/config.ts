@@ -22,7 +22,7 @@ interface RawPetConfig {
 interface RawConfig {
   pages: RawPage[];
   macCtrlShortcuts?: boolean;
-  theme?: Partial<ThemeConfig>;
+  theme?: Partial<Omit<ThemeConfig, "iconSkin">> & { iconSkin?: string };
   pet?: RawPetConfig;
   widget?: WidgetConfig;
   schemaVersion?: number;
@@ -48,6 +48,14 @@ function normalizePetConfig(pet?: RawPetConfig): PetConfig {
   };
 }
 
+export function normalizeTheme(theme?: RawConfig["theme"]): ThemeConfig {
+  return {
+    ...DEFAULT_THEME,
+    ...theme,
+    iconSkin: theme?.iconSkin === "classic" ? "classic" : DEFAULT_THEME.iconSkin,
+  };
+}
+
 // 将 Rust 返回的原始 config 转换为前端 KeyboardConfig 格式
 export function normalizeConfig(raw: RawConfig): KeyboardConfig {
   return {
@@ -60,7 +68,7 @@ export function normalizeConfig(raw: RawConfig): KeyboardConfig {
         Object.entries(p.keys).map(([k, action]) => [k, { action }])
       ),
     })),
-    theme: { ...DEFAULT_THEME, ...raw.theme },
+    theme: normalizeTheme(raw.theme),
     pet: normalizePetConfig(raw.pet),
     widget: {
       shortcuts: raw.widget?.shortcuts ?? [],

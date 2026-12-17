@@ -1,8 +1,8 @@
 import { Button } from "./ui/controls";
 import { MacWindowControls } from "./MacWindowControls";
 import { WindowPinButton } from "./WindowPinButton";
-import { SettingsIcon, WorkbenchIcon } from "@/icons";
-import { SearchIcon } from "@/icons/entryIcons";
+import { SettingsIcon } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 
 interface KeyboardHeaderProps {
   onWorkbench?: () => void;
@@ -24,13 +24,13 @@ export function KeyboardHeader({ onWorkbench, onSearch, onSettings, onClose, onM
       <div className="keyboard-actions">
         <Button className="keyboard-workbench" title="打开项目工作台"
           onClick={onWorkbench}>
-          <WorkbenchIcon size={18} decorative />项目工作台
+          <ThemedIcon kind="operations" size={18} />项目工作台
         </Button>
         <Button title="搜索工具和动作" onClick={onSearch}>
-          <SearchIcon size={17} decorative />搜索
+          <ThemedIcon kind="search" size={17} />搜索
         </Button>
         <Button title="设置" aria-label="设置" onClick={onSettings}>
-          <SettingsIcon size={18} decorative />
+          <ThemedIcon kind="system" size={18} classic={<SettingsIcon size={18} decorative />} />
         </Button>
         {showPin && <WindowPinButton density="regular" />}
         <span className="keyboard-divider"/>

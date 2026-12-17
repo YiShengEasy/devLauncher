@@ -1,0 +1,7 @@
+.launcher-icon {
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+/* Keep glyphs on the same raster layer. Hover feedback belongs to the control surface. */
+button:has(.launcher-icon) { filter: none; }

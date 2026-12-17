@@ -9,6 +9,7 @@ import {
   PanelRight, Settings, Star, Upload, X, type LucideIcon,
 } from "lucide-react";
 import { MacWindowControls } from "@/components/MacWindowControls";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { hub, type HubFile, type HubState, type Mode } from "./api";
 import { archiveSelection, defaults, filterFiles, initialCriteria, kinds, loadCollection, periods, sections, sizes, sorts, unique,
@@ -249,7 +250,10 @@ export default function App() {
   function nav(key: Section) {
     const Icon = sectionIcons[key];
     return <Button variant="ghost" key={key} aria-pressed={section === key && !currentCollection && (key !== "project" || !criteria.project)}
-      onClick={() => view(key)}><Icon size={16}/>{sections[key]}</Button>;
+      onClick={() => view(key)}>
+      {key === "project" ? <ThemedIcon kind="folder" size={16} classic={<Icon size={16}/>} /> : <Icon size={16}/>}
+      {sections[key]}
+    </Button>;
   }
   return <main className="fh theme-window-surface" onKeyDown={shortcuts}>
     <aside>
@@ -272,10 +276,14 @@ export default function App() {
         {nav("project")}
         {projects.map(name => <Button key={name} title={name} variant="ghost"
           aria-pressed={section === "project" && criteria.project === name && !currentCollection}
-          onClick={() => view("project", name)}><FolderOpen size={16}/><span>{name}</span></Button>)}
+          onClick={() => view("project", name)}>
+          <ThemedIcon kind="folder" size={16} classic={<FolderOpen size={16}/>} /><span>{name}</span>
+        </Button>)}
       </nav>
       <footer>
-        <Button variant="ghost" disabled={!settings} onClick={() => setDialog("settings")}><Settings size={16}/>文件库设置</Button>
+        <Button variant="ghost" disabled={!settings} onClick={() => setDialog("settings")}>
+          <ThemedIcon kind="system" size={16} classic={<Settings size={16}/>} />文件库设置
+        </Button>
         <Button variant="ghost" aria-label="重新扫描目录" title="重新扫描目录" disabled={state?.busy}
           onClick={() => { void hub.scan().then(refresh).catch(error); }}><RefreshCw size={15}/></Button>
       </footer>
@@ -283,7 +291,7 @@ export default function App() {
     <section className="fh-body">
       <header data-tauri-drag-region>
         <div className="fh-search">
-          <Search size={16}/>
+          <ThemedIcon kind="search" size={16} classic={<Search size={16}/>} />
           <Input ref={search} autoFocus type="text" aria-label="搜索文件" placeholder="文件名、内容、标签，或「昨天的 PDF」"
             value={query} onChange={e => change({ ...criteria, query: e.target.value })}/>
           {query ? <Button density="compact" variant="ghost" aria-label="清空搜索" onClick={() => change({ ...criteria, query: "" })}><X size={14}/></Button> : <kbd>⌘ F</kbd>}

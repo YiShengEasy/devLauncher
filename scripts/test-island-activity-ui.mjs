@@ -39,6 +39,7 @@ try {
       transformCallback: callback => { callbacks.set(++seq, callback); return seq; },
       async invoke(cmd, args) {
         switch (cmd) {
+          case "load_config": return { theme: { iconSkin: "minimal" } };
           case "plugin:event|listen":
             events.set(args.event, args.handler);
             return args.handler;
@@ -71,6 +72,11 @@ try {
     assert.equal(await page.getByRole("button", { name: "文件库" }).count(), 1);
   };
   await keyboard.waitFor();
+  await keyboard.locator('[data-glyph="keyboard"]').waitFor();
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "classic" }));
+  await keyboard.locator(".minimal-icon").waitFor({ state: "detached" });
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "minimal" }));
+  await keyboard.locator('[data-glyph="keyboard"]').waitFor();
   await page.getByRole("status", { name: "正在录屏" }).waitFor();
   const stop = page.getByRole("button", { name: "停止录屏并保存" });
   assert.equal(await stop.count(), 0);
@@ -78,6 +84,17 @@ try {
   await keyboard.hover();
   await running.waitFor();
   await failed.waitFor();
+  await checkBounds();
+  const shortcuts = page.locator(".launcher-island-actions .minimal-icon");
+  assert.deepEqual(await shortcuts.evaluateAll(nodes => nodes.map(node => node.dataset.glyph)),
+    ["search", "clipboard", "screenshot", "screenrecord", "totp", "quickmemory", "operations"]);
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "classic" }));
+  await shortcuts.first().waitFor({ state: "detached" });
+  assert.equal(await page.locator(".launcher-island .minimal-icon").count(), 0);
+  assert.equal(await page.locator(".launcher-island-actions button > svg").count(), 7);
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "minimal" }));
+  await shortcuts.first().waitFor();
+  assert.equal(await shortcuts.count(), 7);
   await checkBounds();
   await stop.waitFor();
   assert.match(await stop.innerText(), /^01:\d\d$/);

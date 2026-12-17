@@ -4,11 +4,11 @@ import type { KeyboardEvent } from "react";
 import { ArrowLeft, CircleAlert, ClipboardList, Terminal, CornerDownLeft, FileClock, Folder, FolderClock, LayoutGrid, Search, Star, X } from "lucide-react";
 import { BUILTIN_GROUPS } from "@/builtins/catalog";
 import { ACTION_TYPE_META } from "@/types/actions";
-import { ACTION_ICON_COMPONENTS } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
+import { ActionIcon } from "@/components/ActionIcon";
 import { isMacPlatform } from "@/platform/shortcuts";
 import { clipboardTerms } from "@/launcher/copySearch";
 import { defaultSearchRecords, recentSearchFilter, recentFilters, searchActionRecords, type LauncherActionRecord, type RecentFilter } from "@/launcher/actionIndex";
-import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
@@ -32,6 +32,7 @@ interface SearchPanelProps {
 }
 
 const filterIcons = { 最近文件: FileClock, 最近项目: FolderClock, 最近失败: CircleAlert, 剪贴记录: ClipboardList, 常用命令: Terminal };
+const filterGlyphs = { 最近文件: "file", 最近项目: "folder", 最近失败: null, 剪贴记录: "clipboard", 常用命令: "quickmemory" } as const;
 const emptyMessages = {
   最近文件: "没有匹配的文件使用记录。打开、预览或复制文件后可在这里找到。",
   最近项目: "没有匹配的项目记录。搜索打开或运行项目后可在这里找到。",
@@ -41,14 +42,13 @@ const emptyMessages = {
 };
 
 function ResultIcon({ record }: { record: LauncherActionRecord }) {
-  if (record.source === "clipboard") return <BuiltinIcon feature="clipboard" size={22} />;
-  if (record.source === "memory") return <BuiltinIcon feature="quickmemory" size={22} />;
   if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
-  if (record.fileId) return <BuiltinIcon feature="filehub" size={22} />;
-  if (record.projectId) return <Folder size={21} color="#8dcaff" aria-hidden />;
-  if (record.builtinFeature) return <BuiltinIcon feature={record.builtinFeature} size={22} />;
-  const Icon = record.action && ACTION_ICON_COMPONENTS[record.action.type];
-  return Icon ? <Icon size={22} decorative /> : null;
+  if (record.projectId) return <ThemedIcon kind="folder" size={21} classic={<Folder size={21} color="#8dcaff" aria-hidden />} />;
+  if (record.action) return <ActionIcon action={record.action} size={22} searchResult />;
+  const kind = record.source === "clipboard" ? "clipboard"
+    : record.source === "memory" ? "quickmemory"
+    : record.fileId ? "filehub" : record.builtinFeature;
+  return kind ? <ThemedIcon kind={kind} size={22} /> : null;
 }
 
 function actionLabel(record: LauncherActionRecord) {
@@ -158,7 +158,7 @@ export function SearchPanel({
   function toolButton(record: LauncherActionRecord) {
     return <Button variant="plain" type="button" key={record.id} data-result-id={record.id}
       title={record.subtitle} disabled={executing} onClick={() => { setToolsOpen(false); onExecute(record); }}>
-      <ResultIcon record={record}/><span>{record.title}</span>
+      <ResultIcon record={record} /><span>{record.title}</span>
     </Button>;
   }
 
@@ -167,7 +167,7 @@ export function SearchPanel({
     <div ref={shellRef} className="theme-window-surface launcher-search">
       <header data-tauri-drag-region>
         <label>
-          <Search size={20} aria-hidden />
+          <ThemedIcon kind="search" size={20} classic={<Search size={20} aria-hidden />} />
           <Input density="plain" ref={inputRef} autoFocus value={query} aria-label="搜索项目、文件、工具或键位"
             placeholder="搜索项目、文件、工具或键位" onChange={event => changeQuery(event.target.value)}
             onKeyDown={handleKeyDown} />
@@ -184,13 +184,18 @@ export function SearchPanel({
         {selected?.fileId && <span>{isMacPlatform() ? "⌥ 空格预览 · ⌘ ↵ 定位" : "Alt 空格预览 · Ctrl ↵ 定位"}</span>}
         {(home || filter) && recentFilters.map((name, i) => {
           const Icon = filterIcons[name];
+          const glyph = filterGlyphs[name];
+          const classic = <Icon size={14} aria-hidden />;
           return <Button variant="plain" key={name} aria-pressed={filter === name} aria-keyshortcuts={`Alt+${i + 1}`}
             onClick={() => changeQuery(filter === name ? "" : name + " ")}>
-            <Icon size={14} aria-hidden />{name}<kbd aria-hidden>{isMacPlatform() ? "⌥" : "Alt "}{i + 1}</kbd>
+            {glyph ? <ThemedIcon kind={glyph} size={14} classic={classic} /> : classic}
+            {name}<kbd aria-hidden>{isMacPlatform() ? "⌥" : "Alt "}{i + 1}</kbd>
           </Button>;
         })}
         {home && !showTools &&
-          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}><LayoutGrid size={14} />内置工具</Button>}
+          <Button variant="plain" type="button" onClick={() => setToolsOpen(true)}>
+            <ThemedIcon kind="builtin" size={14} classic={<LayoutGrid size={14} />} />内置工具
+          </Button>}
         {(!home || (showTools && hasHome)) &&
           <Button variant="plain" type="button" onClick={() => changeQuery("")}><ArrowLeft size={14} />返回</Button>}
       </div>
@@ -206,7 +211,7 @@ export function SearchPanel({
         </p> : results.map(record => (
           <Button variant="plain" type="button" key={record.id} data-result-id={record.id} className="launcher-result"
             aria-current={record === selected || undefined} disabled={executing} onClick={() => onExecute(record)}>
-            <ResultIcon record={record}/>
+            <ResultIcon record={record} />
             <span>
               <strong>{record.title}{record.favorite && <Star size={12} fill="currentColor" aria-label="已收藏" />}</strong>
               <small title={record.subtitle}>{record.subtitle}</small>

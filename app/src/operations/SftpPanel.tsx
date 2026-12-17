@@ -6,8 +6,12 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ArrowUp, Download, File, Folder, FolderSync, RefreshCw, Unplug, Upload, X } from "lucide-react";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { HOST_ENVIRONMENTS, type HostCatalog } from "./hostModel";
 import "./sftp.css";
+
+const folderIcon = <ThemedIcon kind="folder" size={18} classic={<Folder size={18} />} />;
+const fileIcon = <ThemedIcon kind="file" size={18} classic={<File size={18} />} />;
 
 interface Entry { name: string; path: string; kind: "directory" | "file" | "special"; size: number | null; modified: number | null }
 interface Listing { entries: Entry[]; truncated: boolean; skipped: number }
@@ -109,7 +113,17 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
     {target && <p className="ops-sftp-target">{target}</p>}{connection && <p className="ops-sftp-target">{connection.root} · {connection.fingerprint}</p>}
     {error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{preview && <p role="status">设计预览不连接远程文件系统</p>}
     <div className="ops-sftp-path"><Button title="上级目录" aria-label="上级目录" disabled={!connection || !directory || busy} onClick={() => connection && void request(() => browse(connection.sessionId, directory.split('/').slice(0, -1).join('/')))}><ArrowUp size={17} /></Button><code>/{directory}</code><Button title="刷新目录" aria-label="刷新远程目录" disabled={!connection || busy} onClick={() => connection && void request(() => browse(connection.sessionId, directory))}><RefreshCw size={17} /></Button></div>
-    <div className="ops-sftp-list">{listing?.entries.map((entry) => <div key={entry.path}><Button variant="plain" disabled={busy || entry.kind !== "directory"} onClick={() => connection && void request(() => browse(connection.sessionId, entry.path))}>{entry.kind === "directory" ? <Folder size={18} /> : <File size={18} />}<span>{entry.name}</span></Button><small>{entry.kind === "special" ? "链接 / 特殊文件" : entry.size == null ? "—" : `${entry.size.toLocaleString()} B`}</small><Button title={`下载 ${entry.name}`} aria-label={`下载 ${entry.name}`} disabled={busy || entry.kind !== "file"} onClick={() => void download(entry)}><Download size={16} /></Button></div>)}{!listing?.entries.length && <p>{busy ? "正在读取…" : !connection ? "尚未连接" : listing ? "目录为空" : "目录读取失败，可刷新重试"}</p>}{listing?.truncated && <p role="status">仅显示前 2000 项</p>}</div>
+    <div className="ops-sftp-list">
+      {listing?.entries.map((entry) => <div key={entry.path}>
+        <Button variant="plain" disabled={busy || entry.kind !== "directory"} onClick={() => connection && void request(() => browse(connection.sessionId, entry.path))}>
+          {entry.kind === "directory" ? folderIcon : fileIcon}<span>{entry.name}</span>
+        </Button>
+        <small>{entry.kind === "special" ? "链接 / 特殊文件" : entry.size == null ? "—" : `${entry.size.toLocaleString()} B`}</small>
+        <Button title={`下载 ${entry.name}`} aria-label={`下载 ${entry.name}`} disabled={busy || entry.kind !== "file"} onClick={() => void download(entry)}><Download size={16} /></Button>
+      </div>)}
+      {!listing?.entries.length && <p>{busy ? "正在读取…" : !connection ? "尚未连接" : listing ? "目录为空" : "目录读取失败，可刷新重试"}</p>}
+      {listing?.truncated && <p role="status">仅显示前 2000 项</p>}
+    </div>
     <div className="ops-sftp-upload"><Button disabled={!connection || busy} onClick={() => void open({ multiple: false, directory: false }).then((file) => { if (typeof file === "string") { setLocalFile(file); setUploadName(file.split(/[\\/]/).pop() || ""); } }).catch((e) => setError(String(e)))}><File size={16} />选择文件</Button><span title={localFile}>{localFile || "未选择本地文件"}</span><Input aria-label="上传文件名" placeholder="远程文件名" value={uploadName} disabled={!localFile || busy} onChange={(e) => setUploadName(e.target.value)} /><Button disabled={!connection || !localFile || !uploadName || busy} onClick={() => void upload()}><Upload size={16} />上传</Button></div>
     {progress && <div className="ops-sftp-progress"><progress max={Math.max(1, progress.total)} value={progress.bytes} /><span>{progress.bytes.toLocaleString()} / {progress.total.toLocaleString()} B</span></div>}{dialog}
     {!!listing?.skipped && <p role="status">{listing.skipped} 项文件名格式不受支持，未显示</p>}

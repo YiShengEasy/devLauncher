@@ -1,3 +1,4 @@
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
@@ -50,7 +51,7 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
   const sections = [...groups].filter(([,items]) => items.length);
   return <aside inert={locked} aria-label="项目列表" className="ops-sidebar">
     <div className="ops-sidebar-actions">
-      <label className="ops-search"><Search size={15}/><Input density="plain" aria-label="搜索项目或工作流" type="search"
+      <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input density="plain" aria-label="搜索项目或工作流" type="search"
         placeholder="项目、方案或端口" value={query} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) select(sections[0][1][0].id);

@@ -36,8 +36,7 @@ function RoutedApp() {
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <>
-    {entry !== "island" && <ThemeRuntime load={Boolean(entry || view || preview)} />}
+  <ThemeRuntime load={Boolean(entry || view || preview)}>
     <Suspense fallback={null}><RoutedApp /></Suspense>
-  </>,
+  </ThemeRuntime>,
 );

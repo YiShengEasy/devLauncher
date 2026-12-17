@@ -52,7 +52,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
     setHoverKey(current => nextKeyboardHoverKey(current, keyId, hovered, !!drag));
   }, [drag]);
 
-  function start(key: KeyId, event: React.MouseEvent) {
+  const wasDrag = useCallback(() => dragged.current, []);
+  const start = useCallback((key: KeyId, event: React.MouseEvent) => {
     if (event.button !== 0) return;
     cancel.current?.();
     dragged.current = false;
@@ -89,7 +90,7 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", end);
     window.addEventListener("blur", stop);
-  }
+  }, [activePageIndex, swapKeys, onSaveError]);
 
   const current = drag?.key ?? hoverKey;
   const action = current && keys[current]?.action;
@@ -110,8 +111,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
               isDropTarget={drag?.target === id}
               isHovered={hoverKey === id && !drag}
               onHoverChange={handleHoverChange}
-              onMouseDown={event => start(id, event)}
-              wasDrag={() => dragged.current}
+              onMouseDown={start}
+              wasDrag={wasDrag}
             />
           ))}
         </div>

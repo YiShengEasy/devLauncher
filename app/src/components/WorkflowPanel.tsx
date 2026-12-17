@@ -15,6 +15,7 @@ import { isRunActive, runStatusLabel, updateStepDebug } from "./workflowContext"
 import { BindingModal } from "@/components/BindingModal";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ActionIcon } from "@/components/ActionIcon";
+import { loadActionImages } from "@/icons/actionImages";
 import { useEscapeToClose } from "@/hooks/useEscapeToClose";
 import { AddIcon, CheckIcon, CopyIcon, DeleteIcon, MoveDownIcon, MoveUpIcon, PasteIcon } from "@/icons";
 import { copyWorkflowStep, pasteWorkflowStep, type WorkflowStepClipboard } from "./workflowStepClipboard";
@@ -93,6 +94,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
   const [draft, setDraft] = useState<WorkflowDefinition | null>(null);
   const source = workflows.find(item => item.id === selectedId);
   const workflow = draft ?? source;
+  useEffect(() => {
+    if (!preview && workflow) loadActionImages(workflow.steps.map(step => step.action));
+  }, [preview, workflow?.steps]);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(workflow?.steps[0]?.id ?? null);
   const [editingStep, setEditingStep] = useState<WorkflowStep | "new" | null>(null);
   const [status, setStatus] = useState("");

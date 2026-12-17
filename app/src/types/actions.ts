@@ -335,6 +335,7 @@ export interface ThemeConfig {
   borderColor: string;   // hex color for border
   keyBgOpacity: number;  // unbound key background opacity 0-1
   showKeyLabels: boolean;
+  iconSkin: "classic" | "minimal";
   keyboardScale: number; // preferred size in percent, independent of screen bounds
 }
 
@@ -367,6 +368,7 @@ export const DEFAULT_THEME: ThemeConfig = {
   borderColor: "#77778c78",
   keyBgOpacity: 0.055,
   showKeyLabels: true,
+  iconSkin: "minimal",
   keyboardScale: 100,
 };
 

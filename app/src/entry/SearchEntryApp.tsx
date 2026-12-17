@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BUILTIN_FEATURES, QUICK_BUILTINS } from "@/builtins/catalog";
 import { hub } from "@/builtins/filehub/api";
 import { loadConfig } from "@/api/config";
+import { loadActionImages } from "@/icons/actionImages";
 import type { OperationsDesktop } from "@/operations/model";
 import {
   buildBuiltinActionRecords,
@@ -124,9 +125,11 @@ export function SearchEntryApp() {
         const config = keyboard.status === "fulfilled" ? keyboard.value : null;
         const projects = desktop.status === "fulfilled" ? desktop.value.projects : [];
         const installed = plugins.status === "fulfilled" ? plugins.value : [];
+        const bindings = buildKeyboardActionRecords(config);
+        loadActionImages(bindings.map(item => item.action));
         setRecords(mergeActionRecords([
           ...buildProjectActionRecords(projects, config), ...tools, ...buildPluginActionRecords(installed),
-        ], buildKeyboardActionRecords(config), loadRecentActions()));
+        ], bindings, loadRecentActions()));
         const missing = [keyboard, desktop, plugins].flatMap((result, i) =>
           result.status === "rejected" ? ["键位", "项目", "插件"][i] : []);
         setLoadError(missing.length ? `${missing.join("、")}加载失败` : "");

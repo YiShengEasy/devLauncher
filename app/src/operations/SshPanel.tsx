@@ -7,6 +7,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { FolderOpen, Server, Square, Unplug, X } from "lucide-react";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { encodeTerminalInput } from "@/components/workflowTerminal";
 import { HostProfiles } from "./HostProfiles";
 import type { HostEnvironment } from "./hostModel";
@@ -91,7 +92,10 @@ export function SshPanel({ preview, onClose }: { preview: boolean; onClose: () =
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   };
   return <div className="ops-overlay"><div ref={panel} tabIndex={-1} className="ops-ssh theme-dialog-surface" role="dialog" aria-modal="true" aria-label="SSH 主机">
-    <header><Server size={21} /><strong>SSH 主机</strong><Button variant="ghost" aria-label="关闭主机工具" title="关闭" disabled={busy || hostBusy} onClick={() => void close()}><X size={19} /></Button></header>
+    <header>
+      <ThemedIcon kind="ssh" size={21} classic={<Server size={21} />} /><strong>SSH 主机</strong>
+      <Button variant="ghost" aria-label="关闭主机工具" title="关闭" disabled={busy || hostBusy} onClick={() => void close()}><X size={19} /></Button>
+    </header>
     <div className="ops-ssh-layout"><HostProfiles target={{ host, user, port: Number(port), identityFile: identityFile || null }} disabled={active || busy} preview={preview} onSelect={(target) => { setHost(target.host); setUser(target.user); setPort(String(target.port)); setIdentityFile(target.identityFile || ""); }} onEnvironmentChange={setEnvironment} onDirtyChange={setDirty} onBusyChange={setHostBusy} /><main>
     <form onSubmit={(e) => { e.preventDefault(); void connect(); }}>
       <label>主机<Input autoComplete="off" required value={host} disabled={locked} onChange={(e) => setHost(e.target.value)} placeholder="主机名或 IP" /></label>

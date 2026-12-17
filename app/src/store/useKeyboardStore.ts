@@ -8,7 +8,7 @@ interface KeyboardState {
   activePageIndex: number;
   loading: boolean;
   error: string | null;
-  appIcons: Record<string, string>; // exe_path → base64 PNG data URL
+  appIcons: Record<string, string>; // app path → base64 PNG
   favicons: Record<string, string>;
   pluginIcons: Record<string, string>;
   showSettings: boolean;
@@ -62,7 +62,7 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
   setActivePageIndex: (index) => set({ activePageIndex: index }),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
-  setAppIcons: (icons) => set({ appIcons: icons }),
+  setAppIcons: (icons) => set(state => ({ appIcons: { ...state.appIcons, ...icons } })),
   setPluginIcons: (icons) => set({ pluginIcons: icons }),
   setFavicons: (icons) => set((state) => ({ favicons: { ...state.favicons, ...icons } })),
   setShowSettings: (show) => set({ showSettings: show }),

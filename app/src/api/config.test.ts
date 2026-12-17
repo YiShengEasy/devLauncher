@@ -58,7 +58,7 @@ const workflow: WorkflowDefinition = {
 };
 
 describe("config normalization", () => {
-  it("defaults old theme configs to showing key labels", () => {
+  it("defaults old theme configs to minimal icons with key labels", () => {
     const config = normalizeConfig({
       pages: [],
       theme: {
@@ -70,18 +70,24 @@ describe("config normalization", () => {
       ...DEFAULT_THEME,
       bgColor: "#111827",
       showKeyLabels: true,
+      iconSkin: "minimal",
       keyboardScale: 100,
     });
   });
 
-  it("preserves a custom keyboard size across theme changes and reloading", () => {
+  it("falls back to minimal for unknown icon skins", () => {
+    const config = normalizeConfig({ pages: [], theme: { iconSkin: "unknown" } });
+    expect(config.theme?.iconSkin).toBe("minimal");
+  });
+
+  it.each(["classic", "minimal"])("preserves keyboard size and %s icons across theme changes and reloading", iconSkin => {
     const config = normalizeConfig({
       pages: [{ name: "开发", keys: { Q: clipboardAction } }],
-      theme: { keyboardScale: 107, showKeyLabels: false },
+      theme: { keyboardScale: 107, showKeyLabels: false, iconSkin },
     });
     const raw = toRawConfig({ ...config, theme: { ...config.theme!, bgColor: "#17130f" } });
     const reloaded = normalizeConfig(raw);
-    expect(reloaded.theme).toMatchObject({ keyboardScale: 107, showKeyLabels: false, bgColor: "#17130f" });
+    expect(reloaded.theme).toMatchObject({ keyboardScale: 107, showKeyLabels: false, iconSkin, bgColor: "#17130f" });
     expect(reloaded.pages).toEqual(config.pages);
   });
 

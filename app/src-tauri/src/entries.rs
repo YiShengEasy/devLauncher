@@ -419,7 +419,25 @@ pub fn toggle_keyboard_window(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{keyboard_axis, scaled_size};
-    use crate::types::ThemeConfig;
+    use crate::types::{IconSkin, ThemeConfig};
+
+    #[test]
+    fn icon_skin_defaults_to_minimal_and_preserves_explicit_choices() {
+        for yaml in ["{}", "iconSkin: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.icon_skin, IconSkin::Minimal);
+        }
+        for (name, icon_skin) in [("minimal", IconSkin::Minimal), ("classic", IconSkin::Classic)] {
+            let theme = ThemeConfig {
+                icon_skin,
+                ..ThemeConfig::default()
+            };
+            let yaml = serde_yaml::to_string(&theme).unwrap();
+            assert!(yaml.contains(&format!("iconSkin: {name}")));
+            let restored: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            assert_eq!(restored.icon_skin, icon_skin);
+        }
+    }
 
     #[test]
     fn legacy_keyboard_theme_defaults_to_standard_and_custom_scale_survives_roundtrip() {

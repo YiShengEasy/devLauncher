@@ -1,4 +1,5 @@
 import { Button, Input, Select } from "@/components/ui/controls";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { useState } from "react";
 import { FolderInput, Trash2, Workflow } from "lucide-react";
 import type { WorkflowDefinition } from "@/types/actions";
@@ -78,7 +79,9 @@ export function ProjectEditor(props: Props) {
       {confirm ? <p>从工作台移除“{initial?.name}”？关联的工作流和本地文件会保留。</p> : <>
         {!initial && !project.name && !project.workflowId && !project.launchPlans?.length &&
           <div className="ops-form-row">
-            <Button type="button" disabled={saving} onClick={props.onSteps}><Workflow size={16}/>管理启动步骤</Button>
+            <Button type="button" disabled={saving} onClick={props.onSteps}>
+              <ThemedIcon kind="workflow" size={16} classic={<Workflow size={16}/>} />管理启动步骤
+            </Button>
             <Button type="button" disabled={preview || saving} onClick={props.onImport}><FolderInput size={16}/>导入启动方案</Button>
           </div>}
         <LaunchPlanEditor project={project} workflows={workflows} primaryChoices={primaryChoices} preview={preview} onChange={setProject}/>

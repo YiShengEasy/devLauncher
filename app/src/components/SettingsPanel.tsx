@@ -1,4 +1,4 @@
-import { Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer } from "lucide-react";
+import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer } from "lucide-react";
 import "./settingsNav.css";
 import { WebAccountHelp } from "@/builtins/webaccounts/Help";
 import { Button, Input, Switch, isSelectPopupTarget } from "@/components/ui/controls";
@@ -19,6 +19,7 @@ import {
   type CloudSyncSnapshotMeta,
 } from "@/api/cloudSync";
 import { ActionIcon } from "@/components/ActionIcon";
+import { LauncherIcon } from "@/icons/LauncherIcon";
 import { BindingModal } from "@/components/BindingModal";
 import { CodexRemoteSettings } from "@/components/CodexRemoteSettings";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -45,7 +46,12 @@ const PRESET_COLORS = [
   "#1e3a5f",
 ];
 
-type VisualThemePreset = Omit<ThemeConfig, "showKeyLabels" | "keyboardScale">;
+type VisualThemePreset = Omit<ThemeConfig, "showKeyLabels" | "keyboardScale" | "iconSkin">;
+
+const ICON_SKINS = [
+  { id: "minimal", name: "简约" },
+  { id: "classic", name: "经典" },
+] as const;
 
 const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
   {
@@ -84,11 +90,11 @@ const sections = {
   appearance: { title: "外观设置", label: "外观", icon: Palette },
   entries: { title: "入口设置", label: "入口", icon: SquareMousePointer },
   widget: { title: "桌面小组件", label: "小组件", icon: LayoutGrid },
-  webaccounts: { title: "网页账号", label: "网页账号", icon: KeyRound },
+  webaccounts: { title: "网页账号", label: "网页账号", icon: KeyRound, glyph: "webaccounts" },
   cloudSync: { title: "云端同步", label: "云同步", icon: Cloud },
-  codexRemote: { title: "Codex 远程访问", label: "Codex 远程访问", icon: MonitorSmartphone },
-  plugins: { title: "插件中心", label: "插件", icon: Puzzle },
-};
+  codexRemote: { title: "Codex 远程访问", label: "Codex 远程访问", icon: MonitorSmartphone, glyph: "codexremote" },
+  plugins: { title: "插件中心", label: "插件", icon: Puzzle, glyph: "plugin" },
+} as const;
 type SettingsSection = keyof typeof sections;
 
 interface DesktopEntries {
@@ -598,6 +604,7 @@ export function SettingsPanel({
         config: restoredConfig,
         theme: restoredConfig.theme ?? state.theme,
       }));
+      void emit(THEME_CONFIG_CHANGED_EVENT, useKeyboardStore.getState().theme).catch(error => setStatus(String(error)));
       void invoke("set_keyboard_scale", { scale: restoredConfig.theme?.keyboardScale ?? DEFAULT_THEME.keyboardScale })
         .catch(error => setStatus(String(error)));
       setCloudSyncLatest(result.snapshot);
@@ -791,11 +798,14 @@ export function SettingsPanel({
       <aside className="dl-settings-nav" aria-label="设置分类">
         <h2>设置</h2>
         {(Object.keys(sections) as SettingsSection[]).map(id => {
-          const { label, icon: Icon } = sections[id];
+          const section = sections[id];
+          const { label, icon: Icon } = section;
           return (
             <Button variant="ghost" key={id} aria-pressed={activeSection === id}
               onClick={() => setActiveSection(id)}>
-              <Icon size={16} aria-hidden="true" />{label}
+              {theme.iconSkin === "minimal" && "glyph" in section
+                ? <LauncherIcon kind={section.glyph} size={16} skin={theme.iconSkin} />
+                : <Icon size={16} aria-hidden="true" />}{label}
             </Button>
           );
         })}
@@ -824,6 +834,30 @@ export function SettingsPanel({
             <>
               {status && <div role="status">{status}</div>}
               <KeyboardSize scale={theme.keyboardScale} onChange={keyboardScale => persistTheme({ keyboardScale })}/>
+              <div style={LABEL}>图标皮肤</div>
+              <div role="group" aria-label="图标皮肤" style={{ ...ROW, flexWrap: "wrap" }}>
+                {ICON_SKINS.map(({ id, name }) => {
+                  const selected = theme.iconSkin === id;
+                  return (
+                    <Button key={id} aria-pressed={selected}
+                      onClick={() => { if (!selected) persistTheme({ iconSkin: id }); }}
+                      style={{
+                        flex: "1 1 212px", justifyContent: "space-between", paddingBlock: 7,
+                        borderColor: selected ? "var(--dl-focus)" : undefined,
+                        background: selected ? "var(--dl-highlight)" : undefined,
+                        filter: "none", transform: "none",
+                      }}>
+                      {name}
+                      <span aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                        {(["app", "folder", "url"] as const).map(kind => (
+                          <LauncherIcon key={kind} skin={id} kind={kind} size={22} />
+                        ))}
+                        <Check size={16} color="var(--dl-focus)" style={{ visibility: selected ? "visible" : "hidden" }} />
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
               <div style={LABEL}>预设主题</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {THEME_PRESETS.map((preset) => (

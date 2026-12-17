@@ -26,11 +26,11 @@ interface KeyCellProps extends KeyFaceProps {
   isDropTarget: boolean;
   isHovered: boolean;
   onHoverChange: (keyId: KeyId, hovered: boolean) => void;
-  onMouseDown: (e: MouseEvent) => void;
+  onMouseDown: (keyId: KeyId, e: MouseEvent) => void;
   wasDrag: () => boolean;
 }
 
-export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyCell({
+export const KeyCell = memo(forwardRef<HTMLButtonElement, KeyCellProps>(function KeyCell({
   onClick, onBind, isDragSource, isDropTarget, isHovered, onHoverChange, onMouseDown, wasDrag,
   ...face
 }, ref) {
@@ -46,7 +46,7 @@ export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyC
       data-hover={isHovered}
       data-source={isDragSource}
       data-drop={isDropTarget}
-      onMouseDown={onMouseDown}
+      onMouseDown={event => onMouseDown(keyId, event)}
       onClick={event => {
         if (event.detail && wasDrag()) return;
         if (action) onClick?.(keyId);
@@ -66,4 +66,4 @@ export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyC
       <KeyFace {...face}/>
     </Button>
   );
-});
+}));

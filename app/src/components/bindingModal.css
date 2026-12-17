@@ -1,0 +1,165 @@
+.binding-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(3 7 18 / 52%);
+}
+
+.binding-dialog {
+  width: min(536px, 100vw - 32px);
+  max-height: min(640px, 100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--theme-bg-solid, #161c29);
+  color: var(--dl-text);
+  font-size: var(--dl-font-size);
+}
+
+.binding-dialog > header,
+.binding-dialog > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  flex: none;
+}
+
+.binding-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: var(--dl-font-size-lg);
+  font-weight: 600;
+}
+
+.binding-dialog kbd {
+  padding: 2px 8px;
+  border: 1px solid var(--dl-border);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: var(--dl-input-bg);
+  font: 600 14px/18px var(--dl-mono);
+}
+
+.binding-types,
+.binding-presets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.binding-types {
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--dl-border);
+  flex: none;
+}
+
+.binding-presets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.binding-dialog .dl-button {
+  filter: none;
+  transform: none;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+
+:is(.binding-types, .binding-presets) .dl-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 0;
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+  border: 1px solid transparent;
+  border-radius: var(--dl-radius);
+}
+
+:is(.binding-types, .binding-presets) .dl-button:hover {
+  color: var(--dl-text);
+  background: var(--dl-input-bg);
+}
+
+:is(.binding-types, .binding-presets) :is([aria-pressed="true"], .is-current) {
+  color: var(--dl-text);
+  background: var(--dl-highlight);
+  border-color: color-mix(in srgb, var(--dl-focus) 55%, transparent);
+}
+
+.binding-types [aria-expanded="true"] svg { transform: rotate(180deg); }
+.binding-types .is-current { position: relative; }
+.binding-types .is-current::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--dl-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.binding-presets svg { color: #8ed6ff; }
+
+/* Tint the silhouette while keeping small interior strokes legible. */
+:is(.binding-types, .binding-presets, .binding-form .builtin-picker) svg:not(.minimal-icon) > :is(rect, circle, path:first-child):not([fill]) {
+  fill: currentColor;
+  fill-opacity: .2;
+}
+
+.binding-form { padding: 16px 18px 6px; }
+.binding-form > :last-child { margin-bottom: 8px; }
+.binding-form details { margin-bottom: 12px; }
+.binding-form summary,
+.binding-autofill {
+  cursor: pointer;
+  color: var(--dl-muted);
+  font-size: var(--dl-font-size-sm);
+  line-height: 24px;
+}
+
+.binding-form summary:hover { color: var(--dl-text); }
+.binding-form details[open] summary { margin-bottom: 8px; }
+
+.binding-autofill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.binding-hint,
+.binding-error {
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+  margin: 4px 0 12px;
+}
+
+.binding-error {
+  padding-inline: 18px;
+  color: var(--dl-danger);
+  overflow-wrap: anywhere;
+  max-height: 15vh;
+  overflow-y: auto;
+}
+
+.binding-dialog > footer {
+  border-top: 1px solid var(--dl-border);
+  padding-block: 12px;
+}
+
+@media (max-width: 430px) {
+  .binding-types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .binding-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-height: 480px), (max-width: 430px) {
+  .binding-types .dl-button { flex-direction: row; padding-block: 4px; }
+  .binding-types svg { width: 16px; height: 16px; }
+}

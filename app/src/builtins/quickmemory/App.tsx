@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 import { Button, Input, Modal, Select, TextArea } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CloseIcon } from "@/icons/controlIcons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
@@ -545,7 +546,7 @@ export function QuickMemoryApp() {
                 fontWeight: 800,
               }}
             >
-              MEM
+              <ThemedIcon kind="quickmemory" size={24} classic={<>MEM</>} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: 0 }}>{manifest.name}</div>

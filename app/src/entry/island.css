@@ -23,7 +23,9 @@
   cursor: pointer;
   color: inherit;
   outline-offset: -3px;
-  transition: background-color 100ms, transform 100ms;
+  filter: none;
+  transform: none;
+  transition: background-color 100ms;
 }
 
 .launcher-island-keyboard {
@@ -88,7 +90,7 @@
   }
 
   @keyframes island-reveal {
-    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    from { opacity: 0; }
   }
 }
 

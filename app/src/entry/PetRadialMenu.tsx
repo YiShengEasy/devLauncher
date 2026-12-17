@@ -1,6 +1,6 @@
 import { forwardRef, type CSSProperties } from "react";
 import { ActionIcon } from "@/components/ActionIcon";
-import { KeyboardIcon } from "@/icons/entryIcons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import {
   PET_MENU_BUTTON_SIZE,
   PET_MENU_CENTER,
@@ -46,7 +46,7 @@ function buildSectorPath(angle: number) {
 }
 
 function PetMenuItemIcon({ item }: { item: PetMenuItem }) {
-  if (item.kind === "keyboard") return <KeyboardIcon size={18} decorative />;
+  if (item.kind === "keyboard") return <ThemedIcon kind="keyboard" size={18} />;
   return <ActionIcon action={item.action} size={18} />;
 }
 

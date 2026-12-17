@@ -4,13 +4,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import type {
   Action, ActionType,
-  AppAction, FolderAction, FileAction, UrlAction, SshAction, ScriptAction, SystemAction, BuiltinAction, BuiltinFeature, SshTerminal, FolderOpenWith, SystemCommand, PluginAction, WorkflowAction, WorkflowDefinition, WorkflowCapabilityAction, WorkflowCapabilityDescriptor, CapabilityValue
+  FolderAction, UrlAction, SshAction, ScriptAction, SystemAction, BuiltinAction, BuiltinFeature, SshTerminal, FolderOpenWith, SystemCommand, PluginAction, WorkflowAction, WorkflowDefinition, WorkflowCapabilityAction, WorkflowCapabilityDescriptor, CapabilityValue
 } from "@/types/actions";
 import { ACTION_TYPE_META, SYSTEM_PRESETS, BUILTIN_FEATURES } from "@/types/actions";
 import { isBuiltinFeature } from "@/builtins/catalog";
 import { BuiltinPicker } from "@/components/BuiltinPicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CloseIcon, WorkflowIcon } from "@/icons";
+import { CloseIcon } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
+import { SystemCommandIcon } from "@/icons/SystemCommandIcon";
+import { ChevronDown } from "lucide-react";
 import { animateDialogEnter, animateListEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
@@ -19,6 +22,7 @@ import { listInstalledPlugins } from "@/plugins/api";
 import { pluginIconSrc } from "@/plugins/registry";
 import type { InstalledPlugin } from "@/plugins/types";
 import { matchingOfficialTemplateId } from "@/api/workflowTemplates";
+import "./bindingModal.css";
 
 interface BindingModalProps {
   keyId: string;
@@ -32,7 +36,7 @@ interface BindingModalProps {
   onClear?: () => void;
 }
 
-const BASE_TABS: ActionType[] = ["app", "folder", "file", "url", "ssh", "script", "builtin"];
+const PRIMARY_TYPES: ActionType[] = ["app", "folder", "file", "url", "builtin"];
 const MAC_UNSUPPORTED_SYSTEM_COMMANDS = new Set<SystemCommand>(["taskmanager", "shutdown", "restart"]);
 
 const LABEL_STYLE: React.CSSProperties = {
@@ -47,6 +51,19 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   );
+}
+
+function OptionalFields({ label, configured, children }: {
+  label: string;
+  configured: boolean;
+  children: React.ReactNode;
+}) {
+  // The disclosure should stay open when the user clears its last value.
+  const [initiallyOpen] = useState(configured);
+  return <details open={initiallyOpen}>
+    <summary>{label}</summary>
+    {children}
+  </details>;
 }
 
 function getUrlOrigin(value: string): string | null {
@@ -84,20 +101,25 @@ export function BindingModal({
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
-  const tabs = useMemo<ActionType[]>(
-    () => {
-      const items: ActionType[] = [...BASE_TABS];
-      if (capabilities?.length) items.push("capability");
-      if (workflows) items.push("workflow");
-      items.push("system", "plugin");
-      return items;
-    },
-    [capabilities, workflows],
-  );
+  const extraTypes: ActionType[] = ["ssh", "script"];
+  if (capabilities?.length) extraTypes.push("capability");
+  if (workflows) extraTypes.push("workflow");
+  extraTypes.push("system", "plugin");
+  const [expanded, setExpanded] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const extraSelected = extraTypes.includes(activeType);
 
-  // Form state for each type
-  const [name, setName]       = useState(initialAction?.name ?? "");
-  const [target, setTarget]   = useState((initialAction as AppAction | FolderAction | FileAction | UrlAction)?.target ?? "");
+  // Keep drafts separate when switching between paths, URLs and other actions.
+  const [names, setNames] = useState<Partial<Record<ActionType, string>>>(
+    initialAction ? { [initialAction.type]: initialAction.name } : {},
+  );
+  const [targets, setTargets] = useState<Partial<Record<ActionType, string>>>(
+    initialAction && "target" in initialAction ? { [initialAction.type]: initialAction.target } : {},
+  );
+  const name = names[activeType] ?? "";
+  const target = targets[activeType] ?? "";
+  const setName = (value: string) => setNames(prev => ({ ...prev, [activeType]: value }));
+  const setTarget = (value: string) => setTargets(prev => ({ ...prev, [activeType]: value }));
   const [appArgsText, setAppArgsText] = useState(
     initialAction?.type === "app" ? (initialAction.args ?? []).join("\n") : "",
   );
@@ -364,7 +386,8 @@ export function BindingModal({
         break;
       case "system": {
         const preset = SYSTEM_PRESETS.find(p => p.command === sysCmd)!;
-        action = { type: "system", name: name || preset.name, command: sysCmd } as SystemAction;
+        const keepName = initialAction?.type === "system" && initialAction.command === sysCmd;
+        action = { type: "system", name: keepName ? initialAction.name : preset.name, command: sysCmd };
         break;
       }
       case "builtin": {
@@ -483,113 +506,59 @@ export function BindingModal({
     }
   };
 
+  function typeButton(type: ActionType) {
+    return (
+      <Button key={type} variant="plain" aria-pressed={activeType === type}
+        onClick={() => {
+          if (extraTypes.includes(type)) moreRef.current?.focus();
+          setActiveType(type);
+          setExpanded(false);
+          setSaveError("");
+        }}
+      >
+        <ThemedIcon kind={type} size={22} />
+        {ACTION_TYPE_META[type].label}
+      </Button>
+    );
+  }
+
+  const nameField = (
+    <Field label="显示名称（可选）">
+      <Input aria-label="显示名称" className="w-full" placeholder="留空自动命名"
+        value={name} onChange={e => setName(e.target.value)} />
+    </Field>
+  );
+
   return (
-    // Overlay
-    <div
-      className="theme-modal-backdrop"
-      role="presentation"
+    <div className="binding-overlay" role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !confirmRequest) onClose();
       }}
-      style={{
-        position: "fixed", inset: 0,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        zIndex: 1000,
-        padding: 18,
-        background: "rgba(3,7,18,0.52)",
-      }}
-
     >
-      {/* Panel */}
-      <div
-        ref={rootRef}
-        className="motion-dialog theme-dialog-surface"
-        style={{
-          width: 800,
-          maxWidth: "calc(100vw - 32px)",
-          height: "min(640px, calc(100vh - 36px))",
-          minHeight: 0,
-          display: "flex", flexDirection: "column",
-          background: "var(--theme-bg, rgba(22, 24, 40, 0.97))",
-          border: "1px solid var(--theme-border, rgba(255,255,255,0.12))",
-          borderRadius: 14,
-          overflow: "hidden",
-        }}
-      >
-        {/* Header */}
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "14px 16px 12px",
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
-        }}>
-          <span style={{ fontSize: "var(--dl-font-size-lg)", fontWeight: 600, color: "#e8eaf0" }}>
-            {title} <span style={{ color: "rgba(255,255,255,0.60)", fontWeight: 400 }}>[{displayLabel}]</span>
-          </span>
-          <Button variant="ghost" density="compact"
-            type="button"
-            aria-label="关闭绑定弹框"
-            onClick={onClose}
-            style={{ width: 28, padding: 0 }}
-          >
+      <div ref={rootRef} className="binding-dialog motion-dialog theme-dialog-surface"
+        role="dialog" aria-modal="true" aria-label={`${title} ${displayLabel}`}>
+        <header>
+          <h2>{title} {bindingLabel ? displayLabel : <kbd>{displayLabel}</kbd>}</h2>
+          <Button variant="ghost" density="compact" aria-label="关闭绑定弹框" onClick={onClose}>
             <CloseIcon size={14} decorative />
           </Button>
-        </div>
+        </header>
+        <nav aria-label="绑定类型" className="binding-types">
+          {PRIMARY_TYPES.map(typeButton)}
+          <Button ref={moreRef} variant="plain" aria-expanded={expanded}
+            title={expanded ? "收起" : "更多绑定类型"}
+            className={extraSelected && !expanded ? "is-current" : undefined}
+            onClick={() => setExpanded(!expanded)}>
+            {extraSelected && !expanded
+              ? <ThemedIcon kind={activeType} size={22} />
+              : <ChevronDown size={22} strokeWidth={1.8} aria-hidden />}
+            {expanded ? "收起" : extraSelected ? ACTION_TYPE_META[activeType].label : "更多"}
+          </Button>
+          {expanded && extraTypes.map(typeButton)}
+        </nav>
 
-        <div style={{ display: "grid", gridTemplateColumns: "138px minmax(0, 1fr)", flex: 1, minHeight: 0 }}>
-          {/* Action type navigation */}
-          <aside
-            aria-label="绑定类型"
-            style={{
-              padding: 10,
-              borderRight: "1px solid rgba(255,255,255,0.08)",
-              background: "rgba(0,0,0,0.10)",
-              overflowY: "auto",
-            }}
-          >
-            {tabs.map((t) => {
-              const meta = ACTION_TYPE_META[t];
-              const active = t === activeType;
-              return (
-                <Button variant="plain" aria-pressed={active}
-                  key={t}
-                  type="button"
-                  onClick={() => {
-                    setActiveType(t);
-                    setSaveError("");
-                  }}
-                  style={{
-                    width: "100%",
-                    minHeight: 34,
-                    marginBottom: 5,
-                    padding: "7px 10px",
-                    borderRadius: 7,
-                    fontSize: "var(--dl-font-size-sm)",
-                    fontWeight: 650,
-                    cursor: "pointer",
-                    textAlign: "left",
-                    border: active ? `1px solid ${meta.color}55` : "1px solid rgba(255,255,255,0.07)",
-                    background: active ? `${meta.color}1f` : "rgba(255,255,255,0.035)",
-                    color: active ? meta.color : "rgba(255,255,255,0.48)",
-                  }}
-                >
-                  {meta.label}
-                </Button>
-              );
-            })}
-          </aside>
-
-          {/* Form body */}
-          <div ref={listRef} className="motion-scroll-area" style={{ padding: "16px 16px 12px" }}>
-          {/* Name field (common) */}
-          {activeType !== "system" && activeType !== "builtin" && activeType !== "workflow" && (
-            <Field label="名称（可选，自动填充）">
-              <Input aria-label="名称（可选，自动填充）" className="w-full"
-                placeholder="显示名称"
-                value={name}
-                onChange={e => setName(e.target.value)}
-              />
-            </Field>
-          )}
+        <div key={activeType} ref={listRef} className="binding-form motion-scroll-area">
+          {["ssh", "script", "plugin", "capability"].includes(activeType) && nameField}
 
           {/* App */}
           {(activeType === "app") && (
@@ -605,15 +574,16 @@ export function BindingModal({
                   <Button onClick={handleBrowseApp}>浏览</Button>
                 </div>
               </Field>
-              <Field label="启动参数（每行一个）">
+              {nameField}
+              <OptionalFields label="启动参数" configured={Boolean(appArgsText)}>
                 <TextArea aria-label="启动参数（每行一个）" className="w-full"
                   style={{ minHeight: 76, fontFamily: "var(--dl-mono)" }}
-                  placeholder={"--config\n${config.path}"}
+                  placeholder="每行一个参数"
                   value={appArgsText}
                   onChange={(event) => setAppArgsText(event.target.value)}
                   spellCheck={false}
                 />
-              </Field>
+              </OptionalFields>
             </>
           )}
 
@@ -634,6 +604,7 @@ export function BindingModal({
             </Field>
           )}
 
+          {(activeType === "folder" || activeType === "file") && nameField}
           {activeType === "folder" && (
             <>
               <Field label="打开方式">
@@ -685,27 +656,16 @@ export function BindingModal({
                   onChange={e => setTarget(e.target.value)}
                 />
               </Field>
-              <div style={{
-                marginBottom: 12,
-                padding: 10,
-                borderRadius: 9,
-                border: "1px solid rgba(52,211,153,0.18)",
-                background: "rgba(5,120,80,0.10)",
-              }}>
-                <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.82)", fontSize: "var(--dl-font-size-sm)", fontWeight: 600 }}>
-                  <Input
-                    type="checkbox"
-                    checked={webAutofill}
-                    onChange={e => setWebAutofill(e.target.checked)}
-                  />
-                  Chrome 登录页自动填入
-                </label>
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 5, display: "block", lineHeight: 1.5 }}>
-                  密码存入系统凭据库；外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。
-                </span>
-              </div>
+              {nameField}
+              <label className="binding-autofill">
+                <Input type="checkbox" checked={webAutofill} onChange={e => setWebAutofill(e.target.checked)} />
+                Chrome 登录页自动填入
+              </label>
               {webAutofill && (
                 <>
+                  <p className="binding-hint">
+                    密码存入系统凭据库。外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。
+                  </p>
                   <Field label="账号">
                     <Input aria-label="账号" className="w-full"
                       placeholder="name@example.com"
@@ -755,22 +715,24 @@ export function BindingModal({
                       )}
                     </div>
                   </Field>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <Field label="账号选择器（可选）">
-                      <Input aria-label="账号选择器（可选）" className="w-full"
-                        placeholder="input[name=email]"
-                        value={webUsernameSelector}
-                        onChange={e => setWebUsernameSelector(e.target.value)}
-                      />
-                    </Field>
-                    <Field label="密码选择器（可选）">
-                      <Input aria-label="密码选择器（可选）" className="w-full"
-                        placeholder="input[type=password]"
-                        value={webPasswordSelector}
-                        onChange={e => setWebPasswordSelector(e.target.value)}
-                      />
-                    </Field>
-                  </div>
+                  <OptionalFields label="自定义输入框选择器" configured={Boolean(webUsernameSelector || webPasswordSelector)}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <Field label="账号选择器（可选）">
+                        <Input aria-label="账号选择器（可选）" className="w-full"
+                          placeholder="input[name=email]"
+                          value={webUsernameSelector}
+                          onChange={e => setWebUsernameSelector(e.target.value)}
+                        />
+                      </Field>
+                      <Field label="密码选择器（可选）">
+                        <Input aria-label="密码选择器（可选）" className="w-full"
+                          placeholder="input[type=password]"
+                          value={webPasswordSelector}
+                          onChange={e => setWebPasswordSelector(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                  </OptionalFields>
                   <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>
                     <Input
                       type="checkbox"
@@ -897,22 +859,12 @@ export function BindingModal({
 
           {/* System */}
           {activeType === "system" && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-              {systemPresets.map(p => (
-                <Button variant="plain" aria-pressed={sysCmd === p.command}
-                  key={p.command}
-                  onClick={() => setSysCmd(p.command)}
-                  style={{
-                    padding: "10px 6px", borderRadius: 9, cursor: "pointer",
-                    border: `1px solid ${sysCmd === p.command ? "rgba(148,163,184,0.5)" : "rgba(255,255,255,0.08)"}`,
-                    background: sysCmd === p.command ? "rgba(148,163,184,0.15)" : "rgba(255,255,255,0.04)",
-                    color: "#e8eaf0", fontSize: "var(--dl-caption)", fontWeight: 500,
-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
-                    transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease",
-                  }}
-                >
-                  <span style={{ fontSize: 20 }}>{p.emoji}</span>
-                  {p.name}
+            <div className="binding-presets">
+              {systemPresets.map(({ command, name }) => (
+                <Button variant="plain" key={command} aria-pressed={sysCmd === command}
+                  onClick={() => setSysCmd(command)}>
+                  <SystemCommandIcon command={command} size={21} />
+                  {name}
                 </Button>
               ))}
             </div>
@@ -1024,7 +976,7 @@ export function BindingModal({
                       border: "1px solid rgba(96,165,250,0.24)",
                       background: "rgba(59,130,246,0.1)",
                     }}>
-                      <WorkflowIcon size={17} decorative />
+                      <ThemedIcon kind="workflow" size={18} />
                     </span>
                     <span style={{ minWidth: 0 }}>
                       <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "var(--dl-font-size-sm)" }}>
@@ -1143,15 +1095,10 @@ export function BindingModal({
               })}
             </div>
           )}
-          </div>
         </div>
 
-        {/* Footer */}
-        <div style={{
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-          padding: "10px 16px 14px",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
-        }}>
+        {saveError && <div role="alert" className="binding-error">{saveError}</div>}
+        <footer>
           <div>
             {onClear && initialAction && (
               <Button variant="danger"
@@ -1198,11 +1145,6 @@ export function BindingModal({
                 清除绑定
               </Button>
             )}
-            {saveError && (
-              <span style={{ marginLeft: 10, color: "rgba(248,113,113,0.88)", fontSize: "var(--dl-caption)" }}>
-                {saveError}
-              </span>
-            )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <Button
@@ -1218,7 +1160,7 @@ export function BindingModal({
               保存
             </Button>
           </div>
-        </div>
+        </footer>
       </div>
       {confirmRequest && (
         <ConfirmDialog

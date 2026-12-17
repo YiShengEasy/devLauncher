@@ -1,4 +1,5 @@
 import { Button, Select } from "@/components/ui/controls";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { hub } from "@/builtins/filehub/api";
@@ -201,11 +202,19 @@ export function ProjectWorkbench(props: Props) {
     </section>}
     <nav className="ops-detail-nav" aria-label="项目视图">
       <Button variant="plain" aria-pressed={view === "services"} onClick={() => onView("services")}><Activity size={15}/>服务</Button>
-      <Button variant="plain" aria-pressed={view === "tasks"} onClick={() => onView("tasks")}><ListChecks size={15}/>项目任务</Button>
-      <Button variant="plain" onClick={() => props.onFiles()}><FolderOpen size={15}/>文件与配置</Button>
+      <Button variant="plain" aria-pressed={view === "tasks"} onClick={() => onView("tasks")}>
+        <ThemedIcon kind="projecttasks" size={15} classic={<ListChecks size={15}/>} />项目任务
+      </Button>
+      <Button variant="plain" onClick={() => props.onFiles()}>
+        <ThemedIcon kind="folder" size={15} classic={<FolderOpen size={15}/>} />文件与配置
+      </Button>
       <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(String(e)))}>项目资料</Button>
-      {workflow && <Button variant="plain" onClick={() => props.onWorkflow(workflow.id)}><Workflow size={15}/>{changed ? "下次启动步骤" : "启动步骤"}</Button>}
-      {visitUrl && <Button variant="plain" onClick={() => props.onVisit(visitUrl)}><ExternalLink size={15}/>访问项目</Button>}
+      {workflow && <Button variant="plain" onClick={() => props.onWorkflow(workflow.id)}>
+        <ThemedIcon kind="workflow" size={15} classic={<Workflow size={15}/>} />{changed ? "下次启动步骤" : "启动步骤"}
+      </Button>}
+      {visitUrl && <Button variant="plain" onClick={() => props.onVisit(visitUrl)}>
+        <ThemedIcon kind="url" size={15} classic={<ExternalLink size={15}/>} />访问项目
+      </Button>}
     </nav>
     {view === "tasks" ? tasks : <>
       {!expanded && <div className="ops-overview">
@@ -243,7 +252,9 @@ export function ProjectWorkbench(props: Props) {
       </div>}
       <section className={"ops-output" + (expanded ? " expanded" : "")} aria-label="项目输出">
         <nav aria-label="输出视图">
-          <Button variant="plain" aria-pressed={dock === "output"} onClick={() => setDock("output")}><Terminal size={15}/>运行终端</Button>
+          <Button variant="plain" aria-pressed={dock === "output"} onClick={() => setDock("output")}>
+            <ThemedIcon kind="terminal" size={15} classic={<Terminal size={15}/>} />运行终端
+          </Button>
           <Button variant="plain" aria-pressed={dock === "history"} onClick={() => setDock("history")}><History size={15}/>运行历史</Button>
           {latest && <span>{runStatusLabel(latest.status)} · {new Date(latest.startedAt).toLocaleTimeString()}</span>}
           <Button variant="plain" aria-label={expanded ? "还原输出区" : "展开输出区"} title={expanded ? "还原" : "展开"}

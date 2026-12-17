@@ -4,9 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowUp, File, Folder, FolderOpen, RefreshCw, Save, X, History } from "lucide-react";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import type { OperationsProject } from "./model";
 import { configDirectory, currentLocalSource, listedConfigFile, localConfigFile, type LocalConfigFile } from "./localLaunch";
 import "./project-files.css";
+
+const folderIcon = <ThemedIcon kind="folder" size={17} classic={<Folder size={17} />} />;
+const fileIcon = <ThemedIcon kind="file" size={17} classic={<File size={17} />} />;
 
 interface Entry { name: string; path: string; directory: boolean; size: number }
 interface Content { root: string; path: string; content: string; maskedContent: string; contentHash: string; sensitiveCount: number }
@@ -94,12 +98,20 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
     });
   };
   return <div ref={panel} tabIndex={-1} className="ops-files" role="region" aria-label="项目文件">
-    <header><FolderOpen size={20} /><strong>{project.name} · 文件与配置</strong><Button title="选择项目目录" aria-label="选择项目目录" disabled={preview || busy} onClick={() => void choose()}><FolderOpen size={18} /></Button><Button aria-label="返回服务" title="返回服务" disabled={busy} onClick={() => void close()}><X size={19} /></Button></header>
+    <header>
+      <ThemedIcon kind="folder" size={20} classic={<FolderOpen size={20} />} /><strong>{project.name} · 文件与配置</strong>
+      <Button title="选择项目目录" aria-label="选择项目目录" disabled={preview || busy} onClick={() => void choose()}><FolderOpen size={18} /></Button>
+      <Button aria-label="返回服务" title="返回服务" disabled={busy} onClick={() => void close()}><X size={19} /></Button>
+    </header>
     <div className="ops-files-path">{project.localDirectory || "未配置项目目录"}{preview && " · 浏览器预览不访问本机文件"}</div>
     {error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     <div className="ops-files-body"><nav aria-label="项目文件目录"><div className="ops-files-toolbar"><Button title="上级目录" aria-label="上级目录" disabled={!directory || busy} onClick={() => void request(() => list(directory.split("/").slice(0, -1).join("/")))}><ArrowUp size={16} /></Button><code>{directory || "/"}</code><Button title="刷新目录" aria-label="刷新目录" disabled={!project.localDirectory || busy || preview} onClick={() => void request(() => list(directory))}><RefreshCw size={16} /></Button></div>
       {truncated && <p role="status">目录超过 2000 项，仅显示部分结果</p>}
-      {entries.map((entry) => <Button variant="plain" key={entry.path} className="ops-file-row" title={entry.path} disabled={busy} aria-pressed={!entry.directory && loaded?.path === entry.path} onClick={() => void (async () => { if (entry.directory || await allowed()) await request(() => entry.directory ? list(entry.path) : load(entry.path)); })()}>{entry.directory ? <Folder size={17} /> : <File size={17} />}<span>{entry.name}</span>{!entry.directory && <small>{entry.size} B</small>}</Button>)}
+      {entries.map((entry) => <Button variant="plain" key={entry.path} className="ops-file-row" title={entry.path} disabled={busy}
+        aria-pressed={!entry.directory && loaded?.path === entry.path}
+        onClick={() => void (async () => { if (entry.directory || await allowed()) await request(() => entry.directory ? list(entry.path) : load(entry.path)); })()}>
+        {entry.directory ? folderIcon : fileIcon}<span>{entry.name}</span>{!entry.directory && <small>{entry.size} B</small>}
+      </Button>)}
       {!entries.length && !busy && <p className="ops-muted">{project.localDirectory ? "目录为空" : "请选择项目目录"}</p>}
     </nav><section aria-label="配置内容">{loaded ? <><div className="ops-files-toolbar"><strong>{loaded.path}</strong><Button disabled={busy} onClick={() => void (async () => { if (editing) { if (await allowed()) { setDraft(loaded.content); setEditing(false); } } else setEditing(true); })()}>{editing ? "取消编辑" : "编辑原文"}</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}><Save size={16} />保存</Button><Button title="重新读取文件" aria-label="重新读取文件" disabled={busy} onClick={() => void (async () => { if (await allowed()) await request(() => load(loaded.path)); })()}><RefreshCw size={16} /></Button></div>
       {loaded.sensitiveCount > 0 && <p className="ops-muted">{editing ? "正在编辑含敏感字段的原文" : `已遮罩 ${loaded.sensitiveCount} 个可能的敏感字段`}</p>}

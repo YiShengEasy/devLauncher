@@ -2,7 +2,8 @@ import { Button, Input, TextArea } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
-import { AddIcon, CheckIcon, FavoriteIcon, FileIcon, FolderIcon, RetryIcon } from "@/icons";
+import { AddIcon, CheckIcon, FavoriteIcon, RetryIcon } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import {
   PROJECT_CONFIG_FAVORITES_STORAGE_KEY,
   isConfigFavorite,
@@ -318,7 +319,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
         <div className="projecttasks-scroll projectconfigs-project-list">
           {projects.map((project) => (
             <Button variant="plain" key={project.root} type="button" className="projectconfigs-project" data-active={root === project.root} onClick={() => void scanProject(project.root)} disabled={busy}>
-              <FolderIcon size={15} decorative />
+              <ThemedIcon kind="folder" size={15} />
               <span><strong>{project.name}</strong><small>{project.root}</small></span>
             </Button>
           ))}
@@ -360,7 +361,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
             return (
               <div className="projectconfigs-file-row" key={file.path}>
                 <Button variant="plain" className="projectconfigs-file" data-active={selectedPath === file.path} type="button" onClick={() => void openFile(root, file)} disabled={busy}>
-                  <FileIcon size={14} decorative />
+                  <ThemedIcon kind="file" size={14} />
                   <span>
                     <strong>{file.name}</strong>
                     <small>{file.path}</small>
@@ -431,7 +432,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
           </>
         ) : (
           <div className="projectconfigs-empty">
-            <FileIcon size={30} decorative />
+            <ThemedIcon kind="file" size={30} />
             <strong>选择配置文件</strong>
             <span>{status}</span>
           </div>

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Archive, ArchiveRestore, CalendarDays, CircleAlert, CodeXml, File, FileImage, FileMusic, FileSpreadsheet, FileText, FileVideo, FolderSearch, Star, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/controls";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { hub, type HubFile } from "./api";
 import { fileSize, fileTime, groupDate, selectFile, type Criteria, type Layout } from "./model";
 
@@ -26,8 +27,11 @@ export function FileIcon({ file, grid, busy }: { file: HubFile; grid: boolean; b
     observer.observe(ref.current);
     return () => { live = false; observer.disconnect(); };
   }, [file.id, file.missing, file.sensitive, file.kind, file.modified, file.indexed, busy, grid, image]);
+  const size = grid ? 40 : 23;
   return <span ref={ref} className="fh-icon" data-kind={file.kind}>
-    {image ? <img draggable={false} alt="" src={image}/> : <Icon size={grid ? 40 : 23}/>}
+    {image ? <img draggable={false} alt="" src={image}/>
+      : Icon === File ? <ThemedIcon kind="file" size={size} classic={<File size={size} />} />
+      : <Icon size={size}/>}
   </span>;
 }
 

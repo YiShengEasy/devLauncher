@@ -14,6 +14,7 @@ import {
   uninstallPlugin,
 } from "@/plugins/api";
 import { pluginIconSrc } from "@/plugins/registry";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import type { InstalledPlugin, MarketplacePluginEntry, MarketplaceWorkflowTemplatePackage } from "@/plugins/types";
 
 const DEFAULT_MARKET_URL = "https://raw.githubusercontent.com/YiShengEasy/devLauncher/main/marketplace/marketplace.json";
@@ -44,7 +45,7 @@ function PluginIcon({ src, name }: { src?: string; name: string }) {
           fontWeight: 800,
         }}
       >
-        {name.charAt(0).toUpperCase()}
+        <ThemedIcon kind="plugin" size={23} classic={<>{name.charAt(0).toUpperCase()}</>} />
       </div>
     );
   }
