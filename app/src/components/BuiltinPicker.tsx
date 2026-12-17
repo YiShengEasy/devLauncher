@@ -1,0 +1,57 @@
+import { Input } from "@/components/ui/controls";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { BUILTIN_FEATURES, builtinGroupsForBinding, isBuiltinFeature, type BuiltinFeature } from "@/builtins/catalog";
+import { BuiltinIcon } from "./BuiltinIcon";
+import "./builtinPicker.css";
+
+interface BuiltinPickerProps {
+  value: BuiltinFeature;
+  onChange: (feature: BuiltinFeature) => void;
+}
+
+export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
+  const name = useId();
+  const selected = useRef<HTMLLabelElement>(null);
+  // Keep the original choice available if the user changes their mind before saving.
+  const [groups] = useState(() => builtinGroupsForBinding(value));
+  const current = isBuiltinFeature(value) ? BUILTIN_FEATURES[value] : undefined;
+
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  return (
+    <div className="builtin-picker" role="radiogroup" aria-label="内置工具">
+      <p aria-live="polite">
+        {current ? <><strong>{current.name}</strong>{current.description}</> : "请选择新的内置工具"}
+      </p>
+      {groups.map(group => (
+        <fieldset key={group.name}>
+          <legend>{group.name}</legend>
+          {group.features.map(feature => {
+            const tool = BUILTIN_FEATURES[feature];
+            const checked = value === feature;
+            return (
+              <label key={feature} title={tool.description} ref={checked ? selected : null}>
+                <Input density="plain"
+                  type="radio"
+                  className="sr-only"
+                  name={name}
+                  value={feature}
+                  checked={checked}
+                  onChange={() => onChange(feature)}
+                />
+                <span>
+                  <BuiltinIcon feature={feature} size={19} />
+                  {tool.name}
+                  {checked && <Check size={16} aria-hidden="true" />}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
+      ))}
+    </div>
+  );
+}

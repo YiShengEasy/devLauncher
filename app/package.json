@@ -1,11 +1,14 @@
 {
   "name": "app",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "npm run build:remote && vite",
+    "build": "npm run build:remote && tsc && vite build",
+    "pretest:remote": "npm run build:remote",
+    "test:remote": "node --test codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
+    "build:remote": "tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "build:widget": "bash scripts/build-mac-widget.sh",
@@ -16,9 +19,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@roamhq/wrtc": "0.10.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-autostart": "^2.5.1",
     "@tauri-apps/plugin-dialog": "^2.7.1",
@@ -26,9 +31,17 @@
     "@tauri-apps/plugin-opener": "^2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "antd": "6.7.2",
+    "fflate": "0.8.4",
     "gsap": "^3.15.0",
+    "lucide-react": "^1.46.0",
+    "pdfjs-dist": "5.7.284",
+    "qrcode.react": "^4.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "ws": "^8.23.2",
     "zustand": "^5.0.14"
   },
   "devDependencies": {

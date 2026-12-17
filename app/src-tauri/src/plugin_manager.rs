@@ -417,7 +417,7 @@ pub fn get_plugin_entry_content(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_plugin_window(
     app: tauri::AppHandle,
     plugin_id: String,
@@ -443,6 +443,7 @@ pub fn open_plugin_window(
 
     WebviewWindowBuilder::new(&app, "plugin-host", WebviewUrl::App(url.into()))
         .title("DevLauncher Plugin")
+        .center()
         .inner_size(860.0, 620.0)
         .resizable(true)
         .decorations(true)

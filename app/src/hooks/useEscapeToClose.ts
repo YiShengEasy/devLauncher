@@ -1,3 +1,4 @@
+import { isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef } from "react";
 
 export function useEscapeToClose(onClose: () => void, enabled = true): void {
@@ -8,7 +9,7 @@ export function useEscapeToClose(onClose: () => void, enabled = true): void {
     if (!enabled) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented || isSelectPopupTarget(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();

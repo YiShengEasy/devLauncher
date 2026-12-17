@@ -1,0 +1,5 @@
+.ops-service-config-row{display:grid;gap:12px;padding:0 0 18px;margin:0 0 18px;border-bottom:1px solid #ffffff18}
+.ops-service-config-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ops-service-config-heading strong{font-size:var(--dl-font-size);font-weight:500;color:#b4c3d6}
+.ops-health-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:650px){.ops-health-fields{grid-template-columns:1fr}}

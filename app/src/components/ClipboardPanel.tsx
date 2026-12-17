@@ -1,10 +1,16 @@
+import { Button, Input, Modal, TextArea } from "@/components/ui/controls";
+import { invoke } from "@tauri-apps/api/core";
+import { Archive, Files, PencilLine, StickyNote } from "lucide-react";
+import { hub, type ImportResult } from "@/builtins/filehub/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { ClipboardEntry } from "@/types/actions";
+import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
+import { useFavoriteImagePreview } from "./useFavoriteImagePreview";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
@@ -15,13 +21,15 @@ import {
   clipboardEntryPreview,
   clipboardEntryTitle,
   filterClipboardEntries,
+  isClipboardFile,
   isFavoriteEntry,
+  markdownFilename,
   resolveSelectedEntryId,
 } from "./clipboardPanelModel";
 
 interface ClipboardPanelProps {
   items: ClipboardEntry[];
-  favorites: ClipboardEntry[];
+  favorites: ClipboardFavorite[];
   onCopyText: (text: string, options?: { keepOpen?: boolean }) => void;
   onCopyImage: (data: string, options?: { keepOpen?: boolean }) => void;
   onClear: () => void;
@@ -29,9 +37,14 @@ interface ClipboardPanelProps {
   onToggleFavorite: (entry: ClipboardEntry) => void;
   onRemoveFavorite: (id: string) => void;
   onClearFavorites: () => void;
+  onSaveFavoriteNote: (id: string, note: string) => Promise<void>;
+  onSaveMarkdown: (content: string, defaultFilename: string) => Promise<"saved" | "cancelled">;
 }
 
-type FilterType = "all" | "text" | "image" | "favorites";
+type FilterType = "all" | "text" | "image" | "files" | "favorites";
+type ArchiveState = { busy?: boolean; result?: ImportResult; error?: string; undone?: boolean };
+type TextView = "source" | "markdown";
+type TextClipboardEntry = Extract<ClipboardEntry, { kind: "text" }>;
 
 const shellStyle: CSSProperties = {
   width: "100vw",
@@ -51,26 +64,10 @@ const shellStyle: CSSProperties = {
   WebkitBackdropFilter: "blur(var(--theme-blur, 34px)) saturate(165%)",
 };
 
-const iconButtonStyle: CSSProperties = {
-  minWidth: 46,
-  height: 28,
-  borderRadius: 9,
-  border: "1px solid transparent",
-  background: "transparent",
-  color: "rgba(232,234,240,0.56)",
-  cursor: "pointer",
-  display: "grid",
-  placeItems: "center",
-  fontSize: 12,
-  fontWeight: 700,
-  lineHeight: 1,
-  padding: "0 12px",
-  whiteSpace: "nowrap",
-};
-
 const scrollButtonStyle: CSSProperties = {
   width: 32,
   height: 22,
+  padding: 0,
   borderRadius: 8,
   border: "1px solid rgba(255,255,255,0.14)",
   background: "rgba(255,255,255,0.08)",
@@ -78,9 +75,7 @@ const scrollButtonStyle: CSSProperties = {
   cursor: "pointer",
   display: "grid",
   placeItems: "center",
-  fontSize: 16,
-  fontWeight: 700,
-  lineHeight: 1,
+  boxSizing: "border-box",
 };
 
 export function ClipboardPanel({
@@ -93,13 +88,22 @@ export function ClipboardPanel({
   onToggleFavorite,
   onRemoveFavorite,
   onClearFavorites,
+  onSaveFavoriteNote,
+  onSaveMarkdown,
 }: ClipboardPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [archives, setArchives] = useState<Record<string, ArchiveState>>({});
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
+  const imagePreview = useFavoriteImagePreview(filter === "favorites");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [textView, setTextView] = useState<TextView>("source");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [expandedMarkdown, setExpandedMarkdown] = useState<TextClipboardEntry | null>(null);
+  const [editingNote, setEditingNote] = useState<ClipboardFavorite | null>(null);
+  const [markdownCopyState, setMarkdownCopyState] = useState<"idle" | "all">("idle");
   const windowLabel = getCurrentWindow().label;
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -108,16 +112,23 @@ export function ClipboardPanel({
 
   const textCount = items.filter((entry) => entry.kind === "text").length;
   const imageCount = items.filter((entry) => entry.kind === "image").length;
-  const fileCount = 0;
+  const fileItems = useMemo(() => items.filter(isClipboardFile), [items]);
   const displayItems = filter === "favorites" ? favorites : items;
+  const favoritesById = useMemo(() => new Map(favorites.map(entry => [entry.id, entry])), [favorites]);
 
   const typedItems = useMemo(() => {
+    if (filter === "files") return fileItems;
     if (filter === "text") return displayItems.filter((entry) => entry.kind === "text");
     if (filter === "image") return displayItems.filter((entry) => entry.kind === "image");
     return displayItems;
-  }, [displayItems, filter]);
+  }, [displayItems, filter, fileItems]);
 
-  const filtered = useMemo(() => filterClipboardEntries(typedItems, search), [typedItems, search]);
+  useEffect(() => {
+    const ids = new Set([...items, ...favorites].map(item => item.id));
+    setArchives(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
+  }, [items, favorites]);
+
+  const filtered = useMemo(() => filterClipboardEntries(typedItems, search, favoritesById), [typedItems, search, favoritesById]);
   const selectedEntry = filtered.find((entry) => entry.id === selectedId) ?? filtered[0] ?? null;
 
   const updateScrollProgress = useCallback(() => {
@@ -141,13 +152,26 @@ export function ClipboardPanel({
   }, [filtered]);
 
   useEffect(() => {
-    if (filter !== "favorites") return;
-    setSelectedId((current) => resolveSelectedEntryId(filtered, current));
-  }, [filter, filtered]);
+    imagePreview?.dismiss();
+  }, [filtered, imagePreview]);
 
   useEffect(() => {
     updateScrollProgress();
   }, [filtered.length, updateScrollProgress]);
+
+  useEffect(() => {
+    if (!expandedMarkdown) return;
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setExpandedMarkdown(null);
+    };
+    window.addEventListener("keydown", handleEscape, true);
+    return () => {
+      window.removeEventListener("keydown", handleEscape, true);
+    };
+  }, [expandedMarkdown]);
 
   useGsapContext(rootRef, () => {
     if (!rootRef.current) return;
@@ -193,12 +217,44 @@ export function ClipboardPanel({
     };
   }, [windowLabel]);
 
-  const copyEntry = (entry: ClipboardEntry) => {
+  const runArchive = async (id: string, action: "add" | "undo" | "show") => {
+    const prior = archives[id];
+    if (prior?.busy) return;
+    const update = (next: ArchiveState) => setArchives(prev => ({ ...prev, [id]: next }));
+    imagePreview?.dismiss();
+    update({ ...prior, busy: true });
+    try {
+      if (action === "add") {
+        const result = await hub.fromClipboard(id);
+        update({ result, error: result.errors.join(" · ") });
+      } else if (action === "undo" && prior?.result) {
+        await hub.undo(prior.result.undo);
+        update({ undone: true });
+      } else if (prior?.result) {
+        await hub.show("archive:" + prior.result.ids.join(","));
+        update(prior);
+      }
+    } catch (err) {
+      update({ ...prior, error: String(err) });
+    }
+  };
+
+  const copyEntry = async (entry: ClipboardEntry) => {
+    imagePreview?.dismiss();
+    if (entry.kind === "files") {
+      try {
+        await invoke("copy_clipboard_files", { id: entry.id });
+        if (!pinned) onClose();
+      } catch (err) {
+        setArchives(prev => ({ ...prev, [entry.id]: { ...prev[entry.id], error: String(err) } }));
+        return;
+      }
+    }
     setCopiedId(entry.id);
     window.setTimeout(() => setCopiedId(null), 950);
     if (entry.kind === "text") {
       onCopyText(entry.content, { keepOpen: pinned });
-    } else {
+    } else if (entry.kind === "image") {
       onCopyImage(entry.data, { keepOpen: pinned });
     }
   };
@@ -211,12 +267,35 @@ export function ClipboardPanel({
     }
   };
 
+  const saveSelectedMarkdown = async () => {
+    if (!selectedEntry || selectedEntry.kind !== "text" || saveState === "saving") return;
+    setSaveState("saving");
+    try {
+      const result = await onSaveMarkdown(selectedEntry.content, markdownFilename(selectedEntry));
+      setSaveState(result === "saved" ? "saved" : "idle");
+      if (result === "saved") {
+        window.setTimeout(() => setSaveState("idle"), 1600);
+      }
+    } catch (error) {
+      console.error("save clipboard markdown failed", error);
+      setSaveState("error");
+      window.setTimeout(() => setSaveState("idle"), 1800);
+    }
+  };
+
+  const copyExpandedMarkdown = () => {
+    if (!expandedMarkdown) return;
+    onCopyText(expandedMarkdown.content, { keepOpen: true });
+    setMarkdownCopyState("all");
+    window.setTimeout(() => setMarkdownCopyState("idle"), 1200);
+  };
+
   return (
     <div ref={rootRef} className="motion-panel theme-window-surface" style={shellStyle} data-tauri-drag-region>
       <header
         style={{
           display: "grid",
-          gridTemplateColumns: "36px minmax(480px, 680px) minmax(96px, 1fr)",
+          gridTemplateColumns: "36px minmax(480px, 680px) minmax(280px, 1fr)",
           gap: 10,
           alignItems: "center",
           minWidth: 0,
@@ -245,21 +324,12 @@ export function ClipboardPanel({
             }}
           >
             <span style={{ fontSize: 15, lineHeight: 1 }}>⌕</span>
-            <input
-              placeholder="搜索"
+            <Input density="plain" aria-label="搜索剪贴板"
+              placeholder="搜索内容或备注"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               autoFocus
-              style={{
-                minWidth: 0,
-                flex: 1,
-                border: "none",
-                outline: "none",
-                background: "transparent",
-                color: "rgba(245,247,252,0.92)",
-                fontSize: 12,
-                fontWeight: 600,
-              }}
+              style={{ minWidth: 0, flex: 1, background: "transparent", color: "var(--dl-text)", fontSize: "var(--dl-font-size)" }}
             />
           </label>
 
@@ -267,13 +337,36 @@ export function ClipboardPanel({
             <FilterButton active={filter === "all"} label="全部" count={items.length} onClick={() => setFilter("all")} />
             <FilterButton active={filter === "text"} label="文本" count={textCount} onClick={() => setFilter("text")} />
             <FilterButton active={filter === "image"} label="图片" count={imageCount} onClick={() => setFilter("image")} />
-            <FilterButton active={false} label="文件" count={fileCount} onClick={() => setFilter("all")} disabled />
+            <FilterButton active={filter === "files"} label="文件" count={fileItems.length} onClick={() => setFilter("files")} />
             <FilterButton active={filter === "favorites"} label="收藏" count={favorites.length} onClick={() => setFilter("favorites")} />
           </nav>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, minWidth: 0, paddingRight: 4 }} data-tauri-drag-region="false">
-          <button
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 7, minWidth: 0, paddingRight: 4 }} data-tauri-drag-region="false">
+          <div
+            style={{
+              height: 28,
+              display: "flex",
+              alignItems: "center",
+              padding: 2,
+              borderRadius: 9,
+              border: "1px solid rgba(255,255,255,0.13)",
+              background: "rgba(255,255,255,0.06)",
+            }}
+          >
+            <TextViewButton active={textView === "source"} label="原文" onClick={() => setTextView("source")} />
+            <TextViewButton active={textView === "markdown"} label="Markdown" onClick={() => setTextView("markdown")} />
+          </div>
+          <Button density="compact"
+            type="button"
+            title={selectedEntry?.kind === "text" ? "将当前文本保存为 Markdown 文件" : "请选择一条文本记录"}
+            disabled={selectedEntry?.kind !== "text" || saveState === "saving"}
+            onClick={saveSelectedMarkdown}
+            style={{ minWidth: 76 }}
+          >
+            {saveState === "saving" ? "保存中…" : "保存 .md"}
+          </Button>
+          <Button variant="ghost" density="compact"
             type="button"
             title={filter === "favorites" ? "清空收藏" : "清空历史"}
             onClick={async () => {
@@ -295,10 +388,9 @@ export function ClipboardPanel({
               });
               if (confirmed) onClear();
             }}
-            style={iconButtonStyle}
           >
             清空
-          </button>
+          </Button>
           <WindowPinButton />
         </div>
       </header>
@@ -318,12 +410,15 @@ export function ClipboardPanel({
           alignItems: "stretch",
           boxSizing: "border-box",
         }}
-        onScroll={updateScrollProgress}
+        onScroll={() => {
+          imagePreview?.dismiss();
+          updateScrollProgress();
+        }}
         data-tauri-drag-region="false"
       >
         {filtered.length === 0 ? (
-          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: 16 }}>
-            {filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
+          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: "var(--dl-title)" }}>
+            {search.trim() ? "没有匹配的内容或备注" : filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
           </div>
         ) : (
           filtered.map((entry, index) => (
@@ -332,21 +427,37 @@ export function ClipboardPanel({
               entry={entry}
               index={index + 1}
               selected={selectedEntry?.id === entry.id}
-              favorite={isFavoriteEntry(entry, favorites)}
+              favorite={favoritesById.get(entry.id)}
+              onEditNote={saved => {
+                imagePreview?.dismiss();
+                setEditingNote(saved);
+              }}
               copied={copiedId === entry.id}
               reducedMotion={reducedMotion}
+              renderMarkdown={textView === "markdown"}
+              onExpandMarkdown={
+                entry.kind === "text"
+                  ? () => {
+                      setExpandedMarkdown(entry);
+                      setMarkdownCopyState("idle");
+                    }
+                  : undefined
+              }
+              imagePreview={imagePreview}
               onSelect={() => setSelectedId(entry.id)}
               onCopy={() => copyEntry(entry)}
+              archive={archives[entry.id]}
+              onArchive={action => void runArchive(entry.id, action)}
               onToggleFavorite={() => toggleFavorite(entry)}
             />
           ))
         )}
       </section>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12 }} data-tauri-drag-region="false">
-        <button type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label="上一组">
-          ‹
-        </button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, position: "relative" }} data-tauri-drag-region="false">
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label="上一组">
+          <ChevronIcon direction="left" />
+        </Button>
         <div
           style={{
             width: 150,
@@ -366,12 +477,229 @@ export function ClipboardPanel({
             }}
           />
         </div>
-        <button type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label="下一组">
-          ›
-        </button>
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label="下一组">
+          <ChevronIcon direction="right" />
+        </Button>
+        {saveState !== "idle" && saveState !== "saving" && (
+          <span
+            role="status"
+            style={{
+              position: "absolute",
+              right: 6,
+              fontSize: "var(--dl-caption)",
+              fontWeight: 700,
+              color: saveState === "saved" ? "#a7f3d0" : "#fecaca",
+            }}
+          >
+            {saveState === "saved" ? "Markdown 已保存" : "保存失败"}
+          </span>
+        )}
       </div>
+      {expandedMarkdown && (
+        <MarkdownExpandedDialog
+          entry={expandedMarkdown}
+          copyState={markdownCopyState}
+          onCopyAll={copyExpandedMarkdown}
+          onClose={() => setExpandedMarkdown(null)}
+        />
+      )}
+      {editingNote && <FavoriteNoteDialog entry={editingNote} onClose={() => setEditingNote(null)}
+        onSave={onSaveFavoriteNote} />}
       {confirmDialog}
     </div>
+  );
+}
+
+function FavoriteNoteDialog({ entry, onClose, onSave }: {
+  entry: ClipboardFavorite;
+  onClose: () => void;
+  onSave: ClipboardPanelProps["onSaveFavoriteNote"];
+}) {
+  const [draft, setDraft] = useState(entry.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const count = Array.from(draft).length;
+  const changed = draft.trim() !== (entry.note ?? "");
+  const title = entry.note ? "编辑备注" : "添加备注";
+  async function save() {
+    if (!changed || saving || count > 200) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(entry.id, draft.trim());
+      onClose();
+    } catch (reason) {
+      setSaving(false);
+      setError("备注保存失败，请重试。" + String(reason));
+    }
+  }
+  return <Modal aria-label={title} dismiss={() => { if (!saving) onClose(); }}
+    style={{ width: 408, maxWidth: "92vw" }}>
+    <form onSubmit={event => { event.preventDefault(); void save(); }}
+      style={{ display: "grid", gap: 12, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+        <StickyNote size={17} aria-hidden />
+        <strong style={{ flexShrink: 0 }}>{title}</strong>
+        <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {clipboardEntryTitle(entry)}
+        </span>
+      </div>
+      <TextArea autoFocus aria-label="收藏备注" value={draft} rows={3} disabled={saving}
+        style={{ width: "100%", resize: "none" }} placeholder="写下这条收藏的用途或来源"
+        aria-invalid={count > 200} onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void save();
+          }
+        }} />
+      {error && <span role="alert" style={{ color: "var(--dl-danger)", overflowWrap: "anywhere" }}>{error}</span>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <small style={{ marginRight: "auto", color: count > 200 ? "var(--dl-danger)" : "var(--dl-muted)" }}>{count}/200</small>
+        {entry.note && <Button variant="ghost" disabled={saving || !draft} onClick={() => setDraft("")}>清空备注</Button>}
+        <Button disabled={saving} onClick={onClose}>取消</Button>
+        <Button type="submit" variant="primary" disabled={saving || !changed || count > 200}>
+          {saving ? "保存中…" : "保存"}
+        </Button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function MarkdownExpandedDialog({
+  entry,
+  copyState,
+  onCopyAll,
+  onClose,
+}: {
+  entry: TextClipboardEntry;
+  copyState: "idle" | "all";
+  onCopyAll: () => void;
+  onClose: () => void;
+}) {
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Markdown 放大预览"
+      data-tauri-drag-region="false"
+      style={{
+        position: "absolute",
+        inset: 10,
+        zIndex: 100,
+        display: "grid",
+        gridTemplateRows: "48px minmax(0, 1fr) 32px",
+        padding: "0 18px 14px",
+        borderRadius: 18,
+        overflow: "hidden",
+        boxSizing: "border-box",
+        background: "linear-gradient(145deg, rgba(24,31,43,0.98), rgba(15,21,33,0.98))",
+        border: "1px solid rgba(177,199,235,0.30)",
+        boxShadow: "0 24px 70px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,0.10)",
+        backdropFilter: "blur(30px)",
+        WebkitBackdropFilter: "blur(30px)",
+      }}
+    >
+      <header style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+        <strong
+          style={{
+            minWidth: 0,
+            flex: 1,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            color: "rgba(248,250,252,0.94)",
+            fontSize: "var(--dl-font-size-lg)",
+          }}
+        >
+          {clipboardEntryTitle(entry)}
+        </strong>
+        <Button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onCopyAll}
+          style={{ color: copyState === "all" ? "#a7f3d0" : undefined }}
+        >
+          {copyState === "all" ? "已复制全文" : "复制全文"}
+        </Button>
+        <Button variant="ghost"
+          type="button"
+          aria-label="关闭 Markdown 预览"
+          title="关闭（Esc）"
+          onClick={onClose}
+          style={{ width: 32, padding: 0, fontSize: 18 }}
+        >
+          ×
+        </Button>
+      </header>
+
+      <div
+        style={{
+          minHeight: 0,
+          overflow: "hidden",
+          padding: "22px 26px",
+          borderRadius: 12,
+          background: "rgba(255,255,255,0.045)",
+          border: "1px solid rgba(255,255,255,0.09)",
+          userSelect: "text",
+          WebkitUserSelect: "text",
+          cursor: "text",
+        }}
+      >
+        <MarkdownPreview content={entry.content} expanded />
+      </div>
+
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "rgba(226,232,240,0.42)", fontSize: "var(--dl-caption)" }}>
+        <span>像普通文本一样拖动选择，按 Cmd/Ctrl+C 复制</span>
+        <span>{entry.content.length} chars</span>
+      </div>
+    </div>
+  );
+}
+
+function ChevronIcon({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+      style={{ display: "block" }}
+    >
+      <path
+        d={direction === "left" ? "M10 4.5 6 8l4 3.5" : "M6 4.5 10 8l-4 3.5"}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function TextViewButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <Button variant="plain"
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      style={{
+        height: 24,
+        padding: "0 9px",
+        border: 0,
+        borderRadius: 7,
+        background: active ? "rgba(119,158,222,0.30)" : "transparent",
+        color: active ? "rgba(248,250,252,0.96)" : "rgba(232,234,240,0.52)",
+        fontSize: "var(--dl-caption)",
+        fontWeight: 750,
+        cursor: "pointer",
+      }}
+    >
+      {label}
+    </Button>
   );
 }
 
@@ -389,26 +717,13 @@ function FilterButton({
   disabled?: boolean;
 }) {
   return (
-    <button
+    <Button variant="ghost" density="compact" aria-pressed={active}
       type="button"
       onClick={onClick}
       disabled={disabled}
-      style={{
-        height: active ? 32 : 28,
-        padding: active ? "0 12px" : "0 9px",
-        borderRadius: active ? 9 : 8,
-        border: active ? "1px solid rgba(210,224,247,0.28)" : "1px solid transparent",
-        background: active ? "rgba(255,255,255,0.15)" : "transparent",
-        boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,0.16), 0 8px 18px rgba(0,0,0,0.18)" : "none",
-        color: disabled ? "rgba(232,234,240,0.26)" : active ? "rgba(245,247,252,0.94)" : "rgba(232,234,240,0.52)",
-        fontSize: 12,
-        fontWeight: 700,
-        cursor: disabled ? "default" : "pointer",
-        whiteSpace: "nowrap",
-      }}
     >
       {label} {count}
-    </button>
+    </Button>
   );
 }
 
@@ -417,23 +732,36 @@ function ClipboardCard({
   index,
   selected,
   favorite,
+  onEditNote,
   copied,
   reducedMotion,
+  renderMarkdown,
+  onExpandMarkdown,
+  imagePreview,
   onSelect,
   onCopy,
+  archive,
+  onArchive,
   onToggleFavorite,
 }: {
   entry: ClipboardEntry;
   index: number;
   selected: boolean;
-  favorite: boolean;
+  favorite?: ClipboardFavorite;
+  onEditNote: (saved: ClipboardFavorite) => void;
   copied: boolean;
   reducedMotion: boolean;
+  renderMarkdown: boolean;
+  onExpandMarkdown?: () => void;
+  imagePreview?: ReturnType<typeof useFavoriteImagePreview>;
   onSelect: () => void;
   onCopy: () => void;
+  archive?: ArchiveState;
+  onArchive: (action: "add" | "undo" | "show") => void;
   onToggleFavorite: () => void;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onCopy();
@@ -469,8 +797,8 @@ function ClipboardCard({
         padding: 18,
         textAlign: "left",
         display: "grid",
-        gridTemplateRows: "26px minmax(0, 1fr) 22px",
-        gap: 14,
+        gridTemplateRows: favorite ? "26px auto minmax(0, 1fr) 22px" : "26px minmax(0, 1fr) 22px",
+        gap: favorite ? 10 : 14,
         transform: selected && !reducedMotion ? "translateY(-4px) scale(1.018)" : "translateY(0) scale(1)",
         transition: reducedMotion
           ? "background-color 120ms ease, border-color 120ms ease"
@@ -480,56 +808,85 @@ function ClipboardCard({
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          <span style={{ color: "rgba(245,247,252,0.50)", fontSize: 13, fontWeight: 700 }}>{index}</span>
-          {copied && <span style={{ fontSize: 11, color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
+          <span style={{ color: "rgba(245,247,252,0.50)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
+          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
         </div>
-        <button
+        <div style={{ display: "flex", gap: 6 }} onClick={event => event.stopPropagation()}>
+        {(entry.kind === "image" || isClipboardFile(entry)) && (
+          <Button density="compact" disabled={archive?.busy}
+            title="复制到文件库的归档目录，保留原件"
+            onClick={() => onArchive("add")}>
+            <Archive size={14} aria-hidden />{archive?.busy ? "处理中…" : "存入文件库"}
+          </Button>
+        )}
+        <Button density="compact" aria-pressed={!!favorite}
           type="button"
           title={favorite ? "取消收藏" : "加入收藏"}
           onClick={(event) => {
             event.stopPropagation();
             onToggleFavorite();
           }}
-          style={{
-            height: 26,
-            minWidth: 58,
-            borderRadius: 8,
-            border: favorite ? "1px solid rgba(250,204,21,0.48)" : "1px solid rgba(255,255,255,0.14)",
-            background: favorite ? "rgba(250,204,21,0.10)" : "rgba(255,255,255,0.06)",
-            color: favorite ? "#f4e79a" : "rgba(245,247,252,0.68)",
-            cursor: "pointer",
-            fontSize: 12,
-            fontWeight: 700,
-            padding: "0 10px",
-          }}
+          style={{ minWidth: 58 }}
         >
           {favorite ? "已收藏" : "收藏"}
-        </button>
+        </Button>
+        </div>
       </div>
+
+      {favorite && <Button variant="ghost" density="compact"
+        aria-label={favorite.note ? "编辑备注" : "添加备注"}
+        title={favorite.note || "添加备注"}
+        onClick={event => { event.stopPropagation(); onEditNote(favorite); }}
+        style={{
+          width: "100%", justifyContent: "flex-start", gap: 7, minHeight: 30,
+          background: favorite.note ? "rgba(255, 219, 125, .12)" : undefined,
+          color: favorite.note ? "#ffedb0" : "rgba(245,247,252,.76)",
+        }}>
+        {favorite.note && <StickyNote size={14} aria-hidden />}
+        {favorite.note && <span style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", marginRight: "auto" }}>
+          {favorite.note}
+        </span>}
+        <PencilLine size={14} aria-hidden />
+        {!favorite.note && "添加备注"}
+      </Button>}
 
       {entry.kind === "image" ? (
         <div style={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) auto", gap: 12, minHeight: 0 }}>
           <img
             src={`data:image/jpeg;base64,${entry.data}`}
-            alt="clipboard image"
+            alt={imagePreview ? "收藏图片，悬停放大，单击复制" : "剪贴板图片"}
+            onMouseEnter={imagePreview && (() => imagePreview.hover(entry.id))}
+            onMouseLeave={imagePreview?.dismiss}
             draggable={false}
             style={{
               width: "100%",
               height: "100%",
               minHeight: 0,
               objectFit: "contain",
+              cursor: imagePreview ? "zoom-in" : "pointer",
               borderRadius: 10,
               background: "rgba(255,255,255,0.08)",
             }}
             onError={(event) => { event.currentTarget.style.display = "none"; }}
           />
-          <strong style={{ fontSize: 16, lineHeight: 1.3 }}>{clipboardEntryTitle(entry)}</strong>
+          <strong style={{ fontSize: "var(--dl-title)", lineHeight: 1.3 }}>{clipboardEntryTitle(entry)}</strong>
+        </div>
+      ) : entry.kind === "files" ? (
+        <div style={{ overflow: "auto", minHeight: 0, overflowWrap: "anywhere" }}>
+          <strong style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--dl-title)" }}>
+            <Files size={18} aria-hidden />{clipboardEntryTitle(entry)}
+          </strong>
+          {entry.paths.map((path, i) => <p key={i} style={{ lineHeight: 1.5 }}>{path}</p>)}
+        </div>
+      ) : renderMarkdown ? (
+        <div style={{ minHeight: 0, overflow: "hidden", paddingTop: 2 }}>
+          <MarkdownPreview content={entry.content} onOpen={onExpandMarkdown} />
         </div>
       ) : (
         <div style={{ minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "flex-start", paddingTop: 4 }}>
           <strong
             style={{
-              fontSize: 14,
+              fontSize: "var(--dl-font-size-lg)",
               lineHeight: 1.48,
               fontWeight: 620,
               color: "rgba(248,250,252,0.92)",
@@ -545,11 +902,21 @@ function ClipboardCard({
         </div>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: 12, fontWeight: 700 }}>
-        <span>{entry.kind === "text" ? "最近" : "图片"}</span>
+      {archive && !archive.busy ? (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "var(--dl-font-size-sm)" }}
+          onClick={event => event.stopPropagation()}>
+          <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "#ffe3ba" : "#dcffef" }}>
+            {archive.undone ? "已撤销归档" : archive.result?.message}
+            {archive.error && (archive.result?.ids.length ? " · " : "") + archive.error}
+          </span>
+          {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>查看</Button>}
+          {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>撤销</Button>}
+        </div>
+      ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
+        <span>{entry.kind === "files" ? "点击复制文件" : entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>
-      </div>
+      </div>}
     </div>
   );
 }

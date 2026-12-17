@@ -2,29 +2,10 @@
 // Action 类型系统 - V1 核心抽象
 // -----------------------------------------------
 
-import { manifest as clipboardManifest } from "@/builtins/clipboard/manifest";
-import { manifest as jsonManifest }      from "@/builtins/json/manifest";
-import { manifest as totpManifest }      from "@/builtins/totp/manifest";
-import { manifest as remoteManifest }    from "@/builtins/remotedesk/manifest";
-import { manifest as terminalManifest }  from "@/builtins/terminal/manifest";
-import { manifest as screenshotAiManifest } from "@/builtins/screenshotai/manifest";
-import { manifest as screenshotManifest }   from "@/builtins/screenshot/manifest";
-import { manifest as webaccountsManifest }  from "@/builtins/webaccounts/manifest";
-import { manifest as quickMemoryManifest }  from "@/builtins/quickmemory/manifest";
-import { manifest as projectTasksManifest } from "@/builtins/projecttasks/manifest";
+import type { BuiltinFeature } from "@/builtins/catalog";
+export { BUILTIN_FEATURES, type BuiltinFeature } from "@/builtins/catalog";
 
-// 内置功能 manifest 列表（新增插件在此添加）
-const _BUILTIN_MANIFESTS = [clipboardManifest, jsonManifest, totpManifest, remoteManifest, terminalManifest, screenshotAiManifest, screenshotManifest, webaccountsManifest, quickMemoryManifest, projectTasksManifest] as const;
-
-/** 内置功能 ID 联合类型，自动从 manifest 派生 */
-export type BuiltinFeature = typeof _BUILTIN_MANIFESTS[number]["id"];
-
-/** 内置功能元信息映射表，自动从 manifest 派生 */
-export const BUILTIN_FEATURES = Object.fromEntries(
-  _BUILTIN_MANIFESTS.map(m => [m.id, m])
-) as Record<BuiltinFeature, typeof _BUILTIN_MANIFESTS[number]>;
-
-export type ActionType = "app" | "folder" | "file" | "url" | "ssh" | "script" | "system" | "builtin" | "plugin" | "workflow";
+export type ActionType = "app" | "folder" | "file" | "url" | "ssh" | "script" | "system" | "builtin" | "plugin" | "workflow" | "project_task" | "capability";
 
 interface ActionBase {
   type: ActionType;
@@ -115,13 +96,65 @@ export interface WorkflowAction extends ActionBase {
   workflowId: string;
 }
 
+export interface ProjectTaskAction extends ActionBase {
+  type: "project_task";
+  projectId: string;
+  provider: "runme" | "package" | string;
+  sourceKey: string;
+  file: string;
+  taskName: string;
+}
+
+export type CapabilityValue = string | number | boolean | string[];
+export type CapabilityFieldType = "string" | "number" | "boolean" | "string_array";
+
+export interface WorkflowCapabilityField {
+  key: string;
+  title: string;
+  description: string;
+  fieldType: CapabilityFieldType;
+  required: boolean;
+  secret: boolean;
+  defaultValue?: CapabilityValue;
+}
+
+export interface WorkflowCapabilityDescriptor {
+  id: string;
+  version: number;
+  title: string;
+  description: string;
+  category: "data" | "system" | "productivity" | "media" | "network";
+  executionMode: "sync" | "background" | "interactive";
+  platforms: WorkflowPlatform[];
+  inputs: WorkflowCapabilityField[];
+  outputs: WorkflowCapabilityField[];
+  permissions: string[];
+}
+
+export interface WorkflowCapabilityArtifact {
+  id: string;
+  name: string;
+  artifactType: string;
+  mediaType?: string;
+  path?: string;
+}
+
+export interface WorkflowCapabilityAction extends ActionBase {
+  type: "capability";
+  capabilityId: string;
+  inputs: Record<string, CapabilityValue>;
+}
+
 // -----------------------------------------------
-// Clipboard Entry (text + image)
+// Clipboard Entry
 // -----------------------------------------------
 
 export type ClipboardEntry =
+  | { kind: "files"; id: string; paths: string[] }
   | { kind: "text"; id: string; content: string }
   | { kind: "image"; id: string; data: string; width: number; height: number };
+
+export type ClipboardFavorite = ClipboardEntry & { note?: string };
 
 export const SYSTEM_PRESETS: { command: SystemCommand; name: string; emoji: string }[] = [
   { command: "calculator", name: "计算器", emoji: "🔢" },
@@ -144,11 +177,18 @@ export type Action =
   | SystemAction
   | BuiltinAction
   | PluginAction
-  | WorkflowAction;
+  | WorkflowAction
+  | ProjectTaskAction
+  | WorkflowCapabilityAction;
 
 export type WorkflowFailurePolicy = "stop" | "continue";
 
 export type WorkflowPlatform = "macos" | "windows" | "linux";
+
+export interface WorkflowRetryPolicy {
+  maxAttempts: number;
+  delayMs: number;
+}
 
 export type StepCondition =
   | { type: "always" }
@@ -160,6 +200,7 @@ export type StepCondition =
 
 export type CompletionRule =
   | { type: "action_resolved" }
+  | { type: "capability_completed" }
   | { type: "process_started"; stabilizationMs: number; timeoutMs: number }
   | { type: "process_exit"; successCodes: number[]; timeoutMs: number }
   | { type: "port_ready"; host: string; port: number; intervalMs: number; timeoutMs: number }
@@ -177,6 +218,7 @@ export interface WorkflowStep {
   condition: StepCondition;
   completion: CompletionRule;
   delayMs: number;
+  retry?: WorkflowRetryPolicy;
   onFailure?: WorkflowFailurePolicy;
 }
 
@@ -187,6 +229,12 @@ export interface WorkflowSchedule {
   dailyTime?: string;
 }
 
+export interface WorkflowConfigFile {
+  id: string;
+  name: string;
+  path: string;
+}
+
 export interface WorkflowDefinition {
   id: string;
   name: string;
@@ -194,6 +242,8 @@ export interface WorkflowDefinition {
   enabled: boolean;
   failurePolicy: WorkflowFailurePolicy;
   schedule?: WorkflowSchedule;
+  configFiles?: WorkflowConfigFile[];
+  defaultConfigId?: string;
   steps: WorkflowStep[];
   createdAt: string;
   updatedAt: string;
@@ -205,7 +255,8 @@ export type WorkflowRunStatus =
   | "waiting"
   | "succeeded"
   | "failed"
-  | "cancelled";
+  | "cancelled"
+  | "interrupted";
 
 export type WorkflowStepRunStatus =
   | "pending"
@@ -217,19 +268,31 @@ export type WorkflowStepRunStatus =
   | "cancelled";
 
 export interface WorkflowStepRun {
+  externalReuse?: boolean;
+  failure?: { code: string; exitCode?: number; port?: number; statusCode?: number };
   stepId: string;
   name: string;
   status: WorkflowStepRunStatus;
+  attempt?: number;
   message?: string;
   output?: string;
+  outputs?: Record<string, CapabilityValue>;
+  artifacts?: WorkflowCapabilityArtifact[];
   terminalSessionId?: string;
 }
 
 export interface WorkflowRun {
+  recipeRevision?: string;
+  worktreeId?: string;
   id: string;
   workflowId: string;
   workflowName: string;
   startedAt: number;
+  finishedAt?: number;
+  projectId?: string;
+  configId?: string;
+  configName?: string;
+  operationsLaunch?: { projectId: string; planId: string; name: string };
   trigger: "manual" | "step" | "schedule";
   status: WorkflowRunStatus;
   currentStepId?: string;
@@ -272,6 +335,7 @@ export interface ThemeConfig {
   borderColor: string;   // hex color for border
   keyBgOpacity: number;  // unbound key background opacity 0-1
   showKeyLabels: boolean;
+  keyboardScale: number; // preferred size in percent, independent of screen bounds
 }
 
 export const PET_CUSTOM_ACTION_SLOT_COUNT = 3;
@@ -303,6 +367,7 @@ export const DEFAULT_THEME: ThemeConfig = {
   borderColor: "#77778c78",
   keyBgOpacity: 0.055,
   showKeyLabels: true,
+  keyboardScale: 100,
 };
 
 export const DEFAULT_PET_CONFIG: PetConfig = {
@@ -316,6 +381,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
 
 export interface KeyboardConfig {
   pages: Page[];
+  macCtrlShortcuts?: boolean;
   theme?: ThemeConfig;
   pet?: PetConfig;
   widget?: WidgetConfig;
@@ -335,8 +401,10 @@ export const ACTION_TYPE_META: Record<ActionType, { label: string; color: string
   url:    { label: "网址",     color: "#34d399", bg: "rgba(5,120,80,0.75)" },
   ssh:    { label: "SSH",      color: "#c084fc", bg: "rgba(120,40,180,0.75)" },
   script: { label: "脚本",     color: "#f87171", bg: "rgba(180,30,30,0.75)" },
+  project_task: { label: "项目任务", color: "#22d3ee", bg: "rgba(8,145,178,0.75)" },
   system: { label: "系统",     color: "#94a3b8", bg: "rgba(60,80,120,0.75)" },
   builtin: { label: "内置",    color: "#7dd3fc", bg: "rgba(18,22,45,0.90)" },
   plugin: { label: "插件",     color: "#a7f3d0", bg: "rgba(20,120,90,0.78)" },
   workflow: { label: "工作流", color: "#fb7185", bg: "rgba(159,18,57,0.75)" },
+  capability: { label: "能力", color: "#2dd4bf", bg: "rgba(13,148,136,0.75)" },
 };

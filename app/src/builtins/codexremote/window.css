@@ -1,0 +1,42 @@
+.codex-remote-window {
+  height: 100vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--theme-bg-solid, #101622);
+  color-scheme: dark;
+  padding: 20px clamp(20px, 4vw, 42px);
+}
+.codex-remote-window .codex-remote {
+  margin: 0 auto;
+  max-width: 850px;
+  gap: 16px;
+  font-size: 13px;
+}
+.codex-remote-window .cr-top strong,
+.codex-remote-window .cr-devices > strong { font-size: 15px; }
+.codex-remote-window .cr-background .cr-top { border: 0; padding: 0; }
+.codex-remote-window .cr-background strong::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 8px 2px 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+.codex-remote-window .cr-top p { margin-top: 3px; }
+.codex-remote-window .cr-access { padding-top: 16px; }
+.codex-remote-window .cr-with-qr { gap: clamp(20px, 4vw, 40px); }
+.codex-remote-window .cr-instructions { gap: 8px; }
+.codex-remote-window .cr-instructions strong { font-size: 18px; }
+.codex-remote-window .cr-address code { color: #bbd8ff; font-size: 13px; }
+.codex-remote-window .cr-code code { font-size: 18px; }
+.codex-remote-window .cr-pair-actions { padding-top: 2px; }
+.codex-remote-window .cr-devices { padding-block: 16px 4px; }
+.codex-remote-window .cr-devices .cr-top:last-child { border: 0; }
+.codex-remote-window .cr-mode { font-size: 12px; }
+@media (max-width: 660px) {
+  .codex-remote-window .codex-remote { gap: 12px; }
+  .codex-remote-window .cr-with-qr > svg { width: 174px; height: 174px; }
+  .codex-remote-window .cr-instructions { gap: 5px; }
+}

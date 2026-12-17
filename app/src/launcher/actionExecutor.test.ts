@@ -1,9 +1,73 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Action } from "@/types/actions";
-import type { LauncherActionRecord } from "./actionIndex";
+import { normalizeConfig, toRawConfig } from "@/api/config";
+import { BUILTIN_REGISTRY, findPlugin } from "@/builtins/_registry";
+import { BUILTIN_FEATURES, type Action } from "@/types/actions";
+import { buildBuiltinActionRecords, buildKeyboardActionRecords, searchActionRecords, type LauncherActionRecord } from "./actionIndex";
 import { executeAction, executeLauncherAction } from "./actionExecutor";
 
 describe("actionExecutor", () => {
+  it("opens a plan preview without starting it, and gives historical runs priority", async () => {
+    const invoke = vi.fn();
+    const record: LauncherActionRecord = {
+      id: "project:demo", title: "Demo", keywords: [], source: "project",
+      actionKind: "open-project", projectId: "demo", planId: "staging",
+    };
+    await executeLauncherAction(record, { invoke });
+    await executeLauncherAction({ ...record, runId: "old" }, { invoke });
+    expect(invoke.mock.calls).toEqual([
+      ["show_operations_window", { projectId: "demo", planId: "staging" }],
+      ["show_operations_window", { projectId: "demo", runId: "old" }],
+    ]);
+  });
+
+  it("preserves retired bindings but skips them in search and execution", async () => {
+    const action = JSON.parse('{"type":"builtin","feature":"projectcanvas","name":"Canvas"}') as Action;
+    const config = normalizeConfig({ pages: [{ name: "工具", keys: { C: action } }] });
+    expect(buildKeyboardActionRecords(config)).toEqual([]);
+    expect(toRawConfig(config).pages[0].keys.C).toEqual(action);
+    const invoke = vi.fn();
+    await expect(executeAction(action, { invoke })).rejects.toThrow("重新绑定");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("opens the same Codex Remote window from search and a saved keyboard binding", async () => {
+    const { id, name } = BUILTIN_FEATURES.codexremote;
+    expect(findPlugin(id)?.manifest).toEqual(BUILTIN_FEATURES.codexremote);
+    const records = buildBuiltinActionRecords(BUILTIN_REGISTRY.map(item => item.manifest));
+    for (const query of ["codex", "Codex Remote", "远程访问", "手机配对", "二维码", "扫码", "FRP"]) {
+      expect(searchActionRecords(records, query)[0]?.record).toMatchObject({
+        id: "builtin:codexremote", title: "Codex 远程访问", builtinFeature: id,
+      });
+    }
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    const action: Action = { type: "builtin", name, feature: id };
+    const saved = toRawConfig({
+      pages: [{ name: "工具", keys: { C: { action } } }],
+    });
+    const [binding] = buildKeyboardActionRecords(normalizeConfig(saved));
+    expect(binding).toMatchObject({ keyId: "C", action, builtinFeature: id });
+    await executeAction(action, { invoke });
+    await executeLauncherAction(binding, { invoke });
+    await executeLauncherAction(searchActionRecords(records, "codex")[0].record, { invoke });
+    expect(invoke.mock.calls).toEqual(Array(3).fill(["toggle_codexremote_window"]));
+  });
+
+  it("keeps screenshot and recorder bindings distinct and opens controls before recording", async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    const screenshot: Action = { type: "builtin", name: "截图", feature: "screenshot" };
+    const recorder: Action = { type: "builtin", name: "录屏", feature: "screenrecord" };
+    const records = buildKeyboardActionRecords({
+      pages: [{ name: "工具", keys: { Q: { action: screenshot }, W: { action: recorder } } }],
+    });
+    await executeAction(screenshot, { invoke });
+    await executeAction(recorder, { invoke });
+    for (const record of records) await executeLauncherAction(record, { invoke });
+    expect(invoke.mock.calls).toEqual([
+      ["toggle_screenshot_window"], ["toggle_screenrecord_window"],
+      ["toggle_screenshot_window"], ["toggle_screenrecord_window"],
+    ]);
+  });
+
   it("toggles builtin actions when executing a direct action", async () => {
     const calls: Array<[string, Record<string, unknown> | undefined]> = [];
     const action: Action = { type: "builtin", name: "剪切板", feature: "clipboard" };

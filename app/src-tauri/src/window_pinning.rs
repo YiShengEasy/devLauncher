@@ -30,13 +30,10 @@ const SUPPORTED_WINDOWS: &[&str] = &[
     "remotedesk",
     "terminal",
     "screenshotai",
-    "webaccounts",
     "quickmemory",
-    "projecttasks",
-    "workflow",
 ];
 
-const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "pet", "search", "workflow"];
+const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "pet", "search"];
 
 pub fn is_supported_window(label: &str) -> bool {
     SUPPORTED_WINDOWS.contains(&label)
@@ -125,25 +122,25 @@ pub fn list_window_pin_states(app: tauri::AppHandle) -> Result<Vec<WindowPinStat
 }
 
 #[cfg(target_os = "macos")]
-fn prepare_pinned_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+pub(crate) fn prepare_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
+    use crate::main_window_control::{ns_window, run_on_main_thread_sync};
+    use objc2_app_kit::NSWindowCollectionBehavior;
 
-    win.set_visible_on_all_workspaces(true)
-        .map_err(|e| e.to_string())?;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    let ns_window =
-        unsafe { ns_window.as_ref() }.ok_or_else(|| "window ns_window is null".to_string())?;
-    let behavior = ns_window.collectionBehavior()
-        | NSWindowCollectionBehavior::CanJoinAllSpaces
-        | NSWindowCollectionBehavior::FullScreenAuxiliary
-        | NSWindowCollectionBehavior::Stationary;
-    ns_window.setCollectionBehavior(behavior);
-    Ok(())
+    run_on_main_thread_sync(win, |win| {
+        win.set_visible_on_all_workspaces(true)
+            .map_err(|e| e.to_string())?;
+        let window = ns_window(win)?;
+        let behavior = window.collectionBehavior()
+            | NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Stationary;
+        window.setCollectionBehavior(behavior);
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn prepare_pinned_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn prepare_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
@@ -190,7 +187,7 @@ pub fn apply_window_pin_state(
     apply_always_on_top(&win, state.pinned)?;
 
     if state.pinned {
-        prepare_pinned_window_for_current_space(&win)?;
+        prepare_window_for_current_space(&win)?;
     }
 
     Ok(state)
@@ -208,12 +205,13 @@ pub async fn set_window_pin_state(
 
     let operation_app = app.clone();
     crate::main_window_control::run_serialized(&app, move || {
-        let win = operation_app
-            .get_webview_window(&label)
-            .ok_or_else(|| format!("window not found: {label}"))?;
-        apply_always_on_top(&win, pinned)?;
-        if pinned {
-            prepare_pinned_window_for_current_space(&win)?;
+        if let Some(win) = operation_app.get_webview_window(&label) {
+            apply_always_on_top(&win, pinned)?;
+            if pinned {
+                prepare_window_for_current_space(&win)?;
+            }
+        } else if label != "pet" {
+            return Err(format!("window not found: {label}"));
         }
         let state = set_state_for_app(&operation_app, &label, pinned)?;
         operation_app
@@ -226,7 +224,9 @@ pub async fn set_window_pin_state(
 
 pub fn apply_all_startup_pin_states(app: &tauri::AppHandle) {
     for label in SUPPORTED_WINDOWS {
-        let _ = apply_window_pin_state(app, label);
+        if app.get_webview_window(label).is_some() {
+            let _ = apply_window_pin_state(app, label);
+        }
     }
 }
 
@@ -247,14 +247,11 @@ mod tests {
     fn classifies_supported_windows_and_defaults() {
         assert!(is_supported_window("main"));
         assert!(is_supported_window("quickmemory"));
-        assert!(is_supported_window("projecttasks"));
-        assert!(is_supported_window("workflow"));
         assert!(!is_supported_window("screenshot"));
         assert!(!is_supported_window("missing"));
         assert!(default_pinned("main"));
         assert!(default_pinned("pet"));
         assert!(default_pinned("search"));
-        assert!(default_pinned("workflow"));
         assert!(!default_pinned("clipboard"));
         assert!(!default_pinned("quickmemory"));
     }

@@ -1,0 +1,63 @@
+.builtin-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 16px 22px;
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-text);
+}
+
+.builtin-picker p {
+  grid-column: 1 / -1;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  padding: 0 0 12px;
+  line-height: 1.6;
+  color: rgba(232, 234, 240, .72);
+}
+
+.builtin-picker strong {
+  margin-right: 12px;
+  color: var(--dl-text);
+  font-size: var(--dl-font-size);
+}
+
+.builtin-picker legend {
+  margin: 0 0 4px 9px;
+  font-size: var(--dl-caption);
+  font-weight: 600;
+  color: rgba(232, 234, 240, .62);
+}
+
+.builtin-picker label {
+  display: block;
+  position: relative;
+}
+
+.builtin-picker label > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--dl-radius);
+  cursor: pointer;
+}
+
+.builtin-picker label:hover > span {
+  background: rgba(255, 255, 255, .06);
+}
+
+.builtin-picker input:checked + span {
+  border-color: rgba(56, 189, 248, .45);
+  background: rgba(56, 189, 248, .14);
+  color: #c2ecff;
+  font-weight: 600;
+}
+
+.builtin-picker input:focus-visible + span {
+  outline: 2px solid var(--dl-focus);
+}
+
+.builtin-picker span > svg + svg {
+  margin-left: auto;
+}

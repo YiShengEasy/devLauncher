@@ -7,6 +7,7 @@ export interface CloudSyncSnapshotMeta {
   appVersion?: string | null;
   contentHash: string;
   createdAt: string;
+  totpCount?: number | null;
 }
 
 export interface CloudSyncStatus {

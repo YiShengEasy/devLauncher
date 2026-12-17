@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input, Select, TextArea } from "@/components/ui/controls";
 import type { CSSProperties, ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { applyThemeFromConfig } from "@/api/theme";
+import { DeleteIcon } from "@/icons/controlIcons";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
+import { layoutCallout } from "../screenshot/annotationText";
 import {
   clearScreenshots,
   deleteScreenshot,
@@ -16,28 +18,12 @@ import {
   saveScreenshots,
   setPendingScreenshotEdit,
   type StoredScreenshot,
-  type StoredScreenshotAnnotation,
 } from "../screenshotStore";
-
-type MarkerTone = "problem" | "expected" | "focus";
-
-type Annotation = {
-  id: number;
-  label: string;
-  tone: MarkerTone;
-  color?: string;
-  x: number;
-  y: number;
-  burnedIn?: boolean;
-};
+import {
+  describePosition, drawCalloutBox, reportAnnotation, toneMeta, type Annotation, type MarkerTone,
+} from "./reportAnnotations";
 
 const DRAFT_KEY = "screenshotai_annotation_draft";
-
-const toneMeta: Record<MarkerTone, { label: string; color: string }> = {
-  problem: { label: "问题", color: "#ff3b30" },
-  expected: { label: "期望", color: "#34c759" },
-  focus: { label: "关注", color: "#ffcc00" },
-};
 
 const panelStyle: CSSProperties = {
   border: "1px solid rgba(255,255,255,0.1)",
@@ -46,46 +32,8 @@ const panelStyle: CSSProperties = {
   boxShadow: "0 1px 0 rgba(255,255,255,0.05) inset",
 };
 
-const inputStyle: CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  border: "1px solid rgba(255,255,255,0.13)",
-  borderRadius: 8,
-  background: "rgba(255,255,255,0.065)",
-  color: "rgba(255,255,255,0.88)",
-  padding: "9px 10px",
-  fontSize: 13,
-  outline: "none",
-};
-
-const btnStyle: CSSProperties = {
-  border: "1px solid rgba(255,255,255,0.12)",
-  borderRadius: 8,
-  background: "rgba(255,255,255,0.08)",
-  color: "rgba(255,255,255,0.78)",
-  cursor: "pointer",
-  fontSize: 12,
-  padding: "7px 10px",
-  lineHeight: 1,
-};
-
-const dangerBtnStyle: CSSProperties = {
-  ...btnStyle,
-  color: "rgba(255,255,255,0.9)",
-  background: "rgba(255,59,48,0.16)",
-  border: "1px solid rgba(255,59,48,0.35)",
-};
-
 function annotationColor(annotation: Annotation) {
   return annotation.color || toneMeta[annotation.tone].color;
-}
-
-function toneFromColor(color: string | undefined, fallback: MarkerTone = "problem"): MarkerTone {
-  const normalized = color?.toLowerCase();
-  if (normalized === "#34c759") return "expected";
-  if (normalized === "#ffcc00" || normalized === "#ffd60a") return "focus";
-  if (normalized === "#ff3b30" || normalized === "#ff6b7a") return "problem";
-  return fallback;
 }
 
 const titleStyle: CSSProperties = {
@@ -121,7 +69,7 @@ function SectionHeader({ title, meta, action }: { title: string; meta?: string; 
 function buildPrompt(appName: string, page: string, operation: string, expected: string, annotations: Annotation[]) {
   const lines = annotations
     .filter((annotation) => annotation.label.trim())
-    .map((annotation) => `${annotation.id}. [${toneMeta[annotation.tone].label}] ${annotation.label.trim()} (坐标约 ${Math.round(annotation.x * 100)}%, ${Math.round(annotation.y * 100)}%)`)
+    .map((annotation) => `${annotation.id}. [${toneMeta[annotation.tone].label}] ${annotation.label.trim()} (${describePosition(annotation)})`)
     .join("\n");
 
   return `请根据截图中的编号分析这个 UI 问题。
@@ -144,25 +92,14 @@ ${expected || "待补充"}
 - 如果是在当前项目中，请先搜索相关代码，再给出实现路径`;
 }
 
-function toStoredAnnotations(annotations: Annotation[]): StoredScreenshotAnnotation[] {
-  return annotations.map((annotation) => ({
-    id: annotation.id,
-    label: annotation.label,
-    tone: annotation.tone,
-    x: annotation.x,
-    y: annotation.y,
-    burnedIn: annotation.burnedIn ?? false,
-    kind: "marker",
-    color: annotationColor(annotation),
-  }));
-}
-
 function drawNumberAnnotation(
   ctx: CanvasRenderingContext2D,
   annotation: Annotation,
   width: number,
   height: number,
 ) {
+  if (annotation.burnedIn) return;
+  drawCalloutBox(ctx, annotation, width, height);
   const x = annotation.x * width;
   const y = annotation.y * height;
   const radius = Math.max(18, Math.round(width * 0.012));
@@ -186,23 +123,16 @@ function drawNumberAnnotation(
 
   const text = annotation.label.trim();
   if (text) {
-    ctx.font = "600 14px Arial";
-    const padX = 9;
-    const textX = x + radius + 10;
-    const textY = y - 13;
-    const boxW = ctx.measureText(text).width + padX * 2;
-    const boxH = 26;
+    const layout = layoutCallout(ctx, { x, y }, annotation.id, text, { x: 0, y: 0, w: width, h: height }, 0, radius);
+    ctx.font = layout.font;
     ctx.fillStyle = "rgba(28,28,30,0.78)";
     ctx.beginPath();
-    if ((ctx as any).roundRect) {
-      (ctx as any).roundRect(textX, textY, boxW, boxH, 8);
-    } else {
-      ctx.rect(textX, textY, boxW, boxH);
-    }
+    ctx.roundRect(layout.x, layout.y, layout.w, layout.h, 8);
     ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.textAlign = "left";
-    ctx.fillText(text, textX + padX, textY + boxH / 2 + 1);
+    layout.lines.forEach((line, i) => ctx.fillText(line, layout.x + layout.padX,
+      layout.y + layout.padY + (i + 0.5) * layout.lineHeight, layout.w - 2 * layout.padX));
   }
   ctx.restore();
 }
@@ -218,6 +148,10 @@ export function ScreenshotAiApp() {
   const rootRef = useRef<HTMLDivElement>(null);
   const screenshotListRef = useRef<HTMLDivElement>(null);
   const annotationListRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const editInFlight = useRef(false);
+  const [openingEditor, setOpeningEditor] = useState(false);
+  const [editorError, setEditorError] = useState("");
   const [items, setItems] = useState<StoredScreenshot[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [appName, setAppName] = useState("");
@@ -250,8 +184,6 @@ export function ScreenshotAiApp() {
   }, [annotations.length, reducedMotion]);
 
   useEffect(() => {
-    applyThemeFromConfig();
-
     const refresh = () => {
       const loaded = loadScreenshots();
       setItems(loaded);
@@ -273,7 +205,7 @@ export function ScreenshotAiApp() {
         setPage(draft.page ?? "");
         setOperation(draft.operation ?? "");
         setExpected(draft.expected ?? "");
-        setAnnotations(Array.isArray(draft.annotations) ? draft.annotations : []);
+        setAnnotations(Array.isArray(draft.annotations) ? draft.annotations.map(reportAnnotation) : []);
         setZoom(Number(draft.zoom ?? 100));
       } catch {}
     }
@@ -301,16 +233,16 @@ export function ScreenshotAiApp() {
       setAnnotations([]);
       return;
     }
-    setAnnotations(selected.annotations.map((annotation) => ({
-      id: annotation.id,
-      label: annotation.label,
-      tone: toneFromColor(annotation.color, annotation.tone ?? "problem"),
-      color: annotation.color,
-      x: annotation.x,
-      y: annotation.y,
-      burnedIn: annotation.burnedIn,
-    })));
+    setAnnotations(selected.annotations.map(reportAnnotation));
   }, [selected?.id, selected?.annotations]);
+
+  useEffect(() => {
+    const layer = overlayRef.current;
+    const ctx = layer?.getContext("2d");
+    if (!layer || !ctx) return;
+    ctx.clearRect(0, 0, layer.width, layer.height);
+    for (const annotation of annotations) drawNumberAnnotation(ctx, annotation, layer.width, layer.height);
+  }, [selected?.id, selected?.width, selected?.height, annotations]);
 
   const prompt = useMemo(
     () => buildPrompt(appName, page, operation, expected, annotations),
@@ -321,7 +253,7 @@ export function ScreenshotAiApp() {
     setAnnotations(next);
     if (!selected) return;
     const nextItems = items.map((item) => (
-      item.id === selected.id ? { ...item, annotations: toStoredAnnotations(next) } : item
+      item.id === selected.id ? { ...item, annotations: next } : item
     ));
     setItems(nextItems);
     saveScreenshots(nextItems);
@@ -369,15 +301,22 @@ export function ScreenshotAiApp() {
   }
 
   async function editSelectedScreenshot() {
-    if (!selected) return;
-    setPendingScreenshotEdit({
-      id: selected.id,
-      data: selected.data,
-      width: selected.width,
-      height: selected.height,
-      annotations: toStoredAnnotations(annotations),
-    });
-    await invoke("show_screenshot_editor_window", { width: selected.width, height: selected.height });
+    if (!selected || editInFlight.current) return;
+    editInFlight.current = true;
+    setOpeningEditor(true);
+    setEditorError("");
+    try {
+      const { width, height } = selected;
+      // Writing the pending edit immediately replaces any capture in the other window.
+      await invoke("show_screenshot_editor_window", { width, height });
+      setPendingScreenshotEdit(selected);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setEditorError(reason || "无法打开截图编辑器，请重试");
+    } finally {
+      editInFlight.current = false;
+      setOpeningEditor(false);
+    }
   }
 
   async function copyPrompt() {
@@ -399,7 +338,7 @@ export function ScreenshotAiApp() {
     if (!ctx) return;
     ctx.drawImage(image, 0, 0, selected.width, selected.height);
 
-    for (const annotation of annotations.filter((item) => !item.burnedIn)) {
+    for (const annotation of annotations) {
       drawNumberAnnotation(ctx, annotation, selected.width, selected.height);
     }
 
@@ -453,13 +392,13 @@ export function ScreenshotAiApp() {
         />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "228px minmax(430px, 1fr) 360px", gridTemplateRows: "minmax(260px, 1fr) minmax(220px, 36vh)", gap: 12, padding: 12, overflow: "hidden" }}>
+      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "228px minmax(430px, 1fr) 360px", gridTemplateRows: "minmax(260px, 1fr) minmax(220px, 36vh)", gap: 12, padding: 12, overflow: "auto" }}>
         <section style={{ ...panelStyle, gridRow: "1 / span 2", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ padding: "10px 10px 8px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
             <SectionHeader
               title="截图列表"
               meta={selected ? `${selectedIndex}/${items.length}` : undefined}
-              action={<button onClick={clearItems} disabled={items.length === 0} style={{ ...dangerBtnStyle, padding: "6px 8px", opacity: items.length === 0 ? 0.45 : 1 }}>清空</button>}
+              action={<Button onClick={clearItems} disabled={items.length === 0} density="compact" variant="danger">清空</Button>}
             />
           </div>
           <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, padding: 8 }}>
@@ -482,26 +421,30 @@ export function ScreenshotAiApp() {
                       position: "relative",
                     }}
                   >
-                    <button
+                    <Button
                       onClick={() => setSelectedId(item.id)}
-                      style={{ all: "unset", display: "grid", gridTemplateColumns: "72px 1fr", gap: 8, width: "100%", cursor: "pointer", alignItems: "center" }}
+                      variant="plain" aria-pressed={active}
+                      style={{ display: "grid", textAlign: "left", gridTemplateColumns: "72px 1fr", gap: 8, width: "100%", cursor: "pointer", alignItems: "center" }}
                     >
                       <img src={`data:image/jpeg;base64,${item.data}`} alt="" style={{ width: 72, height: 54, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid rgba(255,255,255,0.1)" }} />
                       <div style={{ minWidth: 0, paddingRight: 28 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.88)" }}>{item.width} x {item.height}</div>
                         <div style={{ ...mutedStyle, marginTop: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>
                       </div>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       title="删除截图"
                       onClick={(event) => {
                         event.stopPropagation();
                         deleteItem(item.id);
                       }}
-                      style={{ ...dangerBtnStyle, position: "absolute", right: 7, top: 22, width: 24, height: 24, padding: 0, borderRadius: 7 }}
+                      aria-label={`删除截图 ${item.title}`}
+                      variant="danger"
+                      density="compact"
+                      style={{ position: "absolute", right: 7, top: 21, width: 26, padding: 0 }}
                     >
-                      -
-                    </button>
+                      <DeleteIcon size={16} color="currentColor" decorative />
+                    </Button>
                   </div>
                 );
               })}
@@ -517,72 +460,67 @@ export function ScreenshotAiApp() {
                 action={
                   <>
                     <span style={mutedStyle}>{zoom}%</span>
-                    <input type="range" min={50} max={220} step={10} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} style={{ width: 104 }} />
-                    <button onClick={editSelectedScreenshot} disabled={!selected} style={{ ...btnStyle, opacity: selected ? 1 : 0.45 }}>编辑</button>
+                    <Input aria-label="缩放截图" type="range" min={50} max={220} step={10} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} style={{ width: 104 }} />
+                    <Button onClick={editSelectedScreenshot} disabled={!selected || openingEditor}
+                      density="compact">
+                      {openingEditor ? "正在打开…" : "编辑"}
+                    </Button>
                   </>
                 }
               />
+              {editorError && <div role="alert" style={{ fontSize: 12, marginTop: 6, color: "#ff8a86" }}>{editorError}</div>}
             </div>
             <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, background: "rgba(0,0,0,0.28)" }}>
               {selected ? (
                 <div style={{ position: "relative", width: selected.width * scale, height: selected.height * scale, margin: 14 }}>
                   <img src={`data:image/jpeg;base64,${selected.data}`} alt="selected screenshot" draggable={false} style={{ display: "block", width: selected.width * scale, height: selected.height * scale, userSelect: "none", borderRadius: 4 }} />
-                  {visibleAnnotations.map((annotation) => (
-                    <div key={annotation.id} style={{ position: "absolute", left: `${annotation.x * 100}%`, top: `${annotation.y * 100}%`, transform: "translate(-50%, -50%)", display: "flex", alignItems: "center", gap: 8, pointerEvents: "none" }}>
-                      <div style={{ width: 24, height: 24, borderRadius: "50%", background: annotationColor(annotation), border: "2px solid rgba(255,255,255,0.92)", color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.35)", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        {annotation.id}
-                      </div>
-                      {annotation.label.trim() && (
-                        <div style={{ borderRadius: 8, background: "rgba(28,28,30,0.82)", border: "1px solid rgba(255,255,255,0.14)", color: "rgba(255,255,255,0.92)", fontSize: 12, fontWeight: 600, padding: "5px 8px", whiteSpace: "nowrap" }}>
-                          {annotation.label}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                  <canvas ref={overlayRef} width={selected.width} height={selected.height} aria-hidden="true"
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
                 </div>
               ) : (
                 <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.35)", fontSize: 12 }}>暂无截图</div>
               )}
             </div>
             <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "rgba(12,16,24,0.72)" }}>
-              <button onClick={copyAnnotatedImage} disabled={!selected} style={{ ...btnStyle, opacity: selected ? 1 : 0.45 }}>{copied === "image" ? "已组合" : "组合标注"}</button>
-              <button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} style={{ ...btnStyle, opacity: selected && !recognizingText ? 1 : 0.45 }}>{recognizingText ? "识别中" : "识别截图文字"}</button>
+              <Button onClick={copyAnnotatedImage} disabled={!selected} density="compact">{copied === "image" ? "已组合" : "组合标注"}</Button>
+              <Button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} density="compact">{recognizingText ? "识别中" : "识别截图文字"}</Button>
             </div>
         </section>
 
-        <section style={{ gridColumn: 2, gridRow: 2, display: "grid", gridTemplateColumns: "minmax(240px, 0.9fr) minmax(300px, 1.1fr)", gap: 12, minHeight: 0, overflow: "hidden" }}>
-          <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 9, overflow: "hidden" }}>
+        <section style={{ gridColumn: 2, gridRow: 2, display: "grid", gridTemplateColumns: "minmax(214px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0, overflow: "auto" }}>
+          <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 9, overflow: "auto" }}>
             <SectionHeader title="问题上下文" />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <input style={inputStyle} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="应用" />
-              <input style={inputStyle} value={page} onChange={(event) => setPage(event.target.value)} placeholder="页面/窗口" />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              <Input aria-label="应用" style={{ width: "100%" }} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="应用" />
+              <Input aria-label="页面或窗口" style={{ width: "100%" }} value={page} onChange={(event) => setPage(event.target.value)} placeholder="页面/窗口" />
             </div>
-            <textarea style={{ ...inputStyle, minHeight: 62, resize: "vertical" }} value={operation} onChange={(event) => setOperation(event.target.value)} placeholder="当前操作" />
-            <textarea style={{ ...inputStyle, minHeight: 62, resize: "vertical" }} value={expected} onChange={(event) => setExpected(event.target.value)} placeholder="期望效果" />
+            <TextArea aria-label="当前操作" style={{ minHeight: 62, resize: "vertical" }} value={operation} onChange={(event) => setOperation(event.target.value)} placeholder="当前操作" />
+            <TextArea aria-label="期望效果" style={{ minHeight: 62, resize: "vertical" }} value={expected} onChange={(event) => setExpected(event.target.value)} placeholder="期望效果" />
           </div>
 
           <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 8, minHeight: 0, overflow: "hidden" }}>
             <SectionHeader
               title="编号备注"
               meta={`${annotations.length} 条`}
-              action={<button onClick={() => setAnnotationsAndPersist([])} disabled={annotations.length === 0} style={{ ...btnStyle, opacity: annotations.length === 0 ? 0.45 : 1 }}>清空</button>}
+              action={<Button onClick={() => setAnnotationsAndPersist([])} disabled={annotations.length === 0} density="compact" variant="danger">清空</Button>}
             />
             <div ref={annotationListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 7, paddingRight: 2 }}>
               {annotations.length === 0 && <div style={{ ...mutedStyle, padding: "6px 2px" }}>暂无编号</div>}
               {annotations.map((annotation) => (
-                <div key={annotation.id} style={{ display: "grid", gridTemplateColumns: "28px 78px 1fr 28px", gap: 6, alignItems: "center" }}>
+                <div key={annotation.id} style={{ display: "grid", gridTemplateColumns: "28px 78px minmax(0, 1fr) 28px", gap: 6, alignItems: "center" }}>
                   <div style={{ width: 24, height: 24, borderRadius: "50%", background: annotationColor(annotation), color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.35)", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{annotation.id}</div>
-                  <select
+                  <Select
                     value={annotation.tone}
-                    onChange={(event) => updateAnnotationTone(annotation.id, event.target.value as MarkerTone)}
-                    style={{ ...inputStyle, padding: "7px 6px", height: 34, background: "rgba(28,28,30,0.96)", color: "rgba(255,255,255,0.92)", borderColor: annotationColor(annotation), colorScheme: "dark" }}
+                    onValueChange={value => updateAnnotationTone(annotation.id, value as MarkerTone)}
+                    aria-label={`编号 ${annotation.id} 类型`}
+                    style={{ borderColor: annotationColor(annotation) }}
                   >
-                    <option value="problem" style={{ background: "#1c1c1e", color: "#fff" }}>问题</option>
-                    <option value="expected" style={{ background: "#1c1c1e", color: "#fff" }}>期望</option>
-                    <option value="focus" style={{ background: "#1c1c1e", color: "#fff" }}>关注</option>
-                  </select>
-                  <input style={{ ...inputStyle, height: 34 }} value={annotation.label} onChange={(event) => updateAnnotation(annotation.id, { label: event.target.value })} placeholder="说明" />
-                  <button onClick={() => deleteAnnotation(annotation.id)} style={{ ...btnStyle, width: 28, height: 28, padding: 0 }}>-</button>
+                    <option value="problem">问题</option>
+                    <option value="expected">期望</option>
+                    <option value="focus">关注</option>
+                  </Select>
+                  <TextArea rows={1} aria-label={`编号 ${annotation.id} 说明`} style={{ minHeight: 32, resize: "vertical" }} value={annotation.label} onChange={(event) => updateAnnotation(annotation.id, { label: event.target.value })} placeholder="说明" />
+                  <Button onClick={() => deleteAnnotation(annotation.id)} aria-label={`删除编号 ${annotation.id}`} variant="danger" density="compact" style={{ padding: 0 }}><DeleteIcon size={16} color="currentColor" decorative /></Button>
                 </div>
               ))}
             </div>
@@ -593,9 +531,9 @@ export function ScreenshotAiApp() {
           <SectionHeader
             title="AI Prompt"
             meta={`${prompt.length} 字符`}
-            action={<button onClick={copyPrompt} style={btnStyle}>{copied === "prompt" ? "已复制" : "复制 Prompt"}</button>}
+            action={<Button onClick={copyPrompt} variant="primary" density="compact">{copied === "prompt" ? "已复制" : "复制 Prompt"}</Button>}
           />
-          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "rgba(0,0,0,0.26)", border: "1px solid rgba(255,255,255,0.07)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "rgba(255,255,255,0.78)", fontFamily: "Consolas, 'Cascadia Code', monospace" }}>{prompt}</pre>
+          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "rgba(0,0,0,0.26)", border: "1px solid rgba(255,255,255,0.07)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "rgba(255,255,255,0.78)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
           {status && <div style={{ ...mutedStyle, color: "rgba(255,255,255,0.58)" }}>{status}</div>}
         </section>
       </div>

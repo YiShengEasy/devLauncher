@@ -1,0 +1,158 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { createConnection, createServer } from 'node:net'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
+import { setTimeout as wait } from 'node:timers/promises'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { agentPlist, prepareRuntime, validatePreset } from '../service.mjs'
+import { presetOrigin } from '../local-control.mjs'
+import { fileURLToPath } from 'node:url'
+
+test('login job is user-scoped, supervised and contains no credentials', () => {
+  const xml = agentPlist()
+  assert.match(xml, /<key>KeepAlive<\/key><true\/>/)
+  assert.match(xml, /<key>RunAtLoad<\/key><true\/>/)
+  assert.match(xml, /<key>ThrottleInterval<\/key><integer>15<\/integer>/)
+  assert.match(xml, /codex-remote\/agent\/console\.mjs/)
+  assert.doesNotMatch(xml, /token|password|#pair|Documents\/|frpc\.ini/i)
+  if (process.platform === 'darwin') {
+    assert.equal(spawnSync('/usr/bin/plutil', ['-lint', '-'], { input: xml }).status, 0)
+  }
+})
+
+test('the local origin must be private and contain only a dedicated HTTPS origin', {
+  skip: process.platform === 'win32',
+}, t => {
+  const folder = mkdtempSync(join(tmpdir(), 'remote-origin-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'origin.txt')
+  const value = 'https://codex-remote.frp.example.test'
+  assert.equal(presetOrigin(file), '')
+  writeFileSync(file, value + '\n', { mode: 0o600 })
+  assert.equal(presetOrigin(file), value)
+  for (const invalid of [value + '/path', value + '#pair=invalid', 'http://codex-remote.frp.example.test', 'https://unrelated.test']) {
+    writeFileSync(file, invalid)
+    assert.equal(presetOrigin(file), '')
+  }
+})
+
+test('only the dedicated loopback tunnel may start on login', () => {
+  const sample = '[common]\nserver_addr=frp.example.test\ntls_enable=true\n[codex-remote]\ntype=http\nlocal_ip=127.0.0.1\nlocal_port=47831\nsubdomain=codex-remote'
+  const endpoint = 'https://codex-remote.frp.example.test'
+  assert(validatePreset(sample, endpoint))
+  assert.equal(validatePreset(sample, ''), false)
+  assert.equal(validatePreset(sample, 'https://codex-remote.other.test'), false)
+  for (const altered of [sample + '\n[unrelated]', sample + '\nincludes=a', sample + '\nlocal_port=8080',
+    sample.replace('127.0.0.1', '0.0.0.0'), sample.replace('true', 'false'), sample.replace('47831', '9999')]) {
+    assert.equal(validatePreset(altered, endpoint), false)
+  }
+})
+
+test('isolated launcher restores a failed tunnel without restarting Codex or changing the pairing code', {
+  skip: process.platform !== 'darwin', timeout: 20000,
+}, async t => {
+  // Use short paths to fit macOS AF_UNIX. No launchctl calls or live Codex/FRP.
+  const home = mkdtempSync('/private/tmp/cr-')
+  const work = mkdtempSync(join(tmpdir(), 'cr-runtime-'))
+  t.after(() => {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(work, { recursive: true, force: true })
+  })
+  const dir = join(home, 'Library/Application Support/DevLauncher/codex-remote')
+  const frp = join(dir, 'frp')
+  mkdirSync(frp, { recursive: true, mode: 0o700 })
+  const source = fileURLToPath(new URL('../', import.meta.url))
+  const snapshot = prepareRuntime(source, work)
+  const env = { HOME: home, CODEX_HOME: join(home, '.codex'), PATH: process.env.PATH,
+    CODEX_APP_RUNTIME_CLI_PATH: join(home, 'mock-codex'), NODE_ENV: 'production' }
+  assert.equal(spawnSync(process.execPath, ['-p', 'require("node:os").homedir()'], { env, encoding: 'utf8' }).stdout.trim(), home)
+  const code = str => '#!' + process.execPath + '\n' + str
+  writeFileSync(env.CODEX_APP_RUNTIME_CLI_PATH, code([
+    "if (process.argv.includes('--help')) {console.log('--listen');process.exit(0)}",
+    "require('node:fs').appendFileSync(process.env.HOME+'/starts','1')",
+    "require('node:readline').createInterface({input:process.stdin}).on('line',raw=>{",
+    "const {id}=JSON.parse(raw); if (id) console.log(JSON.stringify({id,result:{data:[]}}))})",
+  ].join('\n')), { mode: 0o700 })
+  writeFileSync(join(frp, 'frpc'), code([
+    "const fs=require('node:fs');fs.appendFileSync('starts','1')",
+    "console.log('start proxy success')",
+    "setInterval(()=>{if (fs.existsSync('fail')) {fs.unlinkSync('fail');process.exit(1)}},50)",
+  ].join('\n')), { mode: 0o700 })
+  const temp = createServer()
+  temp.listen(0, '127.0.0.1')
+  await once(temp, 'listening')
+  env.DEVLAUNCHER_REMOTE_ORIGIN = 'https://codex-remote.frp.example.test'
+  env.DEVLAUNCHER_REMOTE_PORT = String(temp.address().port)
+  await new Promise(r => temp.close(r))
+  const child = spawn(process.execPath, [join(snapshot, 'console.mjs'), 'start'], { cwd: work, env, stdio: ['ignore','inherit','inherit'] })
+  const exited = once(child, 'exit')
+  t.after(async () => {
+    if (child.exitCode == null && !child.signalCode) child.kill('SIGTERM')
+    const timer = setTimeout(() => child.kill('SIGKILL'), 4500)
+    await exited
+    clearTimeout(timer)
+  })
+  async function command(request) {
+    const peer = createConnection(join(dir, 'control.sock'))
+    peer.setTimeout(3000, () => peer.destroy(Error('test control timed out')))
+    try {
+      await once(peer, 'connect')
+      const input = createInterface({ input: peer })
+      peer.write(JSON.stringify(request) + '\n')
+      for await (const line of input) return line.startsWith('{') ? JSON.parse(line) : line
+    } finally { peer.destroy() }
+  }
+  async function until(fn) {
+    for (let i = 0; i < 100; i++) {
+      if (child.exitCode != null) throw Error('test service exited early')
+      if (await fn().catch(() => false)) return
+      await wait(60)
+    }
+    throw Error('test service timed out')
+  }
+  const online = async () => (await command({action:'status'})).frp.state === 'online'
+  await until(online)
+  await command({action:'pair',arg:'readonly'})
+  const page = join(dir, 'phone.html')
+  const initial = readFileSync(page,'utf8')
+  assert.match(initial, /<svg/)
+  assert.equal(statSync(page).mode & 0o777, 0o600)
+  const desktop = action => command({ action: 'desktop', request: { action } })
+  const owner = await desktop('status')
+  assert.equal(owner.workspaceSupported, true)
+  const shared = path => command({ action: 'desktop', request: { action: 'workspace', path } })
+  const [chatState, invalid, concurrent] = await Promise.all([shared('state'), shared('retire'), desktop('refresh')])
+  assert.equal(chatState.type, 'workspace')
+  assert.equal(chatState.status, 200)
+  assert.equal(chatState.data.identity, 'local-desktop')
+  assert.equal(chatState.data.pair, undefined)
+  assert.equal(chatState.data.devices, undefined)
+  assert.equal(invalid.status, 404)
+  assert.equal(concurrent.pair.code, owner.pair.code)
+  assert.equal(owner.guestSupported, true)
+  assert.equal(owner.guestPair, undefined)
+  const guest = await desktop('guestPair')
+  assert.ok(guest.guestPair.code && guest.guestPair.code !== owner.pair.code)
+  assert.equal(guest.pair.code, owner.pair.code)
+  assert.equal(guest.guestPair.url, owner.url + '/#pair=' + guest.guestPair.code)
+  assert(!readFileSync(page, 'utf8').includes(guest.guestPair.code))
+  const cancelled = await desktop('cancelGuestPair')
+  assert.equal(cancelled.guestPair, undefined)
+  assert.equal(cancelled.pair.code, owner.pair.code)
+  writeFileSync(join(frp, 'fail'), '')
+  await until(async () => readFileSync(join(frp,'starts'),'utf8') === '11' && await online())
+  assert.equal(readFileSync(join(home,'starts'),'utf8'), '1')
+  assert(readFileSync(page, 'utf8') === initial)
+  const state = await command({ action: 'desktop', request: {action:'cancelPair'} })
+  assert.equal(state.type, 'state')
+  assert.equal(state.pair, undefined)
+  const result = await command({action:'stop'})
+  assert.equal(typeof result, 'string', 'stop did not acknowledge')
+  const deadline = setTimeout(() => child.kill('SIGTERM'), 5500)
+  assert.equal((await exited)[0], 0)
+  clearTimeout(deadline)
+})

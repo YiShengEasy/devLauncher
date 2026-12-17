@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { BUILTIN_FEATURES } from "@/builtins/catalog";
 import {
   ACTION_ICON_COMPONENTS,
   BUILTIN_ICON_COMPONENTS,
@@ -50,26 +51,17 @@ describe("icon categories", () => {
       "url",
       "ssh",
       "script",
+      "project_task",
       "system",
       "builtin",
       "plugin",
       "workflow",
+      "capability",
     ]);
   });
 
   it("exports builtin icon components for every builtin feature", () => {
-    expect(Object.keys(BUILTIN_ICON_COMPONENTS)).toEqual([
-      "clipboard",
-      "json",
-      "totp",
-      "remotedesk",
-      "terminal",
-      "screenshot",
-      "screenshotai",
-      "webaccounts",
-      "quickmemory",
-      "projecttasks",
-    ]);
+    expect(Object.keys(BUILTIN_ICON_COMPONENTS).sort()).toEqual(Object.keys(BUILTIN_FEATURES).sort());
   });
 
   it("renders entry and control icons through IconBase", () => {
