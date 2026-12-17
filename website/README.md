@@ -1,6 +1,6 @@
 # DevLauncher Landing Page
 
-独立的 DevLauncher 产品宣传主页，是从 `devlauncher-landing-page.zip` 中的 React/Vite 落地页提炼出的静态复刻。
+独立静态官网。首屏介绍产品，可直接点选或拖动桌面文件，播放灵动岛归档演示。顶部导航可跳转到文件整理、手机远程、快捷启动和项目工作台。Mac 灵动岛、文件库和手机预览共用一份页面内的示例文件。扫码与手机共用模拟设备状态，配对码仅包含示例文字。修改权限后重新扫码，新设备使用新权限，旧设备保留原有授权。为全部项目的个人设备单独开启文件或 WorkBuddy 访问。手机会话使用预设回复，Codex 示例会同步更新工作台结果。刷新页面即可重置。下载入口指向 GitHub Releases。
 
 页面不依赖后端 API、运行时环境变量或 React 构建链，适合直接发布到 GitHub Pages。
 
@@ -64,6 +64,17 @@ npm run build
 ```text
 website/dist
 ```
+
+## 交互验证
+
+在能加载 Playwright 和 Chromium 的开发环境中运行。已有 Chrome 时可用环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定浏览器路径。
+
+```sh
+npm run build
+npm run test:demos
+```
+
+测试覆盖六种屏宽、鼠标拖放和模拟触屏，验证导览跳转、桌面和手机预览联动、系统快捷键与排障示例切换、收录与撤销、文件搜索和预览、原始会话续聊和排队、模拟扫码和撤销授权、36 键分页与绑定、键盘搜索、工作台复验及动画。它只打开本地构建产物，无需启动桌面应用。
 
 ## 部署建议
 
