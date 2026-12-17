@@ -49,12 +49,12 @@
       `<button data-action="progress" aria-label="查看工作流运行记录">${icon('activity')}<span id="activity">${activity}</span></button>`;
     panel.innerHTML = `<div class="notch-top">
       ${status}
-      <button class="island-keys" data-action="keyboard">${icon('keyboard')}虚拟键盘</button>
-      <button data-action="hub">${icon('folder')}文件库</button>
+      <button class="island-keys" data-action="keyboard">${keyIcons.keyboard}虚拟键盘</button>
+      <button data-action="hub">${keyIcons.folder}文件库</button>
       <button class="fold" data-action="fold" aria-label="收起灵动岛">${icon('collapse')}</button>
     </div>
     <div class="shortcuts">${actions.map(([action,label]) =>
-      `<button data-action="${action}">${icon(action)}${action === 'record' && recordedAt ? '停止' : label}</button>`).join('')}
+      `<button data-action="${action}">${keyIcons[action]}${action === 'record' && recordedAt ? '停止' : label}</button>`).join('')}
     </div>`;
     if (recordedAt) hint('模拟录屏中，点击红色计时器保存');
   }

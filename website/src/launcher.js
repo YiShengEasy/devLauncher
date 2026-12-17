@@ -110,7 +110,7 @@ const launcher = (() => {
     const [,type,items] = groups[current];
     const matches = items.filter(item => item.toLowerCase().includes(input.value.trim().toLowerCase()));
     list.innerHTML = matches.map(item =>
-      `<li><button>${icon(type)}${item}${icon('arrow')}</button></li>`).join('') ||
+      `<li><button>${keyIcons[type] || icon(type)}${item}${icon('arrow')}</button></li>`).join('') ||
       '<li class="empty">没有匹配项，试试其他关键词</li>';
     [...list.querySelectorAll('button')].forEach((button,index) => {
       const item = matches[index];

@@ -69,3 +69,19 @@ document.addEventListener('keydown', event => {
     $('menu').focus();
   }
 });
+
+const themes = document.querySelectorAll('.themes button');
+function showTheme(skin) {
+  document.documentElement.dataset.theme = skin;
+  for (const item of themes) item.setAttribute('aria-pressed', item.dataset.skin === skin);
+}
+
+showTheme(document.documentElement.dataset.theme || 'silver');
+for (const item of themes) {
+  item.onclick = () => {
+    showTheme(item.dataset.skin);
+    try {
+      localStorage.setItem('devlauncher.website.theme', item.dataset.skin);
+    } catch {} // Private browsing can disable storage.
+  };
+}
