@@ -61,6 +61,7 @@ pub struct Imported {
 struct Hub {
     db: PathBuf,
     root: PathBuf,
+    inbox: Option<Arc<worker::Inbox>>,
     sender: mpsc::Sender<Job>,
     status: Arc<Mutex<(bool, String)>>,
     undos: Arc<Mutex<std::collections::VecDeque<(String, Vec<store::Undo>)>>>,
@@ -97,6 +98,7 @@ impl Hub {
         let hub = Self {
             db: dir.join("index.sqlite"),
             root,
+            inbox: None,
             sender,
             status: Default::default(),
             undos: Default::default(),
@@ -108,10 +110,17 @@ impl Hub {
 }
 pub fn setup(app: &AppHandle) {
     let start = || -> Res<()> {
-        let (hub, rx) = Hub::create(
+        let (mut hub, rx) = Hub::create(
             app.path().app_local_data_dir()?.join("filehub"),
             app.path().document_dir()?.join("DevLauncher"),
         )?;
+        if cfg!(target_os = "macos") {
+            if let Ok(home) = app.path().home_dir() {
+                hub.inbox = Some(Arc::new(worker::Inbox::new(
+                    home.join("Downloads/DevLauncher 收件夹"),
+                )));
+            }
+        }
         let handle = app.clone();
         app.manage(hub.clone());
         hub.send(Job::Refresh)?;
@@ -223,7 +232,11 @@ pub async fn hub_search(
     recent: Option<bool>,
 ) -> Result<Vec<File>, String> {
     let quick = window.label() == "search";
-    run(&window, &["filehub", "search"], move |_, db| {
+    run(&window, &["filehub", "search"], move |h, db| {
+        // An upload can finish just before the user opens the launcher.
+        if worker::sync_inbox(&h, &db, false).unwrap_or(false) {
+            let _ = h.send(Job::Index);
+        }
         if quick && recent == Some(true) {
             search::recent(&db, &query)
         } else {

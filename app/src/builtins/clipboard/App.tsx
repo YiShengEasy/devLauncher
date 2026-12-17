@@ -4,11 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { save as dialogSave } from "@tauri-apps/plugin-dialog";
 import { ClipboardPanel } from "@/components/ClipboardPanel";
-import type { ClipboardEntry } from "@/types/actions";
+import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 
 export function ClipboardApp() {
   const [items, setItems] = useState<ClipboardEntry[]>([]);
-  const [favorites, setFavorites] = useState<ClipboardEntry[]>([]);
+  const [favorites, setFavorites] = useState<ClipboardFavorite[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -21,7 +21,7 @@ export function ClipboardApp() {
 
   const refreshFavorites = useCallback(async () => {
     try {
-      const favs = await invoke<ClipboardEntry[]>("get_clipboard_favorites");
+      const favs = await invoke<ClipboardFavorite[]>("get_clipboard_favorites");
       setFavorites(favs);
     } catch {
       setFavorites([]);
@@ -103,6 +103,12 @@ export function ClipboardApp() {
     setFavorites([]);
   };
 
+  const saveFavoriteNote = async (id: string, note: string) => {
+    await invoke("set_clipboard_favorite_note", { id, note });
+    setFavorites(current => current.map(entry =>
+      entry.id === id ? { ...entry, note: note || undefined } : entry));
+  };
+
   const handleSaveMarkdown = async (
     content: string,
     defaultFilename: string,
@@ -128,6 +134,7 @@ export function ClipboardApp() {
         onToggleFavorite={handleToggleFavorite}
         onRemoveFavorite={handleRemoveFavorite}
         onClearFavorites={handleClearFavorites}
+        onSaveFavoriteNote={saveFavoriteNote}
         onSaveMarkdown={handleSaveMarkdown}
       />
     </div>

@@ -10,6 +10,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { Bridge } from '../server/bridge.mjs'
 import { Gateway } from '../server/http.mjs'
+import { WorkBuddy } from '../server/workbuddy.mjs'
+import { FileTransfers } from '../server/file-transfers.mjs'
+import { realpathSync } from 'node:fs'
+import { fixture as workBuddyFixture, jsonl } from './workbuddy-fixture.mjs'
 
 // Simulate the TLS-terminating reverse proxy. All connections are made to
 // the fixture's ephemeral loopback port, regardless of Host and Origin.
@@ -22,7 +26,7 @@ function privateFile(t) {
   return join(dir, 'devices.json')
 }
 
-async function fixture(t, deviceFile, guestModel) {
+async function fixture(t, deviceFile, guestModel, workbuddy) {
   const rpc = new EventEmitter()
   const calls = []
   rpc.mode = 'shared'
@@ -33,7 +37,7 @@ async function fixture(t, deviceFile, guestModel) {
       id, title: id, cwd: '/' + id, projectCwd: '/' + id, updatedAt: 1, status: 'completed',
     })),
   }))
-  const gateway = new Gateway(bridge, { origin, deviceFile, guestModel })
+  const gateway = new Gateway(bridge, { origin, deviceFile, guestModel, workbuddy })
   gateway.server.listen(0, '127.0.0.1')
   t.after(() => gateway.close())
   await once(gateway.server, 'listening')
@@ -77,6 +81,57 @@ async function fixture(t, deviceFile, guestModel) {
   }
   return { gateway, calls, send, pair, bridge }
 }
+
+test('WorkBuddy requires a separate local device grant, persisted independently from personal pairing', async t => {
+  const file = privateFile(t)
+  const { add, home } = workBuddyFixture(t)
+  const { threadId } = add()
+  const provider = () => new WorkBuddy({ home, profile: { ready: () => false } })
+  const { gateway, pair, send, calls } = await fixture(t, file, guestModel(), provider())
+  const phone = { cookie: await pair(false) }
+  const viewer = { cookie: await pair(true) }
+  const restricted = { cookie: await pair(false, ['/one']) }
+  const guest = await scan(send, gateway.issueGuest().code)
+  const path = 'thread?id=' + encodeURIComponent(threadId)
+  const data = { threadId, text: 'hello' }
+  const initial = (await send('state', phone)).data
+  assert.equal(initial.workbuddy, undefined)
+  assert.equal((await send('workbuddy', { ...phone, data: { id: initial.identity, enabled: true } })).status, 404)
+  assert.equal((await send(path, phone)).status, 404)
+  assert.equal((await send('send', { ...phone, data })).status, 404)
+  for (const device of [restricted, guest]) {
+    const state = (await send('state', device)).data
+    assert.throws(() => gateway.setWorkBuddy(state.identity, true), { status: 403 })
+    assert.equal(state.workbuddy, undefined)
+    assert.equal((await send(path, device)).status, 404)
+    assert.equal((await send('interrupt', { ...device, data })).status, 404)
+  }
+  gateway.setWorkBuddy(initial.identity, true)
+  const state = (await send('state', phone)).data
+  assert.equal(state.identity, initial.identity)
+  assert.deepEqual(state.threads, initial.threads)
+  assert.equal(state.workbuddy.ready, false)
+  assert.equal(state.workbuddy.threads[0].id, threadId)
+  assert.equal(state.workbuddy.threads[0].control, 'view')
+  assert.equal((await send(path, phone)).data.items[0].text, 'Hello')
+  assert.equal((await send('send', { ...phone, data })).status, 409)
+  assert.equal((await send(path, viewer)).status, 404)
+  gateway.setWorkBuddy((await send('state', viewer)).data.identity, true)
+  assert.equal((await send('send', { ...viewer, data })).status, 403)
+  assert.equal(calls.length, 0)
+  const restored = await fixture(t, file, undefined, provider())
+  const history = (await restored.send(path, phone)).data
+  assert.equal(history.thread.id, threadId)
+  const poll = restored.send(path + '&after=' + history.revision, phone)
+  await delay(30)
+  restored.gateway.setWorkBuddy(initial.identity, false)
+  assert.equal((await poll).status, 404)
+  assert.equal((await restored.send('state', phone)).data.workbuddy, undefined)
+  assert.equal((await restored.send(path, viewer)).status, 200)
+  const last = await fixture(t, file, undefined, provider())
+  assert.equal((await last.send(path, phone)).status, 404)
+  assert.equal((await last.send('state', phone)).data.identity, initial.identity)
+})
 
 // Read the wire bytes directly. fetch() would automatically decompress them.
 async function wire(send, path, accept, expected, cookie) {
@@ -906,4 +961,247 @@ test('a guest sees a generic failure without provider diagnostics or tool output
   assert.deepEqual(history.items.map(row => row.kind), ['user', 'error'])
   assert.doesNotMatch(JSON.stringify(history), /local details|private|account|config\.json/)
   assert.deepEqual(calls, [])
+})
+
+test('only a full personal device can query the sanitized Codex quota, including after a cache hit', async t => {
+  const { gateway, send, pair, bridge, calls } = await fixture(t, undefined, guestModel())
+  const full = { cookie: await pair(false) }
+  const viewer = { cookie: await pair(true) }
+  const restricted = { cookie: await pair(false, ['/one']) }
+  const guest = await scan(send, gateway.issueGuest().code)
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  bridge.rpc.call = async method => {
+    calls.push(method)
+    return {
+      accountId: 'do-not-expose', rateLimits: { limitId: 'another-model' },
+      rateLimitsByLimitId: { codex: {
+        limitId: 'codex', credits: { balance: 'private' }, planType: 'private',
+        primary: { usedPercent: 100, windowDurationMins: 300, resetsAt },
+        secondary: { usedPercent: 63, windowDurationMins: 10080 },
+      } },
+    }
+  }
+  assert.equal((await send('state', full)).data.canReadQuota, true)
+  const response = await send('quota', full)
+  assert.equal(response.status, 200)
+  assert.deepEqual(response.data, { windows: [
+    { minutes: 300, remaining: 0, resetAt: resetsAt * 1000 }, { minutes: 10080, remaining: 37 },
+  ] })
+  assert.deepEqual((await send('quota', full)).data, response.data)
+  for (const device of [guest, viewer, restricted]) {
+    assert.equal((await send('state', device)).data.canReadQuota, undefined)
+    assert.equal((await send('quota', device)).status, 403)
+  }
+  assert.equal((await send('quota')).status, 401)
+  assert.equal((await send('quota', { ...full, headers: { 'x-codex-identity': 'other' } })).status, 401)
+  assert.deepEqual(calls, ['account/rateLimits/read'])
+})
+
+test('revoking a phone while the account RPC is pending suppresses quota delivery', async t => {
+  const { gateway, send, pair, bridge } = await fixture(t)
+  const phone = { cookie: await pair(false) }
+  const { identity } = (await send('state', phone)).data
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  bridge.rpc.call = () => { started.resolve(); return reply.promise }
+  const pending = send('quota', phone)
+  await started.promise
+  gateway.revoke(identity)
+  reply.resolve({ rateLimits: { primary: { usedPercent: 25, windowDurationMins: 300 } } })
+  assert.equal((await pending).status, 401)
+})
+
+test('phone previews only raster images linked by an authorized assistant reply', async t => {
+  const { bridge, gateway, send, pair } = await fixture(t, undefined, guestModel())
+  const root = mkdtempSync(join(tmpdir(), 'phone-images-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const bytes = readFileSync(new URL('../public/icon-192.png', import.meta.url))
+  writeFileSync(join(root, '手机 1.png'), bytes)
+  writeFileSync(join(root, 'fake.png'), '<svg></svg>')
+  symlinkSync(join(root, '手机 1.png'), join(root, 'link.png'))
+  const screenshot = '[效果图](手机%201.png)'
+  const text = [
+    '[说明](README.md) ' + screenshot + ' ![重复](<手机 1.png>) ![假图](fake.png) ![链接](link.png)',
+    '![远程](https://example.com/test.png) ![上层](..%2Ftest.png) ![私有](.git/file.png)',
+    '![其他](/etc/wrong.png) [脚本](example.svg) ![网络](//host/pic.jpg)',
+    '```md', '![示例](example.png)', '```',
+  ].join('\n')
+  const items = ['user', 'command', 'assistant'].map(kind => ({ id: kind, kind, text }))
+  const page = { thread: { id: 'one', cwd: root, projectCwd: root }, items }
+  bridge.history = async (device, id, cursor) => {
+    assert.equal(id, 'one')
+    assert.equal(cursor, 'past')
+    return page
+  }
+  const phone = { cookie: await pair(false) }
+  const other = { cookie: await pair(false) }
+  const history = 'thread?id=one&cursor=past'
+  const rows = (await send(history, phone)).data.items
+  assert.ok(!rows[0].images && !rows[1].images)
+  const images = rows[2].images
+  assert.deepEqual(images.map(i => i.alt), ['效果图', '假图', '链接'])
+  const url = 'image?ref=' + images[0].ref
+  assert.match(images[0].ref, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual((await send(history, phone)).data.items[2].images, images)
+  const res = await send(url, { ...phone, stream: true })
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.headers['content-type'], 'image/png')
+  assert.equal(res.headers['cache-control'], 'no-store')
+  assert.deepEqual(await buffer(res), bytes)
+  for (const image of images.slice(1)) assert.equal((await send('image?ref=' + image.ref, phone)).status, 404)
+  assert.equal((await send('image?path=' + encodeURIComponent(join(root, '手机 1.png')), phone)).status, 404)
+  assert.equal((await send(url, other)).status, 404)
+  assert.equal((await send(url)).status, 401)
+  for (const viewer of [{ cookie: await pair(true) }, { cookie: await pair(false, ['/one']) }]) {
+    assert.equal((await send(history, viewer)).data.items[2].images, undefined)
+    assert.equal((await send(url, viewer)).status, 404)
+  }
+  const guest = await scan(send, gateway.issueGuest().code)
+  assert.equal((await send(url, guest)).status, 404)
+  items[2].text = '已移除图片引用'
+  assert.equal((await send(url, phone)).status, 404)
+  items[2].text = screenshot
+  gateway.revoke((await send('state', phone)).data.identity)
+  assert.equal((await send(url, phone)).status, 401)
+})
+
+test('WorkBuddy preview rechecks the separate device grant on every image read', async t => {
+  const { add, workspace, home } = workBuddyFixture(t)
+  const { id, threadId, file } = add()
+  const bytes = readFileSync(new URL('../public/icon-192.png', import.meta.url))
+  writeFileSync(join(workspace, 'preview.png'), bytes)
+  writeFileSync(file, jsonl([{ type: 'message', role: 'assistant', sessionId: id,
+    content: [{ type: 'output_text', text: '![预览](preview.png)' }] }]))
+  const wb = new WorkBuddy({ home, profile: { ready: () => false } })
+  const { gateway, send, pair } = await fixture(t, undefined, undefined, wb)
+  const phone = { cookie: await pair(false) }
+  const identity = (await send('state', phone)).data.identity
+  gateway.setWorkBuddy(identity, true)
+  const history = await send('thread?id=' + encodeURIComponent(threadId), phone)
+  const url = 'image?ref=' + history.data.items[0].images[0].ref
+  const res = await send(url, { ...phone, stream: true })
+  assert.deepEqual(await buffer(res), bytes)
+  gateway.setWorkBuddy(identity, false)
+  assert.equal((await send(url, phone)).status, 404)
+})
+
+test('only an authenticated personal device with its matching identity may negotiate a direct channel', async t => {
+  const { gateway, send } = await fixture(t, undefined, guestModel())
+  const personal = await scan(send, gateway.issue(true, ['/one']).code)
+  const guest = await scan(send, gateway.issueGuest().code)
+  const call = (cookie, id) => send('direct', {
+    data: {}, cookie, headers: { 'x-codex-identity': id },
+  })
+  const calls = []
+  gateway.peers.answer = async device => {
+    calls.push(device)
+    return { sdp: 'test answer' }
+  }
+  assert.equal((await send('ping')).status, 401)
+  assert.deepEqual((await send('ping', personal)).data, { route: 'public' })
+  assert.equal((await send('state', personal)).data.transport, 'public')
+  assert.equal((await call(undefined, personal.id)).status, 401)
+  assert.equal((await send('direct', { cookie: personal.cookie, data: {} })).status, 403)
+  assert.equal((await call(personal.cookie, guest.id)).status, 401)
+  assert.equal((await call(guest.cookie, guest.id)).status, 403)
+  assert.equal((await call(personal.cookie, personal.id)).status, 200)
+  assert.equal(calls[0].readOnly, true)
+  assert.deepEqual(calls[0].projects, ['/one'])
+  gateway.revoke(personal.id)
+  assert.equal((await call(personal.cookie, personal.id)).status, 401)
+  assert.equal(calls.length, 1)
+})
+
+test('file access requires a separate local grant, with identity binding, persistence and immediate revocation', async t => {
+  const file = privateFile(t)
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mobile-docs-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, '文档.txt'), 'local file')
+  const storage = () => new FileTransfers({ db: join(dir, 'absent.sqlite'), inbox: join(dir, 'inbox') })
+  const { gateway, send } = await fixture(t, file, guestModel())
+  gateway.files = storage()
+  const phone = await scan(send, gateway.issue(true, []).code)
+  const other = await scan(send, gateway.issue(false, []).code)
+  const guest = await scan(send, gateway.issueGuest().code)
+  const limited = await scan(send, gateway.issue(true, ['/one']).code)
+  const scope = { library: true, upload: false, folders: [dir] }
+  const request = { ...phone, headers: { 'x-codex-identity': phone.id } }
+  const list = 'files?view=folders'
+  assert.equal((await send('state', request)).data.files, undefined)
+  assert.equal((await send(list, request)).status, 403)
+  assert.notEqual((await send('files', { ...request, data: scope })).status, 200)
+  for (const d of [guest, limited]) assert.throws(() => gateway.setFiles(d.id, scope), { status: 403 })
+  assert.throws(() => gateway.setFiles(phone.id, { ...scope, upload: true }))
+  assert.throws(() => gateway.setFiles(phone.id, { ...scope, folders: ['/'] }))
+  gateway.setFiles(phone.id, scope)
+  const state = (await send('state', request)).data.files
+  assert(state.library && state.folders && !state.upload && state.version)
+  assert(!JSON.stringify(state).includes(dir))
+  assert.equal((await send(list, phone)).status, 403)
+  assert.equal((await send(list, { ...request, cookie: other.cookie })).status, 401)
+  const root = (await send(list, request)).data.items[0]
+  assert(root.folder)
+  const entry = (await send(list + '&folder=' + root.ref, request)).data.items[0]
+  assert.equal(entry.name, '文档.txt')
+  const get = 'file?ref=' + entry.ref + '&offset=0'
+  const raw = await send(get, { ...request, stream: true })
+  assert.equal(raw.statusCode, 200)
+  assert.equal(raw.headers['content-disposition'], 'attachment')
+  assert.equal((await buffer(raw)).toString(), 'local file')
+  assert.equal((await send('upload', { ...request, data: {} })).status, 403)
+  gateway.setFiles(other.id, scope)
+  assert.equal((await send(get, { ...other, headers: { 'x-codex-identity': other.id } })).status, 404)
+  const next = await fixture(t, file, guestModel())
+  next.gateway.files = storage()
+  assert((await next.send('state', request)).data.files.library)
+  assert.equal((await next.send(get, request)).status, 404)
+  next.gateway.setFiles(phone.id, { library: false, folders: [], upload: false })
+  assert.equal((await next.send(list, request)).status, 403)
+  assert.equal((await next.send('state', request)).data.files, undefined)
+})
+
+test('chunked uploads are bound to their owner, cancellable, isolated and never overwrite existing files', async t => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mobile-upload-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const inbox = join(dir, 'inbox')
+  const { gateway, send } = await fixture(t)
+  gateway.files = new FileTransfers({ db: join(dir, 'absent.sqlite'), inbox })
+  const grant = { library: false, folders: [], upload: true }
+  const phone = await scan(send, gateway.issue(false, []).code)
+  const other = await scan(send, gateway.issue(false, []).code)
+  for (const d of [phone, other]) gateway.setFiles(d.id, grant)
+  const post = (data, d = phone) => send('upload', { data, cookie: d.cookie, headers: { 'x-codex-identity': d.id } })
+  const find = async (d, view) => (await send('files?view=' + view + '&query=' + encodeURIComponent('测试文件'),
+    { cookie: d.cookie, headers: { 'x-codex-identity': d.id } })).data.items
+  gateway.setFiles(other.id, { ...grant, library: true })
+  const first = Buffer.alloc(512 * 1024, 81)
+  const name = '测试文件.txt'
+  const start = { name, size: first.length + 1, offset: 0, data: first.toString('base64') }
+  const end = token => ({ token, name, size: start.size, offset: first.length, data: 'QQ==' })
+  for (const invalid of ['../escape', '.hidden', '/tmp/absolute', 'private_key.pem', 'foo/bar', 'bad:stream']) {
+    assert.equal((await post({ name: invalid, data: '', size: 0, offset: 0 })).status, 400)
+  }
+  const { token } = (await post(start)).data
+  assert(token)
+  assert(!readdirSync(inbox).includes(name))
+  assert.deepEqual(await find(other, 'recent'), [])
+  assert.equal((await post(end(token), other)).status, 409)
+  assert.equal((await post({ ...end(token), offset: 1 })).status, 409)
+  assert.equal((await post(end(token))).data.done, true)
+  assert.deepEqual((await find(phone, 'folders')).map(f => f.name), [name])
+  assert.deepEqual((await find(other, 'recent')).map(f => f.name), [name])
+  const expected = Buffer.concat([first, Buffer.from('A')])
+  assert.deepEqual(readFileSync(join(inbox, name)), expected)
+  assert.equal((await post(start)).status, 409)
+  assert.deepEqual(readFileSync(join(inbox, name)), expected)
+  const another = { ...start, name: 'second.txt' }
+  const cancel = await post(another)
+  assert((await post({ cancel: true, token: cancel.data.token })).data.cancelled)
+  assert.deepEqual(readdirSync(inbox), [name])
+  const pending = await post(another)
+  assert(pending.data.token)
+  gateway.setFiles(phone.id, { ...grant, upload: false })
+  assert.deepEqual(readdirSync(inbox), [name])
+  assert.equal((await post(end(pending.data.token))).status, 403)
+  assert.equal((await post({ name: '空文件.txt', data: '', size: 0, offset: 0 }, other)).data.done, true)
 })

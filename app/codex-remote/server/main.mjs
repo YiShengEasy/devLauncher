@@ -10,6 +10,7 @@ import { Bridge } from './bridge.mjs'
 import { workspace } from './workspace.mjs'
 import { Gateway } from './http.mjs'
 import { GuestModel } from './guest-model.mjs'
+import { WorkBuddy } from './workbuddy.mjs'
 import { check, Problem } from './messages.mjs'
 
 const str = { type: 'string' }
@@ -66,8 +67,9 @@ async function start() {
   }
   check(!args.background || (args.origin && host === '127.0.0.1'), '后台服务只支持本机回环上的 HTTPS 转接')
   const deviceFile = args.background ? join(runtime, 'devices.json') : undefined
-  gateway = new Gateway(bridge, { dist, origin, tls, audit, deviceFile, guestModel: new GuestModel(args.codex) })
-  const activeTasks = () => gateway.guests.pending + bridge.changing.size + bridge.pending.size +
+  const workbuddy = process.platform === 'darwin' ? new WorkBuddy({ runtime }) : undefined
+  gateway = new Gateway(bridge, { dist, origin, tls, audit, deviceFile, guestModel: new GuestModel(args.codex), workbuddy })
+  const activeTasks = () => gateway.guests.pending + (workbuddy?.pending ?? 0) + bridge.changing.size + bridge.pending.size +
     [...bridge.sessions.values()].filter(s => ['active', 'waiting'].includes(s.status)).length
   const shared = workspace(bridge, audit)
   let autoRenew = false, controlId, projects, wasBusy = false
@@ -79,6 +81,8 @@ async function start() {
     wasBusy = count > 0
     report({ type: 'state', url: gateway.url.origin, mode: rpc.mode,
       projects, devices: [...gateway.devices.values()],
+      filesSupported: true,
+      workbuddySupported: !!workbuddy, workbuddyReady: workbuddy?.ready() ?? false,
       guestSupported: true, guestPair: gateway.guestPair, workspaceSupported: true,
       pair: gateway.pair && { ...gateway.pair, autoRenew }, activeTasks: count, controlId })
   }
@@ -95,6 +99,7 @@ async function start() {
     if ((activeTasks() > 0) !== wasBusy) state(true)
   }
   gateway.on('guestActivity', activityChanged)
+  gateway.on('workbuddyActivity', activityChanged)
   bridge.on('change', activityChanged)
   state()
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
@@ -120,6 +125,22 @@ async function start() {
         gateway.cancelPair()
       }
       else if (req.action === 'revoke') gateway.revoke(req.id)
+      else if (req.action === 'files') {
+        try { gateway.setFiles(req.id, req) }
+        catch (error) {
+          if (controlId) throw error
+          state()
+        }
+      }
+      else if (req.action === 'workbuddy') {
+        try { gateway.setWorkBuddy(req.id, req.enabled) }
+        catch (error) {
+          if (controlId) throw error
+          // A manually launched service has no request IDs. A stale device
+          // selection must not take unrelated phone sessions offline.
+          state()
+        }
+      }
       else if (req.action === 'status') state()
       else if (req.action === 'retire' || (args.background && req.action === 'restart')) {
         check(!activeTasks(), '有正在执行的任务或审批，请等待任务结束后再关闭。')

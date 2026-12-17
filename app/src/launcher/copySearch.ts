@@ -6,6 +6,7 @@ interface ClipboardMatch {
   title: string;
   kind: "图片" | "文件" | "文本";
   favorite: boolean;
+  note?: string;
 }
 
 export function clipboardTerms(term: string) {
@@ -17,7 +18,8 @@ export async function searchClipboard(term: string): Promise<LauncherActionRecor
   const matches = await invoke<ClipboardMatch[]>("search_clipboard_entries", clipboardTerms(term));
   return matches.map(match => ({
     id: "clipboard:" + match.id, clipboardId: match.id, source: "clipboard", actionKind: "copy-entry",
-    title: match.title, subtitle: (match.favorite ? "收藏" : "历史") + " · " + match.kind,
+    title: match.note || match.title,
+    subtitle: [match.favorite ? "收藏" : "历史", match.kind, match.note && match.title].filter(Boolean).join(" · "),
     keywords: [], favorite: match.favorite,
   }));
 }

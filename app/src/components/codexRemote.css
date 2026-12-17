@@ -57,7 +57,18 @@
 .cr-pair-actions { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; }
 .cr-pair-actions summary { line-height: 30px; }
 .cr-permissions { max-width: 420px; }
-.cr-devices, .cr-mode { padding-top: 12px; border-top: 1px solid var(--cr-line); }
+.cr-devices, .cr-mode, .cr-workbuddy { padding-top: 12px; border-top: 1px solid var(--cr-line); }
+.cr-workbuddy-header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; }
+.cr-workbuddy-header > .cr-row { margin-left: auto; flex-wrap: wrap; }
 .cr-projects { max-height: 140px; overflow-y: auto; }
 .cr-projects label + label { margin-top: 6px; }
-.cr-devices .cr-top { padding-block: 10px; }
+.cr-devices .cr-top { padding-block: 10px; flex-wrap: wrap; }
+.cr-devices .cr-top > div { margin-right: auto; }
+.cr-files[open] { display: grid; gap: 14px; width: min(460px, 92vw); font-size: var(--dl-font-size-sm); }
+.cr-files .dl-switch-label, .cr-files .cr-row { width: 100%; justify-content: space-between; }
+.cr-files .dl-switch-label { font-weight: 600; }
+.cr-files p { margin-top: 4px; }
+.cr-files .cr-folder { border-bottom: 1px solid var(--cr-line); padding-block: 5px; }
+.cr-files button { flex-shrink: 0; }
+.cr-files footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--cr-line); padding-top: 14px; }
+.cr-files footer [data-variant=danger] { margin-right: auto; }

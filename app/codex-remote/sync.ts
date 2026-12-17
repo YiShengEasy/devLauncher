@@ -1,3 +1,4 @@
+import { monitor, onDirect } from "./transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, issue, Unpaired, type Snapshot } from "./api";
 
@@ -44,21 +45,25 @@ export async function toggleNotifications() {
   localStorage.setItem(preference, "1");
 }
 
+function allThreads(state: Snapshot) {
+  return state.workbuddy && !state.guest ? state.threads.concat(state.workbuddy.threads) : state.threads;
+}
+
 function notifyChanges(before: Snapshot, after: Snapshot) {
   if (before.guest || after.guest || before.identity !== after.identity || !notificationsOn()) return;
-  const last = new Map(before.threads.map(thread => [thread.id, thread.status]));
+  const last = new Map(allThreads(before).map(thread => [thread.id, thread.status]));
   const requests = new Set(before.requests.map(prompt => prompt.id));
   const show = (threadId: string, body: string) => {
     // Keep project names, message text and command output off the lock screen.
     void navigator.serviceWorker.ready.then(sw => {
       if (notificationsOn() && localStorage.getItem(grantKey) === after.identity) {
-        return sw.showNotification("Codex Remote", {
+        return sw.showNotification(threadId.startsWith("wb:") ? "WorkBuddy" : "Codex Remote", {
           tag: threadId, data: { threadId }, icon: "/icon.svg", body,
         });
       }
     }).catch(() => {});
   };
-  for (const thread of after.threads) {
+  for (const thread of allThreads(after)) {
     if (!last.has(thread.id) || last.get(thread.id) === thread.status) continue;
     if (thread.status === "failed") show(thread.id, "任务执行失败");
     if (thread.status === "completed") show(thread.id, "任务已完成");
@@ -88,6 +93,7 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     let pending: number | undefined;
     let poll: number | undefined;
     let source: EventSource | undefined;
+    let stopMonitor: (() => void) | undefined;
     let failures = 0;
     let lastRead = 0;
     function schedule() {
@@ -107,6 +113,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     }
     function lock() {
       closed = true;
+      stopMonitor?.();
+      stopMonitor = undefined;
       disconnect();
       previous = undefined;
       setState(undefined);
@@ -116,6 +124,7 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
       if (event.key === grantKey && (previous?.identity ?? identity) !== event.newValue) lock();
     }
     function subscribe() {
+      if (onDirect()) return;
       if (typeof EventSource === "undefined" || (source && source.readyState !== EventSource.CLOSED)) return;
       // A proxy error can permanently close EventSource. A successful GET
       // re-establishes it, also avoiding a reconnect loop on expired cookies.
@@ -137,6 +146,11 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         resuming = true;
         schedule();
       };
+    }
+    function switchRoute() {
+      source?.close();
+      source = undefined;
+      if (!closed && navigator.onLine) void update(true);
     }
     function offline() {
       disconnect();
@@ -184,6 +198,9 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         }
         if (!previous && current.identity) changeGrant(current.identity);
         if (previous) notifyChanges(previous, current);
+        if (!stopMonitor && current.transport && current.identity) {
+          stopMonitor = monitor(current.identity, current.transport, !!current.guest, schedule, switchRoute);
+        }
         previous = current;
         setState(current);
         setError("");
@@ -204,8 +221,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         if (!closed && attempt === loading) {
           loading = undefined;
           setRefreshing(false);
-          const active = previous?.threads.some(t => t.status === "active" || t.status === "waiting");
-          const fallback = source && source.readyState === EventSource.OPEN ? 15000 : active ? 1500 : 5000;
+          const active = previous && allThreads(previous).some(t => t.status === "active" || t.status === "waiting");
+          const fallback = onDirect() || (source && source.readyState === EventSource.OPEN) ? 15000 : active ? 1500 : 5000;
           const retry = failures ? Math.min(15000, 1000 * 2 ** Math.min(failures - 1, 4)) : fallback;
           poll = window.setTimeout(update, document.hidden ? 15000 : retry);
           if (dirty && !failures) schedule();
@@ -222,6 +239,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     document.addEventListener("visibilitychange", resume);
     return () => {
       closed = true;
+      stopMonitor?.();
+      stopMonitor = undefined;
       disconnect();
       window.removeEventListener("offline", offline);
       window.removeEventListener("storage", switchGrant);

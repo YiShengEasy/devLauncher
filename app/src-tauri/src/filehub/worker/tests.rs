@@ -40,6 +40,43 @@ impl Fixture {
     }
 }
 #[test]
+fn phone_uploads_are_searchable_without_watching_downloads() -> Res<()> {
+    let mut f = Fixture::new()?;
+    let inbox = f.dir.path().canonicalize()?.join("inbox");
+    f.h.inbox = Some(Arc::new(Inbox::new(inbox.clone())));
+    assert!(!sync_inbox(&f.h, &f.db, true)?);
+    assert!(!inbox.exists());
+    f.write("outside.pdf", "outside")?;
+    f.write("inbox/手机照片.jpg", "photo")?;
+    f.write("inbox/sub/child.jpg", "child")?;
+    f.write("inbox/.upload-123", "partial")?;
+    f.write("inbox/secrets.json", "secret")?;
+    #[cfg(unix)]
+    {
+        let outside = f.dir.path().join("outside.pdf");
+        std::os::unix::fs::symlink(&outside, inbox.join("link.pdf"))?;
+        fs::hard_link(&outside, inbox.join("linked.pdf"))?;
+    }
+    assert!(sync_inbox(&f.h, &f.db, true)?);
+    assert!(!sync_inbox(&f.h, &f.db, false)?);
+    let files = search::find(&f.db, "", false)?;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].source, "手机上传");
+    assert!(!files[0].indexed);
+    assert_eq!(search::find(&f.db, "手机照片", true)?.len(), 1);
+    assert!(search::recent(&f.db, "")?.is_empty());
+    std::thread::sleep(Duration::from_millis(20));
+    f.write("inbox/新文件.pdf", "second")?;
+    assert!(sync_inbox(&f.h, &f.db, false)?);
+    assert_eq!(search::find(&f.db, "手机上传", true)?.len(), 2);
+    assert_eq!(search::find(&f.db, "来源:手机上传 新文件", false)?.len(), 1);
+    store::forget(&f.db, files[0].id, true)?;
+    assert!(!sync_inbox(&f.h, &f.db, true)?);
+    assert_eq!(search::find(&f.db, "", false)?.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn archive_deduplicates_without_clobber_and_undo_checks_both_files() -> Res<()> {
     let f = Fixture::new()?;
     let path = f.write("src/需求文档.md", "第一版")?;

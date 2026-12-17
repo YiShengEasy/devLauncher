@@ -4,6 +4,9 @@ use rusqlite::params;
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
+mod inbox;
+pub(super) use inbox::{sync_inbox, Inbox};
+
 fn rows(db: &Connection) -> Res<Vec<(File, String)>> {
     let mut q = db.prepare("SELECT meta,origin FROM files")?;
     let mut rows = q.query([])?;
@@ -125,6 +128,13 @@ fn skipped(path: &Path, base: &Path) -> bool {
             .any(|ext| name.ends_with(ext))
     })
 }
+fn ignored(db: &Connection, path: &Path) -> Res<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ignored WHERE path=?)",
+        [store::display(path)?],
+        |row| row.get(0),
+    )?)
+}
 fn discover(h: &Hub, db: &Connection, folder: &Folder, path: &Path) -> Res<usize> {
     let base = Path::new(&folder.path);
     if skipped(path, base) || path.starts_with(h.db.parent().unwrap()) || !path.exists() {
@@ -148,15 +158,7 @@ fn discover(h: &Hub, db: &Connection, folder: &Folder, path: &Path) -> Res<usize
         return Ok(0);
     }
     let _guard = h.writes.lock().unwrap();
-    if !h.settings(db)?.folders.contains(folder) {
-        return Ok(0);
-    }
-    let key = store::display(path)?;
-    if db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ignored WHERE path=?)",
-        [&key],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if !h.settings(db)?.folders.contains(folder) || ignored(db, path)? {
         return Ok(0);
     }
     let tx = db.unchecked_transaction()?;
@@ -334,6 +336,9 @@ fn batch(
             Job::Index => (),
         }
     }
+    if sync_inbox(h, db, refresh).is_err() {
+        missed += 1;
+    }
     if refresh {
         *watcher = if settings.folders.is_empty() {
             None
@@ -404,7 +409,7 @@ fn batch(
 }
 pub fn run(h: Hub, app: AppHandle, rx: mpsc::Receiver<Job>) {
     let mut watcher = None;
-    while let Ok(first) = rx.recv() {
+    while let Some(first) = inbox::next_job(&h, &rx) {
         if matches!(first, Job::Changed(_)) {
             std::thread::sleep(Duration::from_millis(350));
         }

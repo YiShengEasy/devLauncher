@@ -1,4 +1,4 @@
-import type { ClipboardEntry } from "@/types/actions";
+import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 
 export function isClipboardFile(entry: ClipboardEntry): boolean {
   if (entry.kind === "files") return true;
@@ -7,11 +7,15 @@ export function isClipboardFile(entry: ClipboardEntry): boolean {
   return lines.every(line => /^(?:\/(?![/*])|[a-z]:[\\/])\S/i.test(line.trim()));
 }
 
-export function filterClipboardEntries(entries: ClipboardEntry[], search: string): ClipboardEntry[] {
+export function filterClipboardEntries(
+  entries: ClipboardEntry[], search: string, favorites?: ReadonlyMap<string, ClipboardFavorite>,
+): ClipboardEntry[] {
   const query = search.trim().toLowerCase();
   if (!query) return entries;
   return entries.filter((entry) => {
-    if (entry.kind === "image") return true;
+    const saved = favorites?.get(entry.id);
+    if (saved?.note?.toLowerCase().includes(query)) return true;
+    if (entry.kind === "image") return !saved || clipboardEntryTitle(entry).includes(query);
     if (entry.kind === "files") return entry.paths.some(path => path.toLowerCase().includes(query));
     return entry.content.toLowerCase().includes(query);
   });

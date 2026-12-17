@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 const root = fileURLToPath(new URL("../../dist/", import.meta.url));
 const host = "https://devlauncher.invalid";
 const errors = [];
@@ -33,6 +33,7 @@ try {
       devices: [], projects: [{ name: "文档工具", cwd: "/workspace/docs" }],
     };
     window.calls = [];
+    window.fileScopes = [];
     window.service = state;
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: async value => { window.copied = value; } },
@@ -43,6 +44,10 @@ try {
       async invoke(command, args) {
         if (command === "load_config") return { pages: [] };
         if (command === "plugin:event|listen") return 1;
+        if (command === "plugin:dialog|open") {
+          if (!args.options.directory || !args.options.multiple) throw Error("Expected a folder picker");
+          return window.chosenFolders;
+        }
         if (command !== "codex_remote_control") {
           window.calls.push(command);
           return;
@@ -56,6 +61,13 @@ try {
           state.guestPair = { code, url: url + "/#pair=" + code, expiresAt: Date.now() + 3600000 };
         }
         if (request.action === "cancelGuestPair") delete state.guestPair;
+        if (request.action === "files") {
+          window.fileScopes.push(structuredClone(request));
+          const device = state.devices.find(d => d.id === request.id);
+          const { library, folders, upload } = request;
+          if (library || folders.length || upload) device.files = { library, folders, upload };
+          else delete device.files;
+        }
         if (request.action === "revoke") {
           const device = state.devices.find(d => d.id === request.id);
           if (device?.guest) delete state.guestPair;
@@ -131,15 +143,19 @@ try {
   await button("生成游客码").waitFor();
   assert.equal(await qr.count(), 0);
   await page.evaluate(() => {
+    window.service.filesSupported = true;
     window.service.devices = [
-      { id: "guest", guest: true, name: "Android", createdAt: Date.now() },
-      { id: "owner", name: "iOS", createdAt: Date.now(), readOnly: false },
+      { id: "guest", guest: true, name: "Android", createdAt: Date.now(), projects: [] },
+      { id: "owner", name: "iOS", createdAt: Date.now(), readOnly: false, projects: [] },
+      { id: "limited", name: "浏览器", createdAt: Date.now(), readOnly: false, projects: ["/work"] },
+      { id: "reader", name: "Android", createdAt: Date.now(), readOnly: true, projects: [] },
     ];
   });
   await button("生成游客码").click();
   await page.getByText("GUEST3333333").waitFor();
   await page.getByText("Android", { exact: true }).waitFor();
   assert.equal(await page.getByText("iOS", { exact: true }).count(), 0);
+  assert.equal(await button("开启文件访问").count(), 0);
   await button("撤销").click();
   await button("撤销授权").click();
   await page.getByText("还没有游客配对。").waitFor();
@@ -151,10 +167,52 @@ try {
   await button("我的设备").click();
   await page.getByText("iOS", { exact: true }).waitFor();
   assert.equal(await qr.innerHTML(), ownerQr);
+  const device = name => page.locator(".cr-devices .cr-top").filter({ has: page.getByText(name, { exact: true }) });
+  const openFiles = name => device(name).getByRole("button", { name: "开启文件访问" }).click();
+  const files = page.getByRole("dialog", { name: "文件访问" });
+  const library = files.getByRole("switch", { name: "文件库" });
+  const upload = files.getByRole("switch", { name: "允许上传到收件夹" });
+  assert.equal(await button("开启文件访问").count(), 2);
+  assert.equal(await device("浏览器").getByRole("button", { name: /文件访问/ }).count(), 0);
+  await openFiles("Android");
+  assert(await upload.isDisabled());
+  assert(await button("保存权限").isDisabled());
+  await library.click();
+  await page.keyboard.press("Escape");
+  await files.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.fileScopes), []);
+  await openFiles("iOS");
+  assert.equal(await library.getAttribute("aria-checked"), "false");
+  assert.equal(await upload.getAttribute("aria-checked"), "false");
+  await library.click();
+  await button("保存权限").click();
+  await button("管理文件访问").click();
+  assert.equal(await library.getAttribute("aria-checked"), "true");
+  await page.evaluate(() => { window.chosenFolders = Array.from({ length: 9 }, (_, i) => "/work/" + i); });
+  await button("添加文件夹").click();
+  await files.getByText(/最多共享 8 个文件夹/).waitFor();
+  await page.evaluate(() => { window.chosenFolders = ["/资料", "/资料", "/选错的目录"]; });
+  await button("添加文件夹").click();
+  await button("移除 /选错的目录").click();
+  await upload.click();
+  assert(await files.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button("保存权限").click();
+  await page.getByText("文件库 · 1 个共享文件夹 · 收件夹可上传", { exact: true }).waitFor();
+  await button("管理文件访问").click();
+  await button("关闭全部文件访问").click();
+  await files.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.fileScopes), [
+    { action: "files", id: "owner", library: true, folders: [], upload: false },
+    { action: "files", id: "owner", library: true, folders: ["/资料"], upload: true },
+    { action: "files", id: "owner", library: false, folders: [], upload: false },
+  ]);
+  assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("/资料")), false);
+  assert.equal(await button("开启文件访问").count(), 2);
   await button("打开共享会话").click();
   await page.keyboard.press("Escape");
   assert.deepEqual(await page.evaluate(() => window.calls), [
-    "cancelPair", "pair", "pair", "guestPair", "guestPair", "cancelGuestPair", "guestPair", "revoke", "show_codexshared_window", "plugin:window|close",
+    "cancelPair", "pair", "pair", "guestPair", "guestPair", "cancelGuestPair", "guestPair", "revoke",
+    "files", "files", "files", "show_codexshared_window", "plugin:window|close",
   ]);
   await page.setViewportSize({ width: 920, height: 540 });
   await page.goto(host + "/index.html?preview=ui-audit&state=settings");

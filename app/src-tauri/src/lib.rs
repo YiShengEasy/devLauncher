@@ -353,6 +353,7 @@ pub fn run() {
             builtins::clipboard::toggle_clipboard_window,
             builtins::clipboard::show_clipboard_window,
             builtins::clipboard::get_clipboard_favorites,
+            builtins::clipboard::set_clipboard_favorite_note,
             builtins::clipboard::preview_clipboard_favorite,
             builtins::clipboard::add_favorite,
             builtins::clipboard::remove_favorite,

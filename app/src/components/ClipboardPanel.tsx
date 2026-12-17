@@ -1,12 +1,12 @@
-import { Button, Input } from "@/components/ui/controls";
+import { Button, Input, Modal, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
-import { Archive, Files } from "lucide-react";
+import { Archive, Files, PencilLine, StickyNote } from "lucide-react";
 import { hub, type ImportResult } from "@/builtins/filehub/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { ClipboardEntry } from "@/types/actions";
+import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 import { useFavoriteImagePreview } from "./useFavoriteImagePreview";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
@@ -29,7 +29,7 @@ import {
 
 interface ClipboardPanelProps {
   items: ClipboardEntry[];
-  favorites: ClipboardEntry[];
+  favorites: ClipboardFavorite[];
   onCopyText: (text: string, options?: { keepOpen?: boolean }) => void;
   onCopyImage: (data: string, options?: { keepOpen?: boolean }) => void;
   onClear: () => void;
@@ -37,6 +37,7 @@ interface ClipboardPanelProps {
   onToggleFavorite: (entry: ClipboardEntry) => void;
   onRemoveFavorite: (id: string) => void;
   onClearFavorites: () => void;
+  onSaveFavoriteNote: (id: string, note: string) => Promise<void>;
   onSaveMarkdown: (content: string, defaultFilename: string) => Promise<"saved" | "cancelled">;
 }
 
@@ -87,6 +88,7 @@ export function ClipboardPanel({
   onToggleFavorite,
   onRemoveFavorite,
   onClearFavorites,
+  onSaveFavoriteNote,
   onSaveMarkdown,
 }: ClipboardPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -100,6 +102,7 @@ export function ClipboardPanel({
   const [textView, setTextView] = useState<TextView>("source");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [expandedMarkdown, setExpandedMarkdown] = useState<TextClipboardEntry | null>(null);
+  const [editingNote, setEditingNote] = useState<ClipboardFavorite | null>(null);
   const [markdownCopyState, setMarkdownCopyState] = useState<"idle" | "all">("idle");
   const windowLabel = getCurrentWindow().label;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -111,6 +114,7 @@ export function ClipboardPanel({
   const imageCount = items.filter((entry) => entry.kind === "image").length;
   const fileItems = useMemo(() => items.filter(isClipboardFile), [items]);
   const displayItems = filter === "favorites" ? favorites : items;
+  const favoritesById = useMemo(() => new Map(favorites.map(entry => [entry.id, entry])), [favorites]);
 
   const typedItems = useMemo(() => {
     if (filter === "files") return fileItems;
@@ -124,7 +128,7 @@ export function ClipboardPanel({
     setArchives(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
   }, [items, favorites]);
 
-  const filtered = useMemo(() => filterClipboardEntries(typedItems, search), [typedItems, search]);
+  const filtered = useMemo(() => filterClipboardEntries(typedItems, search, favoritesById), [typedItems, search, favoritesById]);
   const selectedEntry = filtered.find((entry) => entry.id === selectedId) ?? filtered[0] ?? null;
 
   const updateScrollProgress = useCallback(() => {
@@ -321,7 +325,7 @@ export function ClipboardPanel({
           >
             <span style={{ fontSize: 15, lineHeight: 1 }}>⌕</span>
             <Input density="plain" aria-label="搜索剪贴板"
-              placeholder="搜索"
+              placeholder="搜索内容或备注"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               autoFocus
@@ -414,7 +418,7 @@ export function ClipboardPanel({
       >
         {filtered.length === 0 ? (
           <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: "var(--dl-title)" }}>
-            {filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
+            {search.trim() ? "没有匹配的内容或备注" : filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
           </div>
         ) : (
           filtered.map((entry, index) => (
@@ -423,7 +427,11 @@ export function ClipboardPanel({
               entry={entry}
               index={index + 1}
               selected={selectedEntry?.id === entry.id}
-              favorite={isFavoriteEntry(entry, favorites)}
+              favorite={favoritesById.get(entry.id)}
+              onEditNote={saved => {
+                imagePreview?.dismiss();
+                setEditingNote(saved);
+              }}
               copied={copiedId === entry.id}
               reducedMotion={reducedMotion}
               renderMarkdown={textView === "markdown"}
@@ -495,9 +503,67 @@ export function ClipboardPanel({
           onClose={() => setExpandedMarkdown(null)}
         />
       )}
+      {editingNote && <FavoriteNoteDialog entry={editingNote} onClose={() => setEditingNote(null)}
+        onSave={onSaveFavoriteNote} />}
       {confirmDialog}
     </div>
   );
+}
+
+function FavoriteNoteDialog({ entry, onClose, onSave }: {
+  entry: ClipboardFavorite;
+  onClose: () => void;
+  onSave: ClipboardPanelProps["onSaveFavoriteNote"];
+}) {
+  const [draft, setDraft] = useState(entry.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const count = Array.from(draft).length;
+  const changed = draft.trim() !== (entry.note ?? "");
+  const title = entry.note ? "编辑备注" : "添加备注";
+  async function save() {
+    if (!changed || saving || count > 200) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(entry.id, draft.trim());
+      onClose();
+    } catch (reason) {
+      setSaving(false);
+      setError("备注保存失败，请重试。" + String(reason));
+    }
+  }
+  return <Modal aria-label={title} dismiss={() => { if (!saving) onClose(); }}
+    style={{ width: 408, maxWidth: "92vw" }}>
+    <form onSubmit={event => { event.preventDefault(); void save(); }}
+      style={{ display: "grid", gap: 12, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+        <StickyNote size={17} aria-hidden />
+        <strong style={{ flexShrink: 0 }}>{title}</strong>
+        <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {clipboardEntryTitle(entry)}
+        </span>
+      </div>
+      <TextArea autoFocus aria-label="收藏备注" value={draft} rows={3} disabled={saving}
+        style={{ width: "100%", resize: "none" }} placeholder="写下这条收藏的用途或来源"
+        aria-invalid={count > 200} onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void save();
+          }
+        }} />
+      {error && <span role="alert" style={{ color: "var(--dl-danger)", overflowWrap: "anywhere" }}>{error}</span>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <small style={{ marginRight: "auto", color: count > 200 ? "var(--dl-danger)" : "var(--dl-muted)" }}>{count}/200</small>
+        {entry.note && <Button variant="ghost" disabled={saving || !draft} onClick={() => setDraft("")}>清空备注</Button>}
+        <Button disabled={saving} onClick={onClose}>取消</Button>
+        <Button type="submit" variant="primary" disabled={saving || !changed || count > 200}>
+          {saving ? "保存中…" : "保存"}
+        </Button>
+      </div>
+    </form>
+  </Modal>;
 }
 
 function MarkdownExpandedDialog({
@@ -666,6 +732,7 @@ function ClipboardCard({
   index,
   selected,
   favorite,
+  onEditNote,
   copied,
   reducedMotion,
   renderMarkdown,
@@ -680,7 +747,8 @@ function ClipboardCard({
   entry: ClipboardEntry;
   index: number;
   selected: boolean;
-  favorite: boolean;
+  favorite?: ClipboardFavorite;
+  onEditNote: (saved: ClipboardFavorite) => void;
   copied: boolean;
   reducedMotion: boolean;
   renderMarkdown: boolean;
@@ -729,8 +797,8 @@ function ClipboardCard({
         padding: 18,
         textAlign: "left",
         display: "grid",
-        gridTemplateRows: "26px minmax(0, 1fr) 22px",
-        gap: 14,
+        gridTemplateRows: favorite ? "26px auto minmax(0, 1fr) 22px" : "26px minmax(0, 1fr) 22px",
+        gap: favorite ? 10 : 14,
         transform: selected && !reducedMotion ? "translateY(-4px) scale(1.018)" : "translateY(0) scale(1)",
         transition: reducedMotion
           ? "background-color 120ms ease, border-color 120ms ease"
@@ -751,7 +819,7 @@ function ClipboardCard({
             <Archive size={14} aria-hidden />{archive?.busy ? "处理中…" : "存入文件库"}
           </Button>
         )}
-        <Button density="compact" aria-pressed={favorite}
+        <Button density="compact" aria-pressed={!!favorite}
           type="button"
           title={favorite ? "取消收藏" : "加入收藏"}
           onClick={(event) => {
@@ -764,6 +832,23 @@ function ClipboardCard({
         </Button>
         </div>
       </div>
+
+      {favorite && <Button variant="ghost" density="compact"
+        aria-label={favorite.note ? "编辑备注" : "添加备注"}
+        title={favorite.note || "添加备注"}
+        onClick={event => { event.stopPropagation(); onEditNote(favorite); }}
+        style={{
+          width: "100%", justifyContent: "flex-start", gap: 7, minHeight: 30,
+          background: favorite.note ? "rgba(255, 219, 125, .12)" : undefined,
+          color: favorite.note ? "#ffedb0" : "rgba(245,247,252,.76)",
+        }}>
+        {favorite.note && <StickyNote size={14} aria-hidden />}
+        {favorite.note && <span style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", marginRight: "auto" }}>
+          {favorite.note}
+        </span>}
+        <PencilLine size={14} aria-hidden />
+        {!favorite.note && "添加备注"}
+      </Button>}
 
       {entry.kind === "image" ? (
         <div style={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) auto", gap: 12, minHeight: 0 }}>

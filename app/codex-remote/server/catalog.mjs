@@ -134,8 +134,10 @@ function recentEvent(home, path, turn) {
       const data = event.payload;
       const status = eventStatuses.get(data?.type);
       if (status) return { status, turnId: data.turn_id, time: Date.parse(event.timestamp) };
-      // A completed tool item does not imply the entire turn has ended.
+      // A terminal can exit hours after its turn ended. Its completion
+      // cannot start a turn or replace the current turn's ID and status.
       if (data?.type === "item_completed" && data.turn_id) {
+        if (data.item?.type === "CommandExecution") continue;
         if (turn?.turn_id === data.turn_id || turn?.projected > size) return;
         return { status: "active", turnId: data.turn_id, time: Date.parse(event.timestamp) };
       }

@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.1.0"
+version = "0.3.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -74,6 +74,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 notify = "8"
 
 [target.'cfg(unix)'.dependencies]
+nix = { version = "0.25", default-features = false, features = ["net"] }
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

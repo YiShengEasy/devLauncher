@@ -154,6 +154,8 @@ export type ClipboardEntry =
   | { kind: "text"; id: string; content: string }
   | { kind: "image"; id: string; data: string; width: number; height: number };
 
+export type ClipboardFavorite = ClipboardEntry & { note?: string };
+
 export const SYSTEM_PRESETS: { command: SystemCommand; name: string; emoji: string }[] = [
   { command: "calculator", name: "计算器", emoji: "🔢" },
   { command: "notepad",    name: "记事本", emoji: "📝" },
