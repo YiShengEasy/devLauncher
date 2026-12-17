@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-26, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -23,8 +23,8 @@ jobs:
         working-directory: app
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -42,9 +42,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
+          cache-on-failure: true
       - if: runner.os == 'macOS'
         run: |
           test "$(uname -m)" = arm64
+          xcodebuild -version
           npm run release:mac
           bundle=src-tauri/target/aarch64-apple-darwin/release/bundle
           dmg="DevLauncher_${VERSION}_aarch64.dmg"
@@ -54,6 +56,11 @@ jobs:
           unzip -tq out/*.zip
       - if: runner.os == 'Windows'
         run: |
+          if [[ ! -x /c/Strawberry/perl/bin/perl.exe ]]; then
+            choco install strawberryperl -y --no-progress
+          fi
+          export PATH="/c/Strawberry/perl/bin:$PATH"
+          perl -MLocale::Maketext::Simple -e 1
           npm run tauri -- build --bundles nsis --config '{"build":{"beforeBuildCommand":"npm run build"}}'
           exe="DevLauncher_${VERSION}_x64-setup.exe"
           cp "src-tauri/target/release/bundle/nsis/$exe" out/
@@ -70,7 +77,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
