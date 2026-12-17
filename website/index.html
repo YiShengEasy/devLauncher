@@ -6,19 +6,27 @@
   <title>DevLauncher · 桌面启动器与手机远程会话</title>
   <meta name="description" content="用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 和 WorkBuddy 会话。">
   <link rel="icon" href="./public/devlauncher-icon.png">
-  <link rel="stylesheet" href="./src/styles.css?v=7">
-  <link rel="stylesheet" href="./src/desktop.css?v=7">
-  <link rel="stylesheet" href="./src/remote.css?v=7">
-  <link rel="stylesheet" href="./src/launcher.css?v=7">
-  <script defer src="./src/key-icons.js?v=7"></script>
-  <script defer src="./src/keyboard.js?v=7"></script>
-  <script defer src="./src/main.js?v=7"></script>
-  <script defer src="./src/files.js?v=7"></script>
-  <script defer src="./src/island.js?v=7"></script>
-  <script defer src="./src/pairing.js?v=7"></script>
-  <script defer src="./src/remote.js?v=7"></script>
-  <script defer src="./src/launcher.js?v=7"></script>
-  <script defer src="./src/guide.js?v=7"></script>
+  <script>
+    // Restore the palette before first paint, including on the static preview.
+    try {
+      if (localStorage.getItem('devlauncher.website.theme') === 'graphite') {
+        document.documentElement.dataset.theme = 'graphite';
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="./src/styles.css?v=9">
+  <link rel="stylesheet" href="./src/desktop.css?v=8">
+  <link rel="stylesheet" href="./src/remote.css?v=8">
+  <link rel="stylesheet" href="./src/launcher.css?v=8">
+  <script defer src="./src/key-icons.js?v=8"></script>
+  <script defer src="./src/keyboard.js?v=8"></script>
+  <script defer src="./src/main.js?v=8"></script>
+  <script defer src="./src/files.js?v=8"></script>
+  <script defer src="./src/island.js?v=8"></script>
+  <script defer src="./src/pairing.js?v=9"></script>
+  <script defer src="./src/remote.js?v=8"></script>
+  <script defer src="./src/launcher.js?v=8"></script>
+  <script defer src="./src/guide.js?v=8"></script>
 </head>
 <body id="top">
   <header class="site-header">
@@ -33,6 +41,10 @@
       </nav>
       <div class="bar-links">
         <a class="git" href="https://github.com/YiShengEasy/devLauncher" aria-label="GitHub 仓库"><i data-icon="git"></i>GitHub</a>
+        <div class="themes" role="group" aria-label="官网与虚拟键盘主题">
+          <button data-skin="silver" aria-label="雾银" title="雾银" aria-pressed="true"><span>雾银</span></button>
+          <button data-skin="graphite" aria-label="石墨" title="石墨" aria-pressed="false"><span>石墨</span></button>
+        </div>
         <a class="download" href="#downloads">下载<i data-icon="download"></i></a>
         <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="展开或收起导航"><i data-icon="menu"></i></button>
       </div>
@@ -190,7 +202,7 @@
             <div id="pair-status" role="status"></div>
           </div>
           <div class="pair-guide">
-            <p>配对范围为「全部项目」时，可为每台手机单独开启 WorkBuddy 续聊和文件访问。撤销授权即断开连接。</p>
+            <p>演示中选择「全部项目」时，默认开启 WorkBuddy 续聊和文件访问。可为每台手机单独调整，撤销授权即断开连接。</p>
             <p>Mac 需保持唤醒、联网并登录。配对码 1 小时内有效，设备授权 7 天。</p>
           </div>
         </div>

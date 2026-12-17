@@ -67,13 +67,14 @@ function setupPairing(onDevice, onCamera) {
     const keyboardScan = document.activeElement.matches('#scan:focus-visible,#phone-scan:focus-visible');
     scanning = true;
     const visitor = code === guest;
+    const all = !visitor && permissions.scope.value === '全部项目';
     const device = {
       id:++sequence,
       visitor,
       readOnly:!visitor && permissions.access.value === '只读',
-      all:!visitor && permissions.scope.value === '全部项目',
+      all,
       label:pairingLabel(),
-      files:false, buddy:false,
+      files:all, buddy:all,
     };
     revoked = false;
     $('pairing').inert = true;
@@ -84,7 +85,7 @@ function setupPairing(onDevice, onCamera) {
         await beam.animate([{top:'6%'},{top:'94%'}],{duration:680,easing:'ease-in-out'}).finished;
       }
       devices.set(device.id,device);
-      activate(device,device.all ? '已连接。开启文件访问或 WorkBuddy，可在手机上切换体验。'
+      activate(device,device.all ? '已连接。可在手机上切换 Codex、WorkBuddy 和文件库。'
         : visitor ? '游客已连接，只能看到自己的文字对话。' : '已连接。限定项目的设备只能访问该项目的 Codex 会话。');
     } finally {
       scanning = false;
@@ -143,7 +144,7 @@ function setupPairing(onDevice, onCamera) {
   return {
     requestFiles() {
       const note = current?.all ? '请为当前手机开启「文件访问」，查看刚才选择的资料。'
-        : '请用「我的设备」选择全部项目，模拟扫码后为该手机单独开启「文件访问」。';
+        : '请用「我的设备」选择全部项目，模拟扫码后即可预览文件。';
       $('pair-status').textContent = note;
       goTo('pairing');
     },

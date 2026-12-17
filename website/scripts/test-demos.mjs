@@ -33,6 +33,22 @@ async function load(width, touch = false) {
   return page;
 }
 
+async function checkThemes(page) {
+  const cap = page.locator('#pad [data-key="W"]');
+  const face = () => cap.evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.equal(await face(), 'rgb(246, 246, 246)');
+  await page.click('#pad [data-key="U"]');
+  await page.click('[data-skin="graphite"]');
+  assert(await page.isVisible('#binding'));
+  assert.equal(await face(), 'rgb(52, 56, 66)');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.reload();
+  assert.equal(await face(), 'rgb(52, 56, 66)');
+  assert.equal(await page.getAttribute('[data-skin="graphite"]','aria-pressed'), 'true');
+  await page.click('[data-skin="silver"]');
+  assert.equal(await face(), 'rgb(246, 246, 246)');
+}
+
 async function tourControls() {
   const page = await load(1280);
   const click = selector => page.click(selector);
@@ -115,6 +131,13 @@ async function demo(touch) {
   await click('[data-action="mobile"]');
   assert.match(await content('#pair-status'),/请用/);
   await click('#scan');
+  for (const key of ['files','buddy']) {
+    assert.equal(await p.getAttribute('#grant-' + key,'aria-checked'),'true');
+    assert(await p.isVisible('#phone-nav [data-channel="' + key + '"]'));
+  }
+  assert.match(await content('#phone-body'),/上线方案.pdf/);
+  await click('#grant-files');
+  await click('[data-action="mobile"]');
   assert.match(await content('#phone-body'),/实时共享/);
   assert(await p.isHidden('#phone-nav [data-channel="files"]'));
   await click('#file-permission');
@@ -201,6 +224,8 @@ async function demo(touch) {
   assert(await p.isHidden('#phone-list'));
   assert(await p.isHidden('#phone-nav [data-channel="files"]'));
   await click('#grant-buddy');
+  assert(await p.isHidden('#phone-nav [data-channel="buddy"]'));
+  await click('#grant-buddy');
   assert.match(await content('#phone-body'),/发布文案/);
 
   assert.deepEqual(await p.locator('.key-row').evaluateAll(rows => rows.map(r => [...r.children].map(b => b.dataset.key).join(''))),
@@ -265,6 +290,7 @@ async function demo(touch) {
 try {
   for (const width of [320,768,834,1024]) {
     const p = await load(width);
+    await checkThemes(p);
     await p.close();
   }
   await tourControls();
