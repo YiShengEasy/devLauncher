@@ -1,7 +1,8 @@
+import { useControls } from "./controls";
 import { AlertCircle, Ban, CheckCircle2, Circle, CircleDashed, CircleHelp, Clock3, LoaderCircle, X } from "lucide-react";
 import type { Status } from "./api";
 
-const statuses = {
+export const statuses = {
   active: [LoaderCircle, "执行中"],
   waiting: [Clock3, "待确认"],
   interrupted: [Ban, "已停止"],
@@ -25,6 +26,8 @@ export function relativeTime(ms: number) {
 }
 
 export function Notice({ text, dismiss }: { text: string; dismiss?: () => void }) {
+  const { Feedback } = useControls();
+  if (Feedback) return <Feedback text={text} dismiss={dismiss} />;
   return <div role="alert" className="notice">
     <span>{text}</span>
     {dismiss && <button className="icon" aria-label="关闭提示" onClick={dismiss}><X /></button>}
@@ -32,5 +35,7 @@ export function Notice({ text, dismiss }: { text: string; dismiss?: () => void }
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
+  const { Blank } = useControls();
+  if (Blank) return <Blank>{children}</Blank>;
   return <p className="empty"><CircleDashed size={25} />{children}</p>;
 }

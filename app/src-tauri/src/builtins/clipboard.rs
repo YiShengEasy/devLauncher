@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use image::RgbaImage;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
 
@@ -32,99 +32,97 @@ pub(crate) fn favorites_images_dir(app: &tauri::AppHandle) -> PathBuf {
     data_dir.join("clipboard_images")
 }
 
-pub(crate) fn save_clipboard_favorites(
-    app: &tauri::AppHandle,
-    favorites: &[ClipboardEntry],
-) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let img_dir = dir.join("clipboard_images");
-    fs::create_dir_all(&img_dir).map_err(|e| e.to_string())?;
-
-    let persisted: Vec<serde_json::Value> = favorites
-        .iter()
-        .map(|entry| match entry {
-            ClipboardEntry::Files { id, paths } => serde_json::json!({
-                "kind": "files", "id": id, "paths": paths,
-            }),
-            ClipboardEntry::Text { id, content } => serde_json::json!({
-                "kind": "text",
-                "id": id,
-                "content": content,
-            }),
-            ClipboardEntry::Image {
-                id,
-                data,
-                width,
-                height,
-            } => {
-                let filename = format!("{}.jpg", id);
-                let img_path = img_dir.join(&filename);
-                if let Ok(bytes) = BASE64.decode(data) {
-                    let _ = fs::write(&img_path, &bytes);
-                }
-                serde_json::json!({
-                    "kind": "image",
-                    "id": id,
-                    "file": filename,
-                    "width": width,
-                    "height": height,
-                })
-            }
-        })
-        .collect();
-
-    let json = serde_json::to_string_pretty(&persisted).map_err(|e| e.to_string())?;
-    fs::write(favorites_path(app), json).map_err(|e| e.to_string())
+// A note belongs to the saved item, never to the clipboard payload.
+#[derive(Clone, serde::Serialize)]
+pub struct ClipboardFavorite {
+    #[serde(flatten)]
+    entry: ClipboardEntry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+    #[serde(skip)]
+    image_file: Option<String>,
 }
 
-pub fn load_clipboard_favorites(app: &tauri::AppHandle) -> Result<Vec<ClipboardEntry>, String> {
-    let path = favorites_path(app);
+// The index references images by filename. Updating a note must not rewrite JPEGs.
+fn save_favorites(path: &Path, favorites: &[ClipboardFavorite]) -> Result<(), String> {
+    let records: Vec<_> = favorites
+        .iter()
+        .map(|favorite| {
+            let mut record = match &favorite.entry {
+                ClipboardEntry::Image {
+                    id, width, height, ..
+                } => serde_json::json!({
+                    "kind": "image", "id": id, "file": favorite.image_file,
+                    "width": width, "height": height,
+                }),
+                entry => serde_json::json!(entry),
+            };
+            if let Some(note) = &favorite.note {
+                record["note"] = serde_json::json!(note);
+            }
+            record
+        })
+        .collect();
+    let json = serde_json::to_vec_pretty(&records).map_err(|e| e.to_string())?;
+    crate::config::atomic_write(path, &json)
+}
+
+fn load_favorites(path: &Path, img_dir: &Path) -> Result<Vec<ClipboardFavorite>, String> {
     if !path.exists() {
         return Ok(vec![]);
     }
-    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let values: Vec<serde_json::Value> =
         serde_json::from_str(&content).map_err(|e| e.to_string())?;
-
-    let dir = app
-        .path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let img_dir = dir.join("clipboard_images");
-
     Ok(values
-        .iter()
-        .filter_map(|v| {
-            let kind = v["kind"].as_str().unwrap_or("");
-            match kind {
-                "files" => serde_json::from_value(v.clone()).ok(),
-                "text" => Some(ClipboardEntry::Text {
-                    id: v["id"].as_str().unwrap_or("").to_string(),
-                    content: v["content"].as_str().unwrap_or("").to_string(),
-                }),
-                "image" => {
-                    let id = v["id"].as_str().unwrap_or("").to_string();
-                    let file = v["file"].as_str().unwrap_or("");
-                    let img_path = img_dir.join(file);
-                    if !img_path.exists() {
-                        return None;
-                    }
-                    let bytes = fs::read(&img_path).ok()?;
-                    let data = BASE64.encode(&bytes);
-                    Some(ClipboardEntry::Image {
-                        id,
-                        data,
-                        width: v["width"].as_u64().unwrap_or(0) as u32,
-                        height: v["height"].as_u64().unwrap_or(0) as u32,
-                    })
+        .into_iter()
+        .filter_map(|mut record| {
+            let note = record["note"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let image_file = if record["kind"] == "image" {
+                let file = record["file"].as_str()?.to_owned();
+                if Path::new(&file).file_name()?.to_str()? != file {
+                    return None;
                 }
-                _ => None,
-            }
+                let data = BASE64.encode(fs::read(img_dir.join(&file)).ok()?);
+                record["data"] = data.into();
+                Some(file)
+            } else {
+                None
+            };
+            Some(ClipboardFavorite {
+                entry: serde_json::from_value(record).ok()?,
+                note,
+                image_file,
+            })
         })
         .collect())
+}
+
+fn update_note(
+    path: &Path,
+    favorites: &mut [ClipboardFavorite],
+    id: &str,
+    note: &str,
+) -> Result<(), String> {
+    let note = note.trim();
+    if note.chars().count() > 200 {
+        return Err("备注最多 200 个字符".into());
+    }
+    let index = favorites
+        .iter()
+        .position(|f| f.entry.id() == id)
+        .ok_or("收藏已移除，请刷新后重试")?;
+    let next = (!note.is_empty()).then(|| note.to_owned());
+    let previous = std::mem::replace(&mut favorites[index].note, next);
+    if let Err(error) = save_favorites(path, favorites) {
+        favorites[index].note = previous;
+        return Err(error);
+    }
+    Ok(())
 }
 
 // -----------------------------------------------
@@ -138,7 +136,7 @@ pub struct ClipboardState {
 }
 
 pub struct ClipboardFavoritesState {
-    pub favorites: Arc<Mutex<Vec<ClipboardEntry>>>,
+    favorites: Mutex<Vec<ClipboardFavorite>>,
 }
 
 pub(crate) fn find_entry(
@@ -152,16 +150,25 @@ pub(crate) fn find_entry(
 }
 
 fn lookup_entry(window: &tauri::WebviewWindow, id: &str) -> Result<ClipboardEntry, String> {
-    let find = |entries: &Mutex<Vec<ClipboardEntry>>| {
-        entries
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|entry| entry.id() == id)
-            .cloned()
-    };
-    find(&window.state::<ClipboardState>().history)
-        .or_else(|| find(&window.state::<ClipboardFavoritesState>().favorites))
+    let history = window.state::<ClipboardState>();
+    let current = history
+        .history
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|entry| entry.id() == id)
+        .cloned();
+    current
+        .or_else(|| {
+            window
+                .state::<ClipboardFavoritesState>()
+                .favorites
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|f| f.entry.id() == id)
+                .map(|f| f.entry.clone())
+        })
         .ok_or_else(|| "剪贴板记录已过期，请重新复制".into())
 }
 
@@ -192,36 +199,44 @@ pub struct ClipboardMatch {
     title: String,
     kind: &'static str,
     favorite: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 fn search_entries(
     history: &[ClipboardEntry],
-    favorites: &[ClipboardEntry],
+    favorites: &[ClipboardFavorite],
     query: &str,
     favorites_only: bool,
 ) -> Vec<ClipboardMatch> {
-    use std::collections::HashSet;
-    let saved: HashSet<_> = favorites.iter().map(ClipboardEntry::id).collect();
+    use std::collections::{HashMap, HashSet};
+    let saved: HashMap<_, _> = favorites
+        .iter()
+        .map(|f| (f.entry.id(), f.note.as_deref()))
+        .collect();
     let mut seen = HashSet::new();
     let query = query.to_lowercase();
     let terms: Vec<_> = query.split_whitespace().collect();
     let history = if favorites_only { &[][..] } else { history };
     history
         .iter()
-        .chain(favorites)
+        .chain(favorites.iter().map(|f| &f.entry))
         .filter_map(|entry| {
             let id = entry.id();
             if id.is_empty() || !seen.insert(id) {
                 return None;
             }
+            let note = saved.get(id).copied().flatten();
+            let note_lower = note.unwrap_or_default().to_lowercase();
             let (kind, preview) = match entry {
                 ClipboardEntry::Text { content, .. } => {
                     if !terms.is_empty() {
                         let lower = content.to_lowercase();
-                        if !terms
-                            .iter()
-                            .all(|t| matches!(*t, "文本" | "text") || lower.contains(t))
-                        {
+                        if !terms.iter().all(|t| {
+                            matches!(*t, "文本" | "text")
+                                || lower.contains(t)
+                                || note_lower.contains(t)
+                        }) {
                             return None;
                         }
                     }
@@ -229,10 +244,9 @@ fn search_entries(
                 }
                 ClipboardEntry::Image { width, height, .. } => {
                     let size = format!("{width} × {height}");
-                    if !terms
-                        .iter()
-                        .all(|t| matches!(*t, "图片" | "image") || size.contains(t))
-                    {
+                    if !terms.iter().all(|t| {
+                        matches!(*t, "图片" | "image") || size.contains(t) || note_lower.contains(t)
+                    }) {
                         return None;
                     }
                     ("图片", format!("图片 {size}"))
@@ -243,9 +257,11 @@ fn search_entries(
                             return true;
                         }
                         let lower = p.to_lowercase();
-                        terms
-                            .iter()
-                            .all(|t| matches!(*t, "文件" | "file") || lower.contains(t))
+                        terms.iter().all(|t| {
+                            matches!(*t, "文件" | "file")
+                                || lower.contains(t)
+                                || note_lower.contains(t)
+                        })
                     })?;
                     let file = path
                         .rsplit(['/', '\\'])
@@ -267,7 +283,8 @@ fn search_entries(
                 id: id.to_owned(),
                 title: preview.split_whitespace().collect::<Vec<_>>().join(" "),
                 kind,
-                favorite: saved.contains(id),
+                favorite: saved.contains_key(id),
+                note: note.map(str::to_owned),
             })
         })
         .take(40)
@@ -424,10 +441,13 @@ fn show_clipboard_dock(win: &tauri::WebviewWindow) -> Result<(), String> {
 // -----------------------------------------------
 
 pub fn setup(app: &mut tauri::App) {
-    let favorites: Vec<ClipboardEntry> = load_clipboard_favorites(app.handle()).unwrap_or_default();
-    let fav_arc = Arc::new(Mutex::new(favorites));
+    let favorites = load_favorites(
+        &favorites_path(app.handle()),
+        &favorites_images_dir(app.handle()),
+    )
+    .unwrap_or_default();
     app.manage(ClipboardFavoritesState {
-        favorites: Arc::clone(&fav_arc),
+        favorites: Mutex::new(favorites),
     });
 
     let history = Arc::new(Mutex::new(Vec::<ClipboardEntry>::new()));
@@ -649,7 +669,10 @@ pub fn preview_clipboard_favorite(
         let Some(id) = id else { return Ok(()) };
         let bytes = {
             let favorites = state.favorites.lock().unwrap();
-            let Some(ClipboardEntry::Image { data, .. }) = favorites.iter().find(|f| f.id() == id)
+            let Some(ClipboardEntry::Image { data, .. }) = favorites
+                .iter()
+                .map(|f| &f.entry)
+                .find(|entry| entry.id() == id)
             else {
                 return Err("Favorite image unavailable".into());
             };
@@ -702,8 +725,27 @@ pub fn show_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn get_clipboard_favorites(
     state: tauri::State<'_, ClipboardFavoritesState>,
-) -> Vec<ClipboardEntry> {
+) -> Vec<ClipboardFavorite> {
     state.favorites.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn set_clipboard_favorite_note(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ClipboardFavoritesState>,
+    id: String,
+    note: String,
+) -> Result<(), String> {
+    if window.label() != "clipboard" {
+        return Err("请从剪贴板窗口操作".into());
+    }
+    let mut favorites = state.favorites.lock().map_err(|_| "无法读取收藏")?;
+    update_note(
+        &favorites_path(window.app_handle()),
+        &mut favorites,
+        &id,
+        &note,
+    )
 }
 
 #[tauri::command]
@@ -713,11 +755,31 @@ pub fn add_favorite(
     entry: ClipboardEntry,
 ) -> Result<(), String> {
     let mut favs = state.favorites.lock().unwrap();
-    let id = entry.id().to_string();
-    let already = favs.iter().any(|e| e.id() == id);
-    if !already {
-        favs.insert(0, entry);
-        save_clipboard_favorites(&app, &favs)?;
+    if favs.iter().any(|f| f.entry.id() == entry.id()) {
+        return Ok(());
+    }
+    let image_file = if let ClipboardEntry::Image { id, data, .. } = &entry {
+        let filename = format!("{id}.jpg");
+        if Path::new(&filename).file_name().and_then(|n| n.to_str()) != Some(filename.as_str()) {
+            return Err("无效的图片标识".into());
+        }
+        let bytes = BASE64.decode(data).map_err(|e| e.to_string())?;
+        crate::config::atomic_write(&favorites_images_dir(&app).join(&filename), &bytes)?;
+        Some(filename)
+    } else {
+        None
+    };
+    favs.insert(
+        0,
+        ClipboardFavorite {
+            entry,
+            note: None,
+            image_file,
+        },
+    );
+    if let Err(error) = save_favorites(&favorites_path(&app), &favs) {
+        favs.remove(0);
+        return Err(error);
     }
     Ok(())
 }
@@ -729,14 +791,18 @@ pub fn remove_favorite(
     id: String,
 ) -> Result<(), String> {
     let mut favs = state.favorites.lock().unwrap();
-    if let Some(entry) = favs.iter().find(|e| e.id() == id) {
-        if let ClipboardEntry::Image { .. } = entry {
-            let img_dir = favorites_images_dir(&app);
-            let _ = fs::remove_file(img_dir.join(format!("{}.jpg", id)));
-        }
+    let Some(index) = favs.iter().position(|f| f.entry.id() == id) else {
+        return Ok(());
+    };
+    let removed = favs.remove(index);
+    if let Err(error) = save_favorites(&favorites_path(&app), &favs) {
+        favs.insert(index, removed);
+        return Err(error);
     }
-    favs.retain(|e| e.id() != id);
-    save_clipboard_favorites(&app, &favs)
+    if let Some(file) = removed.image_file {
+        let _ = fs::remove_file(favorites_images_dir(&app).join(file));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -760,7 +826,11 @@ mod tests {
             paths: vec!["/private/a".into(), "/private/Report.PDF".into()],
         };
         let history = [text.clone(), files];
-        let favorites = [image, text];
+        let favorites = [image, text].map(|entry| ClipboardFavorite {
+            entry,
+            note: None,
+            image_file: None,
+        });
         let rows = search_entries(&history, &favorites, "", false);
         assert_eq!(rows.len(), 3);
         assert!(rows[0].favorite);
@@ -783,6 +853,84 @@ mod tests {
             "Report.PDF 等 2 项"
         );
         assert!(search_entries(&history, &favorites, "private-image", false).is_empty());
+    }
+
+    #[test]
+    fn favorite_notes_round_trip_without_changing_clipboard_contents_or_image_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard_favorites.json");
+        let image = dir.path().join("b.jpg");
+        fs::write(&image, b"original").unwrap();
+        fs::write(
+            &path,
+            r#"[
+            {"kind":"text","id":"a","content":"secret phrase"},
+            {"kind":"image","id":"b","file":"b.jpg","width":20,"height":15},
+            {"kind":"files","id":"c","paths":["/private/original.pdf"]}
+        ]"#,
+        )
+        .unwrap();
+        let mut favorites = load_favorites(&path, dir.path()).unwrap();
+        assert_eq!(favorites.len(), 3);
+        assert!(favorites.iter().all(|f| f.note.is_none()));
+        let history = [favorites[0].entry.clone()];
+        fs::write(&image, b"updated").unwrap();
+        update_note(&path, &mut favorites, "a", "  登录 Dev  ").unwrap();
+        update_note(&path, &mut favorites, "b", "设计稿").unwrap();
+        update_note(&path, &mut favorites, "c", "报表").unwrap();
+        assert_eq!(fs::read(&image).unwrap(), b"updated");
+        let persisted = fs::read_to_string(&path).unwrap();
+        assert!(!persisted.contains("\"data\""));
+        let mut favorites = load_favorites(&path, dir.path()).unwrap();
+        let ui = serde_json::to_value(&favorites).unwrap();
+        assert_eq!(ui[0]["content"], "secret phrase");
+        assert_eq!(ui[0]["note"], "登录 Dev");
+        assert_eq!(ui[1]["data"], BASE64.encode(b"updated"));
+        assert!(ui[1].get("file").is_none());
+        assert_eq!(ui[2]["paths"][0], "/private/original.pdf");
+        let rows = search_entries(&history, &favorites, "dev phrase", false);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].note.as_deref(), Some("登录 Dev"));
+        assert_eq!(rows[0].title, "secret phrase");
+        assert_eq!(
+            search_entries(&history, &favorites, "设计 图片", true)[0].id,
+            "b"
+        );
+        assert_eq!(
+            search_entries(&history, &favorites, "报表 pdf", true)[0].id,
+            "c"
+        );
+        update_note(&path, &mut favorites, "a", "  ").unwrap();
+        let favorites = load_favorites(&path, dir.path()).unwrap();
+        assert!(serde_json::to_value(&favorites[0])
+            .unwrap()
+            .get("note")
+            .is_none());
+        assert!(search_entries(&history, &favorites, "dev", false).is_empty());
+    }
+
+    #[test]
+    fn invalid_or_failed_note_edits_leave_memory_and_disk_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard_favorites.json");
+        let mut favorites = [ClipboardFavorite {
+            entry: ClipboardEntry::Text {
+                id: "a".into(),
+                content: "original".into(),
+            },
+            note: None,
+            image_file: None,
+        }];
+        let initial = "文".repeat(200);
+        update_note(&path, &mut favorites, "a", &initial).unwrap();
+        assert!(update_note(&path, &mut favorites, "gone", "new").is_err());
+        assert!(update_note(&path, &mut favorites, "a", &"文".repeat(201)).is_err());
+        assert!(update_note(dir.path(), &mut favorites, "a", "new").is_err());
+        assert_eq!(favorites[0].note.as_ref(), Some(&initial));
+        assert_eq!(
+            load_favorites(&path, dir.path()).unwrap()[0].note.as_ref(),
+            Some(&initial)
+        );
     }
 
     #[test]
@@ -874,6 +1022,7 @@ pub fn clear_favorites(
     state: tauri::State<'_, ClipboardFavoritesState>,
 ) -> Result<(), String> {
     let mut favs = state.favorites.lock().unwrap();
+    save_favorites(&favorites_path(&app), &[])?;
     let img_dir = favorites_images_dir(&app);
     if img_dir.exists() {
         if let Ok(entries) = fs::read_dir(&img_dir) {
@@ -883,5 +1032,5 @@ pub fn clear_favorites(
         }
     }
     favs.clear();
-    save_clipboard_favorites(&app, &favs)
+    Ok(())
 }

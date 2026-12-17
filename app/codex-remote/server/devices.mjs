@@ -1,3 +1,4 @@
+import { validFileGrant } from './file-access.mjs'
 import { randomUUID } from 'node:crypto'
 import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readFileSync,
@@ -68,7 +69,10 @@ export class DeviceStore {
       if (devices.has(row.hash) || ids.has(row.id)) return new Map()
       const { id, name, readOnly, projects, createdAt } = row
       ids.add(id)
-      devices.set(row.hash, { id, name, readOnly, projects, createdAt, ...(row.guest ? { guest: true } : {}) })
+      const workbuddy = !guest && !projects.length && row.workbuddy === true
+      const files = !guest && validFileGrant(row, row.files) && { ...row.files, version: randomUUID() }
+      devices.set(row.hash, { id, name, readOnly, projects, createdAt, ...(files && { files }),
+        ...(guest ? { guest: true } : workbuddy ? { workbuddy: true } : {}) })
     }
     if (devices.size !== data.devices.length + guests.length) this.save(devices)
     return devices
@@ -79,10 +83,13 @@ export class DeviceStore {
     // Older clients ignore the separate array. A downgrade must never load a
     // guest as a controlling device with an unrestricted project list.
     const rows = [], guests = []
-    for (const [hash, { id, name, readOnly, projects, createdAt, guest }] of devices) {
+    for (const [hash, { id, name, readOnly, projects, createdAt, guest, workbuddy, files }] of devices) {
       const row = { hash, id, name, readOnly, projects, createdAt }
+      if (validFileGrant({ guest, projects, readOnly }, files)) {
+        row.files = { library: files.library, folders: files.folders, upload: files.upload }
+      }
       if (guest) guests.push({ ...row, guest: true })
-      else rows.push(row)
+      else rows.push(workbuddy === true && !projects.length ? { ...row, workbuddy: true } : row)
     }
     const content = JSON.stringify({ version: 1, origin: this.origin, devices: rows, guests })
     if (Buffer.byteLength(content) > limit) throw Error('设备授权记录过多')

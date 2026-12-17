@@ -27,6 +27,12 @@ describe("copy from the launcher", () => {
     expect(copy).toHaveBeenCalledExactlyOnceWith("copy_clipboard_entry", { id: "a" });
   });
 
+  it("shows a favorite note alongside the original clipboard summary", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce([{ id: "a", title: "npm run build", note: "部署前检查", favorite: true, kind: "文本" }]);
+    const [clip] = await searchClipboard("收藏 部署");
+    expect(clip).toMatchObject({ title: "部署前检查", subtitle: "收藏 · 文本 · npm run build", clipboardId: "a" });
+  });
+
   it("indexes built-in and custom commands and copies verbatim without executing", async () => {
     vi.mocked(invoke).mockResolvedValueOnce({ customItems: [{
       id: "diffstat", category: "git", kind: "command", title: "查看本地修改",

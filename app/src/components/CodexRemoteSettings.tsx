@@ -1,10 +1,10 @@
-import { Button, Input } from "@/components/ui/controls";
+import { Button, Input, Modal, Switch } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Copy, ExternalLink, SquareArrowOutUpRight } from "lucide-react";
+import { Check, Copy, ExternalLink, FolderPlus, SquareArrowOutUpRight, X } from "lucide-react";
 import { useConfirmDialog } from "./ConfirmDialog";
 import "./codexRemote.css";
 
@@ -22,6 +22,8 @@ type Options = {
 };
 type Certificate = Pick<Options, "cert" | "key"> & { name: string; fingerprint: string };
 type Scope = { readOnly: boolean; projects: string[] };
+type FileAccess = { library: boolean; folders: string[]; upload: boolean };
+const noFiles: FileAccess = { library: false, folders: [], upload: false };
 type PairCode = { url: string; code: string; expiresAt: number };
 type Tunnel = {
   state: "starting" | "online" | "retrying" | "stopped";
@@ -36,10 +38,16 @@ type Service = {
   activeTasks?: number;
   frp?: Tunnel;
   projects: { name: string; cwd: string }[];
-  devices: { id: string; name: string; readOnly: boolean; guest?: boolean; createdAt: number; projects?: string[] }[];
+  devices: {
+    id: string; name: string; readOnly: boolean; guest?: boolean; createdAt: number;
+    projects?: string[]; workbuddy?: boolean; files?: FileAccess;
+  }[];
   pair?: Scope & PairCode & { autoRenew?: boolean };
   guestSupported?: boolean;
   workspaceSupported?: boolean;
+  workbuddySupported?: boolean;
+  workbuddyReady?: boolean;
+  filesSupported?: boolean;
   guestPair?: PairCode;
 };
 type Status = {
@@ -143,6 +151,85 @@ function GuestPairing({ url, pair, busy, now, size, change }: {
   </>;
 }
 
+function FilePermissions({ device, busy, save }: {
+  device: Service["devices"][number]; busy: boolean; save: (grant: FileAccess) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<FileAccess>();
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState("");
+  const locked = busy || picking;
+  const current = device.files ?? noFiles;
+  const enabled = !!(current.library || current.folders.length || current.upload);
+  function dismiss() {
+    if (!locked) setDraft(undefined);
+  }
+  async function choose(grant: FileAccess) {
+    setError("");
+    setPicking(true);
+    try {
+      const paths = await open({ title: "选择要共享的文件夹", directory: true, multiple: true });
+      if (!paths?.length) return;
+      const folders = [...new Set([...grant.folders, ...paths])];
+      if (folders.length > 8) return setError("每台设备最多共享 8 个文件夹，请重新选择。");
+      setDraft({ ...grant, folders });
+    } catch (e) { setError(String(e)); }
+    finally { setPicking(false); }
+  }
+  async function apply(grant: FileAccess) {
+    if (locked) return;
+    setError("");
+    try {
+      await save({ ...grant, upload: grant.upload && !device.readOnly });
+      setDraft(undefined);
+    } catch (e) { setError(String(e)); }
+  }
+  return <>
+    <Button disabled={busy} onClick={() => { setError(""); setDraft(current); }}>
+      {enabled ? "管理文件访问" : "开启文件访问"}
+    </Button>
+    {draft && <Modal className="cr-files" aria-label="文件访问" dismiss={dismiss}>
+      <header>
+        <strong>文件访问 · {device.name}</strong>
+        <p>{new Date(device.createdAt).toLocaleString("zh-CN")} 配对</p>
+        <p>这台设备可从外网浏览和下载授权范围内的文件。请只共享可信内容。</p>
+      </header>
+      <div>
+        <Switch label="文件库" checked={draft.library} disabled={locked}
+          onCheckedChange={library => setDraft({ ...draft, library })} />
+        <p>包含当前和今后收录的文件，排除标记为敏感的文件。</p>
+      </div>
+      <div>
+        <div className="cr-row">
+          <b>共享文件夹 · {draft.folders.length}/8</b>
+          <Button density="compact" disabled={locked || draft.folders.length >= 8}
+            onClick={() => void choose(draft)}><FolderPlus size={14} /> 添加文件夹</Button>
+        </div>
+        <p>包含所选文件夹及其子文件夹，也包括未收录到文件库的文件。</p>
+        {draft.folders.map(path => <div key={path} className="cr-row cr-folder">
+          <code>{path}</code>
+          <Button variant="ghost" density="compact" disabled={locked} aria-label={"移除 " + path}
+            onClick={() => setDraft({ ...draft, folders: draft.folders.filter(item => item !== path) })}>
+            <X size={15} />
+          </Button>
+        </div>)}
+      </div>
+      <div>
+        <Switch label="允许上传到收件夹" checked={!device.readOnly && draft.upload}
+          disabled={locked || device.readOnly} onCheckedChange={upload => setDraft({ ...draft, upload })} />
+        {device.readOnly ? <p>只读设备无法上传。</p> :
+          <p>可浏览、下载并上传文件至 <code>~/Downloads/DevLauncher 收件夹</code>，不会覆盖已有文件。</p>}
+      </div>
+      {error && <p className="cr-error" role="alert">{error}</p>}
+      <footer>
+        {enabled && <Button variant="danger" disabled={locked} onClick={() => void apply(noFiles)}>关闭全部文件访问</Button>}
+        <Button disabled={locked} onClick={dismiss}>取消</Button>
+        <Button variant="primary" disabled={locked || (!draft.library && !draft.folders.length && !draft.upload)}
+          onClick={() => void apply(draft)}>保存权限</Button>
+      </footer>
+    </Modal>}
+  </>;
+}
+
 export function CodexRemoteSettings({ standalone = false }: { standalone?: boolean }) {
   const [settings, setSettings] = useState(readSettings);
   const { options, ca } = settings;
@@ -230,13 +317,16 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
     return () => { disposed = true; window.clearTimeout(timer); };
   }, []);
 
-  async function run(task: () => Promise<void>) {
+  async function perform(task: () => Promise<void>) {
     sequence.current++;
     setBusy(true);
     setError("");
     try { await task(); }
-    catch (e) { setError(String(e)); }
     finally { sequence.current++; setBusy(false); }
+  }
+
+  function run(task: () => Promise<void>) {
+    return perform(task).catch(e => setError(String(e)));
   }
 
   function save(next: typeof settings) {
@@ -289,6 +379,23 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
       if (pairOptions.current) pairOptions.current.open = false;
       setNow(Date.now());
     });
+  }
+
+  async function setWorkBuddyAccess(device: Service["devices"][number]) {
+    const enabled = !device.workbuddy;
+    const paired = device.name + "（" + new Date(device.createdAt).toLocaleString("zh-CN") + " 配对）";
+    const scope = device.readOnly
+      ? "这台设备只有查看权限。"
+      : "在 Mac 上登录 CodeBuddy 后，这台设备还能用文字续聊，消耗所登录账号的额度。";
+    if (!(await confirm({
+      title: enabled ? "允许访问 WorkBuddy？" : "关闭 WorkBuddy 访问？",
+      message: enabled
+        ? paired + " 能查看本机全部 WorkBuddy 会话，可能包含敏感信息。" + scope
+        : paired + " 将无法再访问 WorkBuddy。Codex 配对和权限保持不变。",
+      confirmLabel: enabled ? "允许访问" : "关闭访问",
+      tone: enabled ? "primary" : "danger",
+    }))) return;
+    await run(async () => setStatus(await control("workbuddy", { id: device.id, enabled })));
   }
 
   function pathInput(key: "cert" | "key" | "codex" | "frpc" | "frpcConfig", label: string, hint: string) {
@@ -496,6 +603,27 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
             <strong>配对新设备</strong>
             {pairForm}
           </div>}
+          {state.workbuddySupported ? <section className="cr-workbuddy" aria-label="WorkBuddy">
+            <div className="cr-workbuddy-header">
+              <strong>WorkBuddy</strong>
+              <span className={state.workbuddyReady ? "cr-ok" : ""} role="status">
+                {state.workbuddyReady ? "已配置文字续聊" : "仅可查看"}
+              </span>
+              <div className="cr-row">
+                <Button disabled={busy} onClick={() => void run(() => control<void>("workbuddyLogin"))}>
+                  {state.workbuddyReady ? "重新登录 CodeBuddy" : "登录 CodeBuddy"}
+                </Button>
+                <Button disabled={busy} onClick={() => void run(async () => setStatus(await control("refresh")))}>
+                  刷新状态
+                </Button>
+              </div>
+            </div>
+            <p>在下方为拥有全部项目权限的个人设备单独开启。只读设备可查看本机全部会话，可操作设备还可文字续聊。</p>
+            <p>{state.workbuddyReady
+              ? "在电脑上重新打开会话即可看到手机消息。请避免两端同时发送。"
+              : "首次登录会在 Mac 上安装独立的 CodeBuddy CLI。请按终端提示完成登录，再点击「刷新状态」。"}</p>
+          </section> : independent && state.workbuddySupported === undefined &&
+            <p>更新本机远程服务后可为个人设备开启 WorkBuddy。</p>}
         </>}
         <div className="cr-devices">
           <strong>{guestTab ? "已授权游客设备" : "已授权设备"} · {devices.length}</strong>
@@ -508,7 +636,22 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
                 {device.readOnly ? "只读" : "可操作"} · {device.projects?.length ? device.projects.length + " 个项目" : "全部项目"}
               </>}
               <p>{new Date(device.createdAt).toLocaleString("zh-CN")} 配对</p>
+              {state.filesSupported && !device.guest && !device.projects?.length && device.files &&
+                <p className="cr-ok">{[
+                  device.files.library && "文件库",
+                  device.files.folders.length > 0 && device.files.folders.length + " 个共享文件夹",
+                  device.files.upload && !device.readOnly && "收件夹可上传",
+                ].filter(Boolean).join(" · ")}</p>}
             </div>
+            {state.workbuddySupported && !device.guest && device.projects?.length === 0 &&
+              <Button disabled={busy} onClick={() => void setWorkBuddyAccess(device)}>
+                {device.workbuddy ? "关闭 WorkBuddy" : "开启 WorkBuddy"}
+              </Button>}
+            {state.filesSupported && !device.guest && device.projects?.length === 0 &&
+              <FilePermissions key={JSON.stringify([device.readOnly, device.files])} device={device} busy={busy}
+                save={({ library, folders, upload }) => perform(async () => {
+                  setStatus(await control("files", { id: device.id, library, folders, upload }));
+                })} />}
             <Button variant="danger" disabled={busy} onClick={async () => {
               const consequence = device.guest
                 ? "该游客将无法再访问原有对话。" + (guestPair ? "当前游客码也会停用。" : "")

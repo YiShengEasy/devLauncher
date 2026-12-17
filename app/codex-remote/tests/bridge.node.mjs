@@ -400,3 +400,33 @@ test('only adopt an enabled macOS loopback or private LAN proxy for child HTTPS 
     assert.equal(codexEnvironment(source, other), source)
   }
 })
+
+test('quota reads coalesce and stale account responses never cross a login change', async () => {
+  const b = await setup()
+  const reply = Promise.withResolvers()
+  let reads = 0
+  b.rpc.call = () => { reads++; return reply.promise }
+  const first = b.quota(), second = b.quota()
+  assert.equal(reads, 1)
+  b.rpc.emit('notification', { method: 'account/updated', params: {} })
+  reply.resolve({ rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300 } } })
+  assert.deepEqual(await Promise.all([first, second]), [[], []])
+  assert.equal((await b.quota())[0].remaining, 80)
+  assert.equal(reads, 2)
+})
+
+test('unavailable, expired, invalid and model-specific limits do not invent remaining quota', async () => {
+  const b = await setup()
+  const primary = { usedPercent: 0, windowDurationMins: 10080 }
+  for (const rateLimits of [
+    { primary: { ...primary, resetsAt: 1 } }, { primary: { ...primary, usedPercent: null } },
+    { primary: { ...primary, windowDurationMins: null } }, { limitId: 'other', primary }, undefined,
+  ]) {
+    b.rpc.emit('notification', { method: 'account/rateLimits/updated', params: {} })
+    b.rpc.call = async () => {
+      if (!rateLimits) throw Error('account RPC unavailable')
+      return { rateLimits }
+    }
+    assert.deepEqual(await b.quota(), [])
+  }
+})

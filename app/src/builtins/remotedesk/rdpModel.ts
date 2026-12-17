@@ -106,7 +106,7 @@ export function hostAvailabilityMessage(code: string | null | undefined): string
     case "unsupported_wayland":
       return "当前 Wayland 桌面尚无可用的 RDP 当前桌面后端。";
     case "macos_host_phase_2":
-      return "macOS RDP 主机端将在第二阶段开放，当前仍可使用兼容模式。";
+      return "macOS 暂不支持 RDP 主机。请在「共享本机」中开启浏览器远控。";
     case "host_backend_missing":
       return "未找到 RDP 主机后端，请安装 FreeRDP Shadow 或启用 GNOME Remote Desktop。";
     case "certificate_tool_missing":
@@ -125,7 +125,7 @@ export function hostAvailabilityMessage(code: string | null | undefined): string
 }
 
 export function transportLabel(transport: RemoteTransport): string {
-  return transport === "rdp" ? "RDP" : "兼容模式";
+  return transport === "rdp" ? "RDP" : "浏览器远控";
 }
 
 export function visibleHostCredentials(

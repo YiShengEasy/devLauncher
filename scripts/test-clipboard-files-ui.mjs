@@ -23,6 +23,7 @@ try {
     window.calls = [];
     const files = { kind: "files", id: "native", paths: ["/example/report.txt", "/example/missing.txt"] };
     const image = { kind: "image", id: "img", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", width: 1, height: 1 };
+    const saved = [image];
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label }, currentWebview: { label } },
@@ -33,7 +34,13 @@ try {
           case "get_window_pin_state": return { label, supported: true, pinned: true };
           case "get_clipboard_history": return [files, { kind: "text", id: "path", content: "/demo/file with spaces.zip" },
             { kind: "text", id: "other", content: "plain text" }, image];
-          case "get_clipboard_favorites": return [image];
+          case "get_clipboard_favorites": return saved;
+          case "add_favorite": saved.push(args.entry); return;
+          case "set_clipboard_favorite_note":
+            if (args.note === "failed") throw "模拟写入失败";
+            saved.find(entry => entry.id === args.id).note = args.note;
+            return;
+          case "plugin:window|hide": window.calls.push([cmd]); return;
           case "plugin:event|listen": return 1;
           case "hub_import_clipboard":
             window.calls.push([cmd, args]);
@@ -84,7 +91,54 @@ try {
   if (process.env.LAUNCHER_PREVIEWS_DIR) {
     await page.screenshot({ path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, "clipboard-files.png") });
   }
-  console.log("PASS clipboard file list, archive, partial failures, undo, native copy, missing path and favorite image");
+  const note = page.getByRole("textbox", { name: "收藏备注" });
+  const search = page.getByRole("textbox", { name: "搜索剪贴板" });
+  await button("添加备注").click();
+  await note.fill("登录页截图");
+  await button("保存").click();
+  await first.getByText("登录页截图").waitFor();
+  await button("文本 2").click();
+  const text = cards.filter({ hasText: "plain text" });
+  await button("收藏", text).click();
+  await button("添加备注", text).click();
+  await note.fill("failed");
+  await button("保存").click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await note.inputValue(), "failed");
+  await note.fill("  每周同步模板  ");
+  await note.press("Control+Enter");
+  await text.getByText("每周同步模板").waitFor();
+  await button("收藏 2").click();
+  await search.fill("同步");
+  assert.equal(await cards.count(), 1);
+  await button("编辑备注").click();
+  assert.equal(await note.inputValue(), "每周同步模板");
+  await note.fill("不保存");
+  await note.press("Escape");
+  await note.waitFor({ state: "hidden" });
+  await text.getByText("每周同步模板").waitFor();
+  assert.equal(await page.evaluate(() => window.calls.length), 6);
+  await text.getByText("plain text").click();
+  assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), ["set_clipboard_text", { text: "plain text", suppressHistory: true }]);
+  await search.fill("");
+  await button("编辑备注", text).click();
+  await note.fill("每周工作汇报");
+  if (process.env.LAUNCHER_PREVIEWS_DIR) await page.screenshot({ path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, "note-editor.png") });
+  await button("保存").click();
+  await text.getByText("每周工作汇报").waitFor();
+  if (process.env.LAUNCHER_PREVIEWS_DIR) await page.screenshot({ path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, "notes.png") });
+  await button("编辑备注", text).click();
+  await button("清空备注").click();
+  await button("保存").click();
+  await button("添加备注", text).waitFor();
+  await button("文件 2").click();
+  await button("收藏", first).click();
+  await button("添加备注", first).click();
+  await note.fill("客户文件");
+  await button("保存").click();
+  await first.getByText("客户文件").waitFor();
+  assert.deepEqual(errors, []);
+  console.log("PASS clipboard, archive, favorite notes for images/text/files, search, errors, Escape, clear and original copy");
 } finally {
   await browser.close();
 }

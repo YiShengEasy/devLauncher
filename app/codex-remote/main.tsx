@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowLeft, Bell, ChevronRight, Folder, FolderClosed, GitBranch, Inbox, ListTodo,
+  ArrowLeft, Bell, Bot, FolderOpen, Folder, FolderClosed, GitBranch, Inbox, ListTodo, Monitor, ShieldCheck, SquareTerminal,
   LogOut, Plus, RefreshCw, Search, Settings, Star,
 } from "lucide-react";
-import { api, issue, Unpaired, type Snapshot, type Thread } from "./api";
-import { Empty, Notice, relativeTime, StatusLabel } from "./common";
+import { api, issue, Unpaired, workBuddyLogin, type Snapshot, type Thread } from "./api";
+import { Empty, Notice, relativeTime, statuses } from "./common";
 import { canNotify, changeGrant, notificationsOn, toggleNotifications, useSnapshot } from "./sync";
 import { Chat } from "./Chat";
 import { useFavorites } from "./favorites";
-import "./style.css";
+import { Badge, Button, Input, Spin, Switch, Tabs, Tag } from "antd";
+import { MobileTheme } from "./MobileTheme";
+import { Quota, useQuota } from "./Quota";
+import { Files } from "./Files";
+import { ConnectionBadge } from "./ConnectionBadge";
+import "./mobile.css";
 
 function readFragment() {
   const fragment = new URLSearchParams(location.hash.slice(1));
@@ -43,16 +48,18 @@ function Pair({ initial, connected }: { initial: string; connected: (identity?: 
   }, []);
   return <main className="pair">
     <form onSubmit={event => { event.preventDefault(); void pair(); }}>
-      <div className="brand"><img src="/icon.svg" width="36" height="36" alt="" />Codex Remote</div>
+      <div className="brand"><span className="logo"><SquareTerminal /></span>Codex Remote</div>
       <h1>连接你的电脑</h1>
       <p>扫描 Mac 配对页的二维码，或输入页面上的 12 位配对码。</p>
       <label htmlFor="code">配对码</label>
-      <input id="code" className="code" value={code} autoComplete="one-time-code" autoCapitalize="characters"
+      <Input size="large" id="code" spellCheck={false} className="code" value={code} autoComplete="one-time-code" autoCapitalize="characters"
         placeholder="XXXX XXXX XXXX" disabled={busy} maxLength={18}
         onChange={e => setCode(e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 12).toUpperCase())} />
       {error && <Notice text={error} />}
-      <button className="primary block" disabled={busy || code.length !== 12}>{busy ? "正在配对…" : "连接电脑"}</button>
-      <small>只在你信任的设备上配对。</small>
+      <Button block size="large" type="primary" htmlType="submit" loading={busy} disabled={busy || code.length !== 12}>
+        {busy ? "正在配对…" : "连接电脑"}
+      </Button>
+      <small><ShieldCheck size={15} />只在你信任的设备上配对。</small>
     </form>
   </main>;
 }
@@ -61,15 +68,18 @@ const sections = {
   tasks: { title: "任务", Icon: ListTodo },
   projects: { title: "项目", Icon: FolderClosed },
   inbox: { title: "消息", Icon: Inbox },
+  files: { title: "文件", Icon: FolderOpen },
   settings: { title: "设置", Icon: Settings },
 };
 type Tab = keyof typeof sections;
-type Page = { tab: Tab; cwd?: string; threadId?: string; create?: boolean; chatKey?: string };
+type Page = { tab: Tab; workbuddy?: boolean; cwd?: string; threadId?: string; create?: boolean; chatKey?: string };
 const filters = { all: "全部", active: "执行中", waiting: "待确认", failed: "失败" };
 type Filter = keyof typeof filters;
 const priority = (status: string) => status === "waiting" ? 0 : status === "active" ? 1 : 2;
 
-function DeviceSettings({ state, exit }: { state: Snapshot; exit: () => void }) {
+function DeviceSettings({ state, exit, quota, offline }: {
+  state: Snapshot; exit: () => void; quota: ReturnType<typeof useQuota>; offline: boolean;
+}) {
   const [enabled, setEnabled] = useState(notificationsOn);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,25 +90,36 @@ function DeviceSettings({ state, exit }: { state: Snapshot; exit: () => void }) 
   }
   return <div className="settings">
     <h2>连接</h2>
-    <dl>
-      <div><dt>电脑</dt><dd>{state.host}</dd></div>
+    <dl className="group">
+      <div><dt><Monitor size={17} />电脑</dt><dd>{state.host}</dd></div>
+      <div><dt>连接方式</dt><dd><ConnectionBadge offline={offline} /></dd></div>
       <div><dt>会话服务</dt><dd>{state.mode === "shared" ? "共享服务" : "本地服务"}</dd></div>
+      {state.workbuddy && <div><dt>WorkBuddy</dt><dd>{state.workbuddy.error ? "暂不可用" :
+        state.readOnly ? "只读" : state.workbuddy.ready ? "可续聊" : "待登录"}</dd></div>}
       <div><dt>设备权限</dt><dd>{state.readOnly ? "只读" : "可操作"}</dd></div>
     </dl>
+    {state.canReadQuota && <>
+      <h2>Codex 剩余额度</h2>
+      {quota?.length ? <Quota windows={quota} /> : <p>{quota ? "暂时无法获取额度，可稍后刷新。" : "正在查询…"}</p>}
+    </>}
+    {state.workbuddy && <p>WorkBuddy 积分可在
+      <a href="https://www.workbuddy.cn/" target="_blank" rel="noopener noreferrer">官网个人中心</a>
+      的「套餐与用量」中查看。</p>}
     <h2>通知</h2>
-    <button className="line" role="switch" aria-checked={enabled} disabled={!canNotify() || busy}
-      onClick={() => run(async () => { await toggleNotifications(); setEnabled(notificationsOn()); })}>
-      <Bell size={19} />任务提醒<span className="switch" />
-    </button>
+    <div className="setting group">
+      <Bell size={18} />任务提醒
+      <Switch aria-label="任务提醒" checked={enabled} loading={busy} disabled={!canNotify() || busy}
+        onChange={() => run(async () => { await toggleNotifications(); setEnabled(notificationsOn()); })} />
+    </div>
     <p>{canNotify() ? "页面运行时提醒你确认操作、查看完成或失败的任务。关闭页面或系统暂停浏览器后可能收不到提醒。" : "需要支持通知的浏览器和安全连接。"}</p>
     <h2>安装</h2>
     <p>在手机浏览器菜单选择「添加到主屏幕」或「安装应用」，下次可从桌面打开。</p>
     {problem && <Notice text={problem} />}
-    <button className="secondary danger block" disabled={busy} onClick={() => {
+    <Button danger block size="large" icon={<LogOut size={17} />} disabled={busy} onClick={() => {
       if (confirm("退出后需要重新配对，电脑上的任务会继续执行。")) {
         void run(async () => { await api("logout", {}, state.identity); exit(); });
       }
-    }}><LogOut />退出此设备</button>
+    }}>退出此设备</Button>
   </div>;
 }
 
@@ -106,22 +127,31 @@ function Workspace({ exit, identity }: { exit: () => void; identity?: string }) 
   const snapshot = useSnapshot(exit, identity);
   const { state, error, refresh, refreshing } = snapshot;
   if (!state) return <div className="center">
-    <img src="/icon.svg" alt="" width="42" height="42" />
-    {error ? <><Notice text={error} /><button className="secondary" disabled={refreshing} onClick={refresh}>重新连接</button></> : "正在连接…"}
+    <Spin size="large" spinning={!error} />
+    {error ? <><Notice text={error} /><Button disabled={refreshing} onClick={refresh}>重新连接</Button></> : "正在连接…"}
   </div>;
   return <Dashboard key={state.identity} {...snapshot} state={state} exit={exit} />;
 }
 
-function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, exit }: ReturnType<typeof useSnapshot> & {
+function Dashboard({ state: snapshot, error, refresh, refreshing, revision, refreshEpoch, exit }: ReturnType<typeof useSnapshot> & {
   state: Snapshot; exit: () => void;
 }) {
-  const [page, setPage] = useState<Page>({ tab: "tasks" });
+  const [current, setPage] = useState<Page>({ tab: "tasks" });
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const guest = snapshot.guest === true;
+  const available = !guest && !!snapshot.workbuddy;
+  const filesGrant = guest ? undefined : snapshot.files;
+  const page: Page = current.tab === "files" && !filesGrant ? { tab: "tasks" } : current.workbuddy && !available ? { tab: current.tab } : current;
+  const workbuddy = page.workbuddy && available ? snapshot.workbuddy : undefined;
+  const quota = useQuota(snapshot.canReadQuota && !guest && !snapshot.readOnly && (!workbuddy || page.tab === "settings")
+    ? snapshot.identity : undefined, refreshEpoch);
+  const state = useMemo(() => workbuddy ? {
+    ...snapshot, projects: workbuddy.projects, threads: workbuddy.threads, models: [], requests: [],
+  } : snapshot, [snapshot, workbuddy]);
   const { stars, toggle } = useFavorites(state);
   const project = state.projects.find(p => p.cwd === page.cwd);
   const { tab, cwd, threadId, create } = page;
-  const guest = state.guest === true;
   const leave = useCallback(() => {
     if (state.identity) changeGrant(undefined, state.identity);
     exit();
@@ -131,6 +161,8 @@ function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, 
   const pages = useRef(new Map<string, Page>());
   const navigate = useCallback((next: Page, replace = false) => {
     const key = crypto.randomUUID();
+    // Notification links carry only a namespaced thread id.
+    if (next.threadId?.startsWith("wb:")) next = { ...next, workbuddy: true };
     // Keep the in-memory message mounted when a new chat receives its server ID.
     if (next.create) next = { ...next, chatKey: key };
     pages.current.set(key, next);
@@ -143,6 +175,16 @@ function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, 
     }
   }, []);
   useEffect(() => {
+    if (!filesGrant && current.tab === "files") navigate({ tab: "tasks" }, true);
+  }, [filesGrant, current.tab, navigate]);
+  // A device can lose just WorkBuddy while its Codex grant stays valid.
+  // Discard those entries and unmount their chat without dropping a Codex draft.
+  useEffect(() => {
+    if (available) return;
+    for (const [key, entry] of pages.current) if (entry.workbuddy) pages.current.delete(key);
+    if (current.workbuddy) navigate({ tab: current.tab }, true);
+  }, [available, current, navigate]);
+  useEffect(() => {
     navigate({ tab: "tasks" }, true);
     const requested = initialThread;
     initialThread = null;
@@ -153,7 +195,7 @@ function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, 
       setFilter("all");
     }
     function openNotification(e: MessageEvent) {
-      if (e.data?.threadId) navigate({ tab: "tasks", threadId: e.data.threadId });
+      if (typeof e.data?.threadId === "string" && e.data.threadId) navigate({ tab: "tasks", threadId: e.data.threadId });
       refresh();
     }
     window.addEventListener("popstate", pop);
@@ -170,6 +212,8 @@ function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, 
     .map(t => prompts.has(t.id) ? { ...t, status: "waiting" as const } : t)
     .sort((a, b) => priority(a.status) - priority(b.status) || b.updatedAt - a.updatedAt), [state, cwd, prompts]);
   if (threadId || (create && (guest || cwd))) return <Chat key={page.chatKey ?? threadId} threadId={threadId} cwd={cwd}
+    quota={<Quota windows={quota} compact />}
+    connection={<ConnectionBadge offline={!!error} chat />}
     state={state} revision={revision} refreshEpoch={refreshEpoch} refresh={refresh} error={error} exit={leave}
     back={() => history.back()} created={id => navigate({ tab, threadId: id, cwd, chatKey: page.chatKey }, true)} />;
 
@@ -179,99 +223,117 @@ function Dashboard({ state, error, refresh, refreshing, revision, refreshEpoch, 
   const find = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
   const matches = state.projects.filter(p => find(p.name + " " + p.cwd)).sort((a, b) =>
     Number(stars.includes(b.cwd)) - Number(stars.includes(a.cwd)));
-  const filtered = threads.filter(t => find(guest ? t.title : [t.title, t.cwd, t.branch].join(" ")) && (
+  const names = new Map(state.projects.map(p => [p.cwd, p.name]));
+  const filtered = threads.filter(t => find(guest ? t.title : [t.title, t.cwd, t.branch, names.get(t.projectCwd)].join(" ")) && (
     tab === "inbox" ? ["waiting", "completed", "interrupted", "failed"].includes(t.status)
       : filter === "all" || t.status === filter));
+  const files = tab === "files";
   const settings = tab === "settings";
+  const switchable = available && !cwd && !choosing && !settings && !files;
+  const searchHint = guest ? "搜索对话" : projects ? "搜索项目或路径" :
+    workbuddy ? "搜索会话或项目" : "搜索会话、项目或分支";
+  const showSearch = !files && !settings && (!guest || threads.length > 0);
   const threadRow = (t: Thread) => {
-    const name = state.projects.find(p => p.cwd === t.projectCwd)?.name || t.cwd.split("/").pop();
-    return <button key={t.id} className="thread line" onClick={() => navigate({ ...page, threadId: t.id })}>
+    const name = names.get(t.projectCwd) || t.cwd.split("/").pop();
+    const [Icon, label] = statuses[t.status] ?? statuses.unknown;
+    return <button key={t.id} className={"thread line " + t.status} onClick={() => navigate({ ...page, threadId: t.id })}>
+      <span className="symbol"><Icon size={20} /></span>
       <span className="rowbody">
         <span className="spread">
-          <StatusLabel status={t.status} />
+          <strong className="truncate">{t.title || (guest ? "新对话" : "新会话")}</strong>
           <time>{relativeTime(t.updatedAt)}</time>
         </span>
-        <strong className="truncate">{t.title || (guest ? "新对话" : "新会话")}</strong>
-        {!guest && <span className="meta">
-          {prompts.has(t.id) ? <span className="truncate">{name} · {prompts.get(t.id)}</span> :
+        <span className="meta">
+          {!guest && (prompts.has(t.id) ? <span className="truncate">{name} · {prompts.get(t.id)}</span> :
             <><Folder size={14} /><span className="truncate">{name}</span>
-              {t.branch && <><GitBranch size={14} /><span className="truncate">{t.branch}</span></>}</>}
-        </span>}
+              {t.branch && <><GitBranch size={14} /><span className="truncate">{t.branch}</span></>}</>)}
+          <span className="state-name">{label}</span>
+        </span>
       </span>
-      <ChevronRight size={18} />
     </button>;
   };
-  return <div className="screen">
+  return <div className="screen dashboard">
     <header>
       <div className="top">
-        <img src="/icon.svg" width="26" height="26" alt="" />
-        <span className="truncate">{guest ? "游客模式" : state.host}</span>
-        <span className={"connection" + (error ? " offline" : "")}>{error ? "连接中断" : state.readOnly ? "只读" : "在线"}</span>
-        <button aria-label="刷新" className="icon" disabled={refreshing} onClick={refresh}><RefreshCw size={18} /></button>
+        {switchable ? <div className="providers" role="group" aria-label="会话来源">
+          <Button type="text" icon={<SquareTerminal size={17} />} aria-pressed={!workbuddy}
+            onClick={() => workbuddy && navigate({ tab }, true)}>Codex</Button>
+          <Button type="text" icon={<Bot size={18} />} aria-pressed={!!workbuddy}
+            onClick={() => !workbuddy && navigate({ tab, workbuddy: true }, true)}>WorkBuddy</Button>
+        </div> : <div className="brand">
+          <span className="logo">{files ? <FolderOpen size={18} /> : workbuddy ? <Bot size={19} /> : <SquareTerminal size={18} />}</span>
+          <span className="truncate">{guest ? "游客模式" : files ? state.host : workbuddy ? "WorkBuddy" : state.host}</span>
+        </div>}
+        <ConnectionBadge offline={!!error} />
+        <Button aria-label="刷新" type="text" className="icon" icon={<RefreshCw size={18} />}
+          disabled={refreshing} onClick={refresh} />
       </div>
       {error && <Notice text={error} />}
       <div className="title">
-        {(cwd || choosing) && <button className="icon back" aria-label="返回" onClick={() => history.back()}><ArrowLeft /></button>}
+        {(cwd || choosing) && <Button type="text" className="icon back" aria-label="返回"
+          icon={<ArrowLeft size={22} />} onClick={() => history.back()} />}
         <h1 className="truncate">{heading}</h1>
-        {!settings && !state.readOnly && !choosing && <button className="primary"
+        {state.readOnly && <Tag>只读</Tag>}
+        {!files && !workbuddy && !settings && !state.readOnly && !choosing && <Button type="primary" icon={<Plus size={18} />}
           onClick={() => navigate(guest ? { tab: "tasks", create: true } : { tab: "projects", cwd, create: true })}>
-          <Plus size={17} />{guest ? "新对话" : "新会话"}</button>}
+          {guest ? "新对话" : "新会话"}</Button>}
       </div>
+      {showSearch && <Input type="search" className="search" variant="filled" allowClear autoComplete="off"
+        prefix={<Search size={17} />} placeholder={searchHint} aria-label={searchHint}
+        value={query} onChange={e => setQuery(e.target.value)} />}
+      {!guest && !projects && tab === "tasks" && <Tabs className="filters" activeKey={filter}
+        animated={false} tabBarGutter={0} onChange={key => setFilter(key as Filter)}
+        items={(Object.keys(filters) as Filter[]).map(key => ({
+          key, label: <>{filters[key]}<span>{key === "all" ? threads.length : threads.filter(t => t.status === key).length}</span></>,
+        }))} />}
     </header>
-    <main className="scroll" key={tab + cwd + choosing}>
+    <main className="scroll" key={tab + cwd + choosing + !!workbuddy}>
       {guest ? <>
         <p className="guest-note">这里只显示你用当前浏览器创建的文字对话。退出或清除浏览器数据后，无法找回这些对话。</p>
-        {threads.length > 0 && <label className="search"><Search size={19} />
-          <input type="search" autoComplete="off" placeholder="搜索对话" value={query} onChange={e => setQuery(e.target.value)} />
-        </label>}
-        {filtered.length === 0 && <Empty>{query ? "没有匹配的对话" : "点击「新对话」开始聊天"}</Empty>}
-        {filtered.map(threadRow)}
-      </> : settings ? <DeviceSettings state={state} exit={leave} /> :
+        {filtered.length === 0 ? <Empty>{query ? "没有匹配的对话" : "点击「新对话」开始聊天"}</Empty> :
+          <div className="group">{filtered.map(threadRow)}</div>}
+      </> : files && filesGrant ? <Files key={filesGrant.version} identity={state.identity}
+        grant={filesGrant} refreshEpoch={refreshEpoch} /> : settings ? <DeviceSettings state={state} exit={leave} quota={quota} offline={!!error} /> :
         <>
-          <label className="search"><Search size={19} />
-            <input type="search" autoComplete="off" placeholder={projects ? "搜索项目或路径" : "搜索会话、项目或分支"}
-              value={query} onChange={e => setQuery(e.target.value)} />
-          </label>
+          {tab === "tasks" && <Quota windows={quota} />}
+          {workbuddy?.error ? <Notice text={workbuddy.error} /> :
+            workbuddy && !workbuddy.ready && !state.readOnly && <p className="guest-note">{workBuddyLogin}</p>}
           {projects ? <>
             <h2>全部项目 · {matches.length}</h2>
             {matches.length === 0 && <Empty>{query ? "没有匹配的项目" : "还没有可用的项目"}</Empty>}
-            {matches.map(p => {
+            <div className="group">{matches.map(p => {
               const active = threads.filter(t => t.projectCwd === p.cwd && priority(t.status) < 2).length;
               const starred = stars.includes(p.cwd);
               return <div className="line project" key={p.cwd}>
-                <button className="project-main" onClick={() => navigate({ tab, cwd: p.cwd, create })}>
-                  <Folder size={21} />
+                <button className="project-main" onClick={() => navigate({ ...page, cwd: p.cwd })}>
+                  <span className="symbol"><Folder size={20} /></span>
                   <span className="rowbody">
                     <strong className="truncate">{p.name}</strong>
-                    <span className="truncate meta" dir="rtl">{p.cwd}</span>
+                    <bdi className="truncate path" dir="rtl">{p.cwd}</bdi>
                   </span>
-                  {active > 0 && <span className="count">{active}</span>}
+                  {active > 0 && <Tag color="blue" variant="filled">{active}</Tag>}
                 </button>
-                <button className="icon" aria-pressed={starred} aria-label={"置顶 " + p.name}
-                  onClick={() => toggle(p.cwd)}>
-                  <Star size={18} fill={starred ? "currentColor" : "none"} />
-                </button>
+                <Button type="text" className="icon" aria-pressed={starred} aria-label={"置顶 " + p.name}
+                  onClick={() => toggle(p.cwd)} icon={<Star size={18} fill={starred ? "currentColor" : "none"} />} />
               </div>;
-            })}
+            })}</div>
           </> : <>
-            {tab === "inbox" ? <h2>待确认与任务结果</h2> :
-              <div className="filters">{(Object.keys(filters) as Filter[]).map(key =>
-                <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {filters[key]} <span>{key === "all" ? threads.length : threads.filter(t => t.status === key).length}</span>
-                </button>)}</div>}
-            {filtered.length === 0 && <Empty>{query ? "没有匹配的会话" : tab === "inbox" ? "暂无消息" : "暂无任务"}</Empty>}
-            {filtered.map(threadRow)}
+            {tab === "inbox" && <h2>待确认与任务结果</h2>}
+            {!workbuddy?.error && (filtered.length === 0 ? <Empty>{query ? "没有匹配的会话" : tab === "inbox" ? "暂无消息" :
+              workbuddy && !threads.length ? "暂无可查看的 WorkBuddy 会话" : "暂无任务"}</Empty> :
+              <div className="group">{filtered.map(threadRow)}</div>)}
           </>}
         </>}
     </main>
-    {guest ? <GuestExit identity={state.identity} exit={leave} /> : !choosing && <nav>
+    {guest ? <GuestExit identity={state.identity} exit={leave} /> : !choosing && <nav aria-label="主导航">
       {(Object.keys(sections) as Tab[]).map(key => {
+        if (key === "files" && !filesGrant) return null;
         const { Icon, title } = sections[key];
-        return <button key={key} aria-current={key === tab ? "page" : undefined}
-          onClick={() => navigate({ tab: key }, !cwd)}>
-          <Icon size={22} />{title}
-          {key === "inbox" && state.requests.length > 0 && <b>{state.requests.length}</b>}
-        </button>;
+        const count = key === "inbox" ? state.requests.length : 0;
+        return <Button key={key} type="text" aria-label={count ? title + " " + count : title} aria-current={key === tab ? "page" : undefined}
+          onClick={() => navigate({ tab: key, workbuddy: page.workbuddy }, !cwd)}>
+          <Badge count={count} size="small" offset={[3, 0]}><Icon size={22} /></Badge>{title}
+        </Button>;
       })}
     </nav>}
   </div>;
@@ -291,7 +353,7 @@ function GuestExit({ identity, exit }: { identity: string; exit: () => void }) {
   }
   return <footer className="guest-footer">
     {problem && <Notice text={problem} />}
-    <button className="block danger" disabled={busy} onClick={logout}><LogOut size={17} />退出游客模式</button>
+    <Button block danger type="text" disabled={busy} icon={<LogOut size={17} />} onClick={logout}>退出游客模式</Button>
   </footer>;
 }
 
@@ -316,4 +378,4 @@ function App() {
     <Pair key={code} initial={code} connected={id => { setIdentity(id); setCode(null); }} />;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<MobileTheme><App /></MobileTheme>);

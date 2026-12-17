@@ -16,8 +16,10 @@ const domain = 'gui/' + process.getuid?.()
 const job = domain + '/' + label
 const devices = join(dir, 'devices.json')
 const owned = 'DevLauncher Codex Remote v1'
-const rootFiles = ['console.mjs', 'service.mjs', 'local-control.mjs', 'pair-page.mjs', 'frp-supervisor.mjs']
-const dependencies = ['react', 'react-dom', 'qrcode.react', 'ws']
+const rootFiles = ['console.mjs', 'service.mjs', 'local-control.mjs', 'pair-page.mjs', 'frp-supervisor.mjs',
+  'workbuddy-login.mjs', '登录 WorkBuddy.command']
+const dependencies = ['react', 'react-dom', 'qrcode.react', 'ws', '@roamhq/wrtc',
+  '@roamhq/wrtc-' + process.platform + '-' + process.arch]
 
 function stableNode() {
   for (const bin of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
@@ -105,12 +107,14 @@ export function prepareRuntime(source, parent) {
     for (const pkg of dependencies) {
       const packagePath = require.resolve.paths(pkg).map(p => join(p, pkg))
         .find(p => existsSync(join(p, 'package.json')))
+      // Keep HTTPS usable even on platforms with no native WebRTC build.
+      if (!packagePath && pkg.startsWith('@roamhq/wrtc-')) continue
       if (!packagePath) throw Error('缺少后台组件 ' + pkg)
       cpSync(realpathSync(packagePath), join(stage, 'node_modules', pkg), { recursive: true })
     }
     writeFileSync(join(stage, '.owner'), owned, { mode: 0o600 })
     const test = spawnSync(stableNode(), ['--input-type=module', '-e',
-      "import './pair-page.mjs';import './server/bridge.mjs';import './server/workspace.mjs';import './server/http.mjs';import './server/guest-model.mjs';import './frp-supervisor.mjs'"],
+      "import './pair-page.mjs';import './server/bridge.mjs';import './server/workspace.mjs';import './server/http.mjs';import './server/guest-model.mjs';import './server/workbuddy.mjs';import './frp-supervisor.mjs'"],
     { cwd: stage, timeout: 7000, stdio: 'ignore', env: { PATH: '/usr/bin:/bin', NODE_ENV: 'production' } })
     if (test.status !== 0) throw Error('后台组件检查失败，需要 Node.js 22.13 或更高版本')
     return stage

@@ -8,7 +8,12 @@ import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
 import { check, Problem } from './messages.mjs'
 import { DeviceStore, lifetime } from './devices.mjs'
+import { LanPeers } from './lan-peer.mjs'
+import { serveChannel } from './lan-channel.mjs'
+import { FileTransfers } from './file-transfers.mjs'
+import { fileGrant, fileSummary } from './file-access.mjs'
 import { GuestChats } from './guest-chats.mjs'
+import { ReplyImages } from './reply-images.mjs'
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -73,13 +78,13 @@ async function body(req, limit) {
 }
 
 const types = {
-  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png',
 }
 async function asset(dist, path, res, cache) {
   if (path === '/') path = '/index.html'
-  check(/^\/(index\.html|sw\.js|icon\.svg|manifest\.webmanifest|icon[-\d]*\.png|assets\/[\w.-]+\.(css|js|svg|png))$/.test(path), '未找到', 404)
-  const versioned = /^\/assets\/[\w.-]+-[\w-]{8,}\.(js|css)$/.test(path)
+  check(/^\/(index\.html|sw\.js|icon\.svg|manifest\.webmanifest|icon[-\d]*\.png|assets\/[\w.-]+\.(css|m?js|svg|png))$/.test(path), '未找到', 404)
+  const versioned = /^\/assets\/[\w.-]+-[\w-]{8,}\.(m?js|css)$/.test(path)
   let entry = cache.get(path)
   if (!entry) {
     try { entry = { raw: readFileSync(join(dist, path)) } } catch { throw new Problem('未找到', 404) }
@@ -136,6 +141,7 @@ function watchHistory(polls, res, device) {
 // Pairing and revocation only exist on the parent's local control pipe.
 // Plaintext session tokens are never returned to the desktop or stored on disk.
 export class Gateway extends EventEmitter {
+  #replyImages = new ReplyImages()
   #assets = new Map()
   #autoRenew = false
   #store
@@ -145,12 +151,28 @@ export class Gateway extends EventEmitter {
   streams = new Map()
   failures = []
 
-  constructor(bridge, { dist, origin, tls, audit = () => {}, deviceFile, guestModel }) {
+  constructor(bridge, { dist, origin, tls, audit = () => {}, deviceFile, guestModel, workbuddy, files = new FileTransfers() }) {
     super()
     this.bridge = bridge
     this.dist = dist
+    this.files = files
     this.url = new URL(origin)
+    this.route = tls ? 'lan' : this.url.protocol === 'https:' ? 'public' : 'preview'
+    if (this.route === 'public') {
+      this.peers = new LanPeers((device, channel, close) => {
+        const key = [...this.devices].find(([, d]) => d === device)?.[0]
+        if (!key || device.guest || device.revoked) return close()
+        return serveChannel(channel, close, (req, res) =>
+          this.#api(req, res, key, new URL(req.url, this.url), performance.now(), true)
+            .catch(error => this.#failure(res, error)))
+      })
+    }
     this.audit = audit
+    this.workbuddy = workbuddy
+    workbuddy?.on('change', () => {
+      this.#notify(undefined, true)
+      this.emit('workbuddyActivity')
+    })
     if (deviceFile !== undefined) {
       this.#store = new DeviceStore(deviceFile, this.url)
       this.devices = this.#store.load()
@@ -165,11 +187,7 @@ export class Gateway extends EventEmitter {
     this.server.requestTimeout = 30000
     this.server.headersTimeout = 10000
     this.server.on('request', (req, res) => {
-      this.handle(req, res).catch(error => {
-        if (res.destroyed || res.headersSent) return res.end()
-        if (error instanceof Problem) return json(res, { error: error.message }, error.status)
-        json(res, { error: 'Codex 未能完成请求，请刷新检查会话状态和本机连接。' }, 502)
-      })
+      this.handle(req, res).catch(error => this.#failure(res, error))
     })
     bridge.on('change', () => this.#notify())
     this.expiry = setInterval(() => this.expire(), 2000).unref()
@@ -195,11 +213,13 @@ export class Gateway extends EventEmitter {
 
   // Send the leading change immediately, then coalesce token bursts per stream.
   // Never send a guest's activity to a different browser or to personal devices.
-  #notify(guestId) {
+  #notify(guestId, workbuddyOnly = false) {
     for (const poll of this.#polls) {
+      if (workbuddyOnly && !poll.device.workbuddy) continue
       if (poll.device.guest ? poll.device.id === guestId : guestId === undefined) poll.notify()
     }
     for (const [res, device] of this.streams) {
+      if (workbuddyOnly && !device.workbuddy) continue
       if (device.guest ? device.id !== guestId : guestId !== undefined) continue
       const update = this.#updates.get(res) ?? {}
       if (update.timer || res.writableEnded) continue
@@ -302,6 +322,41 @@ export class Gateway extends EventEmitter {
     json(res, { ok: true, identity: device.id })
   }
 
+  // Only the owner's local control pipe can add this separate permission.
+  // Keep the device object live so ongoing watches immediately lose access.
+  setFiles(id, options) {
+    const entry = [...this.devices].find(([, device]) => device.id === id)
+    check(entry, '设备不可用', 404)
+    const [key, device] = entry
+    check(!device.guest && !device.projects.length, '仅支持未限制项目的个人设备', 403)
+    const files = fileGrant(device, options)
+    if (files?.upload) this.files.prepareInbox()
+    this.#store?.save(new Map(this.devices).set(key, { ...device, files }))
+    this.files.revoke(device)
+    if (files) device.files = files
+    else delete device.files
+    this.audit(files ? 'files-enable' : 'files-disable', device)
+    this.#notify()
+    this.emit('state')
+  }
+
+  setWorkBuddy(id, enabled) {
+    const entry = [...this.devices].find(([, d]) => d.id === id)
+    check(this.workbuddy && typeof enabled === 'boolean' && entry, '设备不可用', 404)
+    const [key, device] = entry
+    check(!device.guest && !device.projects.length, '仅支持未限制项目的个人设备', 403)
+    if (!!device.workbuddy === enabled) return
+    this.#store?.save(new Map(this.devices).set(key, { ...device, workbuddy: enabled }))
+    if (enabled) device.workbuddy = true
+    else {
+      delete device.workbuddy
+      this.workbuddy.revoke(device)
+    }
+    this.audit(enabled ? 'workbuddy-enable' : 'workbuddy-disable', device)
+    this.#notify()
+    this.emit('state')
+  }
+
   #replaceDevices(next) {
     // Commit a scope change, revocation or new grant in a single atomic write
     // before returning success or handing out the corresponding cookie.
@@ -311,6 +366,9 @@ export class Gateway extends EventEmitter {
     for (const [key, device] of previous) {
       if (next.has(key)) continue
       device.revoked = true
+      this.peers?.revoke(device)
+      this.files.revoke(device)
+      if (device.workbuddy) this.workbuddy?.revoke(device)
       this.bridge.stopWatching?.(device)
       for (const poll of this.#polls) if (poll.device === device) poll.close()
       for (const [res, owner] of this.streams) if (owner.id === device.id) res.end()
@@ -348,6 +406,13 @@ export class Gateway extends EventEmitter {
     }
   }
 
+  #failure(res, error) {
+    if (res.destroyed) return
+    if (res.headersSent) return res.end()
+    if (error instanceof Problem) return json(res, { error: error.message }, error.status)
+    json(res, { error: 'Codex 未能完成请求，请刷新检查会话状态和本机连接。' }, 502)
+  }
+
   async handle(req, res) {
     const receivedAt = performance.now()
     const { method, headers } = req
@@ -355,11 +420,12 @@ export class Gateway extends EventEmitter {
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     if (this.url.protocol === 'https:') res.setHeader('Strict-Transport-Security', 'max-age=86400')
     check(headers.host?.toLowerCase() === this.url.host && req.url.startsWith('/') && !req.url.startsWith('//'), '无效的主机', 403)
     check(!headers.origin || headers.origin === this.url.origin, '来源不匹配', 403)
-    const { pathname: path, searchParams } = new URL(req.url, this.url)
+    const url = new URL(req.url, this.url)
+    const path = url.pathname
     if (!path.startsWith('/api/')) {
       check(method === 'GET' || method === 'HEAD', '无效的方法', 405)
       return asset(this.dist, path, res, this.#assets)
@@ -369,14 +435,63 @@ export class Gateway extends EventEmitter {
     const raw = headers.cookie?.split(/;\s*/).find(x => x.startsWith(this.cookie + '='))?.slice(this.cookie.length + 1)
     const key = raw && /^[A-Za-z0-9_-]{43}$/.test(raw) ? digest(raw) : undefined
     if (method === 'POST' && path === '/api/pair') return this.redeem(await body(req, 2048), res, key)
+    return this.#api(req, res, key, url, receivedAt, false)
+  }
+
+  async #api(req, res, key, { pathname: path, searchParams }, receivedAt, direct) {
+    const { method, headers } = req
     const device = this.devices.get(key)
     const verify = () => check(device && this.devices.get(key) === device &&
       Date.now() - device.createdAt < lifetime * 1000, '请重新配对', 401)
     verify()
     check(headers['x-codex-identity'] === undefined || headers['x-codex-identity'] === device.id,
       '请重新配对', 401)
+    if (method === 'GET' && path === '/api/ping') return json(res, { route: direct ? 'lan' : this.route })
+    if (method === 'POST' && path === '/api/direct') {
+      check(!direct && this.peers && !device.guest && headers['x-codex-identity'] === device.id, '无法建立直连', 403)
+      const offer = await body(req, 1024)
+      verify()
+      const answer = await this.peers.answer(device, offer)
+      verify()
+      return json(res, answer)
+    }
+    if (path === '/api/files' || path === '/api/file' || path === '/api/upload') {
+      const grant = device.files
+      const verifyFiles = () => {
+        verify()
+        check((direct || headers['x-codex-identity'] === device.id) && grant && grant === device.files &&
+          fileSummary(device), '此设备没有文件访问权限，请在 Mac 上授权', 403)
+      }
+      verifyFiles()
+      if (method === 'GET' && path === '/api/files') {
+        const { view, kind, query, folder, offset } = Object.fromEntries(searchParams)
+        const page = await this.files.catalog.list(device, { view, kind, query, folder, offset: Number(offset ?? 0) })
+        verifyFiles()
+        return sendSnapshot(res, page, verifyFiles)
+      }
+      if (method === 'GET' && path === '/api/file') {
+        const bytes = await this.files.read(device, searchParams, verifyFiles)
+        verifyFiles()
+        if (!Number(searchParams.get('offset'))) this.audit('file-read', device)
+        res.setHeader('Content-Disposition', 'attachment')
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+        return sendBytes(res, bytes, 'application/octet-stream')
+      }
+      check(method === 'POST' && path === '/api/upload', '未找到', 404)
+      check(grant.upload && !device.readOnly, '未授权上传', 403)
+      const result = this.files.upload(device, await body(req, 704 * 1024), verifyFiles)
+      if (result.done) this.audit('file-upload', device)
+      return json(res, result)
+    }
     const target = device.guest ? this.guests : this.bridge
     check(target, '游客模式不可用', 503)
+    const wbAllowed = () => this.workbuddy && !device.guest && !device.projects.length && device.workbuddy === true
+    const quotaAllowed = () => !device.guest && !device.readOnly && !device.projects.length && typeof this.bridge.quota === 'function'
+    const resolveTarget = id => {
+      if (typeof id !== 'string' || !id.startsWith('wb:')) return target
+      check(wbAllowed(), '会话不存在或未授权', 404)
+      return this.workbuddy
+    }
     if (method === 'GET' && path === '/api/events') {
       check(this.streams.size < 64, '连接数已达上限', 429)
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' })
@@ -389,28 +504,62 @@ export class Gateway extends EventEmitter {
       })
       return
     }
+    if (method === 'GET' && path === '/api/quota') {
+      const verifyQuota = () => {
+        verify()
+        check(quotaAllowed(), '此设备无权查看额度', 403)
+      }
+      verifyQuota()
+      const windows = await this.bridge.quota()
+      verifyQuota()
+      return sendSnapshot(res, { windows }, verifyQuota)
+    }
     if (method === 'GET' && path === '/api/state') {
-      const state = await target.state(device, true)
+      const snapshot = await target.state(device, true)
       verify()
-      return sendSnapshot(res, { ...state, identity: device.id }, verify)
+      const grant = device.files
+      const verifyState = () => {
+        verify()
+        check(grant === device.files, '文件权限已变更，请刷新', 403)
+      }
+      const state = { ...snapshot, ...(quotaAllowed() && { canReadQuota: true }), transport: this.route,
+        files: fileSummary(device) }
+      if (!wbAllowed()) return sendSnapshot(res, { ...state, identity: device.id }, verifyState)
+      return sendSnapshot(res, { ...state, workbuddy: this.workbuddy.state(device), identity: device.id }, () => {
+        verifyState()
+        check(wbAllowed(), '权限已变更，请刷新', 403)
+      })
+    }
+    if (method === 'GET' && path === '/api/image') {
+      const { data, type } = await this.#replyImages.read(device, searchParams.get('ref'), id => {
+        verify()
+        return resolveTarget(id)
+      })
+      verify()
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+      return sendBytes(res, data, type)
     }
     if (method === 'GET' && path === '/api/thread') {
       const id = searchParams.get('id')
+      const reader = resolveTarget(id)
+      const verifyThread = () => { verify(); resolveTarget(id) }
       const cursor = searchParams.get('cursor')
       const after = cursor ? null : searchParams.get('after')
       const poll = after ? watchHistory(this.#polls, res, device) : undefined
       try {
         while (!res.destroyed) {
           const finalRead = poll?.expired
-          verify()
+          verifyThread()
           if (poll?.closed) return
-          const page = await target.history(device, id, cursor)
-          verify()
+          const page = await reader.history(device, id, cursor)
+          verifyThread()
           if (res.destroyed || poll?.closed) return
-          if (cursor) return sendSnapshot(res, page, verify)
+          if (cursor) return sendSnapshot(res, this.#replyImages.attach(device, page, cursor), verifyThread)
           // updatedAt alone misses in-progress text and changes to the queue.
           const revision = digest(JSON.stringify(page))
-          if (revision !== after) return sendSnapshot(res, { ...page, revision }, verify)
+          if (revision !== after) return sendSnapshot(res, {
+            ...this.#replyImages.attach(device, page, cursor), revision,
+          }, verifyThread)
           if (finalRead) return json(res, { unchanged: true, revision })
           await poll.wait()
         }
@@ -429,12 +578,13 @@ export class Gateway extends EventEmitter {
       return json(res, { ok: true })
     }
     const action = path.slice('/api/'.length)
-    const result = await target.act(device, action, data)
+    const writer = resolveTarget(data.threadId)
+    const result = await writer.act(device, action, data)
     if (action === 'send') {
       // This interval is part of the phone's acknowledgement time. Use a
       // duration, never subtract clocks from two different devices.
       const serverMs = Math.round(performance.now() - receivedAt)
-      const route = device.guest ? 'guest' : result.queued ? 'queue' : 'direct'
+      const route = writer === this.workbuddy ? 'workbuddy' : device.guest ? 'guest' : result.queued ? 'queue' : 'direct'
       this.audit(action, device, { serverMs, route })
       return json(res, { ...result, serverMs })
     }
@@ -443,8 +593,11 @@ export class Gateway extends EventEmitter {
   }
 
   close() {
+    this.peers?.close()
+    this.files.close()
     for (const poll of this.#polls) poll.close()
     this.bridge.stopWatching?.()
+    this.workbuddy?.close()
     this.guests?.close()
     clearInterval(this.expiry)
     clearInterval(this.ping)

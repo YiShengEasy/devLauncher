@@ -56,6 +56,19 @@ describe("clipboardPanelModel", () => {
     expect(filterClipboardEntries(entries, "   ")).toEqual(entries);
   });
 
+  it("finds favorite notes even on history entries and filters unrelated favorite images", () => {
+    const entries: ClipboardEntry[] = [
+      textEntry("a", "npm run build"), imageEntry("b"), imageEntry("c"),
+      { id: "d", kind: "files", paths: ["/demo/info.pdf"] },
+    ];
+    const notes = ["发布前检查", "登录页 Demo", "", "交付清单"];
+    const saved = new Map(entries.map((entry, i) => [entry.id, { ...entry, note: notes[i] }]));
+    for (const [term, id] of [["检查", "a"], ["build", "a"], ["登录页 dEMO", "b"], ["清单", "d"], ["info", "d"]]) {
+      expect(filterClipboardEntries(entries, term, saved).map(entry => entry.id)).toEqual([id]);
+    }
+    expect(clipboardEntryPreview(saved.get("a")!)).toBe("npm run build");
+  });
+
   it("derives text titles from the first non-empty line", () => {
     expect(clipboardEntryTitle(textEntry("a", "\n\n  npm run dev\nsecond line"))).toBe("npm run dev");
   });

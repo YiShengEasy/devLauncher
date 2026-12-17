@@ -11,10 +11,26 @@ const allowed = (device, cwd) => !device.projects.length || device.projects.incl
 const conflict = '任务状态已变化，请刷新后重试'
 const missing = '会话不存在或未授权'
 
+// Keep account identifiers, billing details and other model pools off the phone.
+function codexWindows(response) {
+  const pool = response?.rateLimitsByLimitId?.codex ?? response?.rateLimits
+  if (!pool || (pool.limitId && pool.limitId !== 'codex')) return []
+  return [pool.primary, pool.secondary].flatMap(window => {
+    const { usedPercent, windowDurationMins: minutes, resetsAt } = window ?? {}
+    if (!Number.isFinite(usedPercent) || usedPercent < 0 ||
+        !Number.isSafeInteger(minutes) || minutes <= 0) return []
+    const resetAt = Number.isSafeInteger(resetsAt) && resetsAt > 0 && resetsAt < 8640000000000
+      ? resetsAt * 1000 : undefined
+    if (resetAt && resetAt <= Date.now()) return []
+    return [{ minutes, remaining: Math.max(0, 100 - Math.round(usedPercent)), resetAt }]
+  })
+}
+
 // All browser operations go through a scoped projection. The RPC transport,
 // request IDs, capabilities and local paths are never supplied by a client.
 export class Bridge extends EventEmitter {
   #watching = new Map()
+  #quota
   sessions = new Map()
   writers = new Set()
   // Short-lived display metadata while the disk index catches up. Keeping a
@@ -139,7 +155,25 @@ export class Bridge extends EventEmitter {
     return this
   }
 
+  // A separate read keeps slow or unsupported account RPCs off the chat path.
+  async quota() {
+    if (!this.#quota || Date.now() >= this.#quota.until) {
+      const request = this.rpc.call('account/rateLimits/read', {}, 8000)
+        .then(codexWindows).catch(() => [])
+      this.#quota = { request, until: Date.now() + 15000 }
+    }
+    const cached = this.#quota
+    const windows = await cached.request
+    if (cached !== this.#quota) return []
+    return windows.filter(w => !w.resetAt || w.resetAt > Date.now())
+  }
+
   onEvent({ method, params: p }) {
+    if (method === 'account/rateLimits/updated' && this.#quota) this.#quota.until = 0
+    if (method === 'account/updated') {
+      this.#quota = undefined
+      return
+    }
     const id = p?.threadId
     if (!id) return
     if (method === 'thread/queue/changed') return this.emit('change')

@@ -1,7 +1,11 @@
+import { remoteFetch, type Route } from "./transport";
+
 export type Status = "idle" | "active" | "waiting" | "completed" | "failed" | "interrupted" | "unknown";
 export type Project = { cwd: string; name: string };
 export type Thread = {
   id: string;
+  provider?: "workbuddy";
+  writeVersion?: string;
   title: string;
   cwd: string;
   projectCwd: string;
@@ -27,17 +31,25 @@ export type Prompt = {
   }[];
 };
 export type Snapshot = {
+  transport?: Route;
+  files?: { library: boolean; folders: boolean; upload: boolean; version: string };
   identity: string;
+  canReadQuota?: boolean;
   guest?: boolean;
   host: string;
   mode: "shared" | "local";
   readOnly: boolean;
   projects: Project[];
   threads: Thread[];
+  workbuddy?: { projects: Project[]; threads: Thread[]; ready: boolean; error?: string };
   models: { id: string; name: string; efforts: string[] }[];
   requests: Prompt[];
 };
+export const workBuddyLogin = "请在 Mac 上打开「Codex 远程访问」，点击「登录 CodeBuddy」，完成后刷新。";
+export type ReplyImage = { ref: string; alt: string };
 export type Item = {
+  incomplete?: boolean;
+  images?: ReplyImage[];
   id: string;
   userMessageId?: string;
   kind: "user" | "assistant" | "command" | "tool" | "file" | "error" | "info";
@@ -68,7 +80,7 @@ export class ThreadUnavailable extends Error {}
 
 export async function api<T>(path: string, body?: object, identity?: string, readSignal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(45000);
-  const response = await fetch("/api/" + path, {
+  const response = await remoteFetch(path, identity, {
     cache: "no-store",
     credentials: "same-origin",
     redirect: "error",

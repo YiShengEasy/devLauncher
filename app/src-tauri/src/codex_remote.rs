@@ -62,6 +62,18 @@ pub enum Request {
     CancelPair,
     GuestPair {},
     CancelGuestPair {},
+    Workbuddy {
+        id: String,
+        enabled: bool,
+    },
+    Files {
+        id: String,
+        library: bool,
+        folders: Vec<String>,
+        upload: bool,
+    },
+    #[cfg(target_os = "macos")]
+    WorkbuddyLogin {},
     Revoke {
         id: String,
     },
@@ -85,6 +97,17 @@ impl Request {
             Self::CancelPair => Some(json!({"action":"cancelPair"})),
             Self::GuestPair {} => Some(json!({"action":"guestPair"})),
             Self::CancelGuestPair {} => Some(json!({"action":"cancelGuestPair"})),
+            Self::Workbuddy { id, enabled } => {
+                Some(json!({"action":"workbuddy","id":id,"enabled":enabled}))
+            }
+            Self::Files {
+                id,
+                library,
+                folders,
+                upload,
+            } => Some(json!({
+                "action":"files", "id":id, "library":library, "folders":folders, "upload":upload
+            })),
             Self::Revoke { id } => Some(json!({"action":"revoke","id":id})),
             _ => None,
         }
@@ -117,6 +140,20 @@ fn service_base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
             .map_err(|err| err.to_string())?
             .join("codex-remote"))
     }
+}
+
+#[cfg(target_os = "macos")]
+fn workbuddy_login_script(base: &Path) -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let script = base.join("登录 WorkBuddy.command");
+    let info = script
+        .symlink_metadata()
+        .map_err(|_| "找不到 WorkBuddy 登录脚本，请检查 DevLauncher 版本")?;
+    if !info.is_file() || info.permissions().mode() & 0o111 == 0 {
+        return Err("WorkBuddy 登录脚本不可执行，请检查 DevLauncher 安装".into());
+    }
+    Ok(script)
 }
 
 fn executable(name: &str) -> Result<PathBuf, String> {
@@ -371,6 +408,15 @@ pub async fn codex_remote_control(
         .map_err(|e| e.to_string())?
         .join("codex-remote");
     match request {
+        #[cfg(target_os = "macos")]
+        Request::WorkbuddyLogin {} => {
+            // The trusted desktop window may only open this bundled script.
+            // Login never traverses the phone API or background control socket.
+            let script = workbuddy_login_script(&service_base(&app)?)?;
+            open::with(script, "/System/Applications/Utilities/Terminal.app")
+                .map_err(|e| format!("无法打开 WorkBuddy 登录终端，{e}"))?;
+            return Ok(Value::Null);
+        }
         Request::Certificate { ip } => {
             return tauri::async_runtime::spawn_blocking(move || lan::generate(&storage, &ip))
                 .await
@@ -435,6 +481,8 @@ pub async fn codex_remote_control(
         | Request::CancelPair
         | Request::GuestPair {}
         | Request::CancelGuestPair {}
+        | Request::Workbuddy { .. }
+        | Request::Files { .. }
         | Request::Revoke { .. }
         | Request::Refresh => {
             let message = if matches!(request, Request::Refresh) {
@@ -476,7 +524,13 @@ mod tests {
     fn only_settings_and_the_builtin_can_manage_remote_access() {
         assert!(can_manage_remote("main"));
         assert!(can_manage_remote("codexremote"));
-        for label in ["search", "plugin-host", "operations", "codexremote-preview"] {
+        for label in [
+            "search",
+            "plugin-host",
+            "operations",
+            "codexremote-preview",
+            "codexshared",
+        ] {
             assert!(!can_manage_remote(label), "{label}");
         }
     }
@@ -499,6 +553,75 @@ mod tests {
                 assert!(serde_json::from_value::<Request>(invalid).is_err());
             }
         }
+    }
+
+    #[test]
+    fn file_access_requires_one_device_and_an_explicit_scope() {
+        for packet in [
+            json!({"action":"files","id":"phone","library":true,"folders":["/项目"],"upload":false}),
+            json!({"action":"files","id":"phone","library":false,"folders":[],"upload":true}),
+            json!({"action":"files","id":"phone","library":false,"folders":[],"upload":false}),
+        ] {
+            let request = serde_json::from_value::<Request>(packet.clone()).unwrap();
+            assert_eq!(request.message(), Some(packet));
+        }
+        let packet =
+            json!({"action":"files","id":"phone","library":true,"folders":[],"upload":true});
+        for field in ["id", "library", "folders", "upload"] {
+            let mut invalid = packet.clone();
+            invalid.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<Request>(invalid).is_err());
+        }
+        for (key, value) in [
+            ("folders", json!([false])),
+            ("upload", json!("true")),
+            ("readOnly", json!(false)),
+            ("inbox", json!("/tmp")),
+        ] {
+            let mut invalid = packet.clone();
+            invalid[key] = value;
+            assert!(serde_json::from_value::<Request>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn workbuddy_permission_only_targets_one_paired_device() {
+        for enabled in [false, true] {
+            let packet = json!({"action":"workbuddy","id":"phone","enabled":enabled});
+            let request = serde_json::from_value::<Request>(packet.clone()).unwrap();
+            assert_eq!(request.message(), Some(packet));
+        }
+        for packet in [
+            json!({"action":"workbuddy","enabled":true}),
+            json!({"action":"workbuddy","id":"phone","enabled":"true"}),
+            json!({"action":"workbuddy","id":"phone","enabled":true,"readOnly":false}),
+        ] {
+            assert!(serde_json::from_value::<Request>(packet).is_err());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn workbuddy_login_is_local_and_only_accepts_the_fixed_executable() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let packet = json!({"action":"workbuddyLogin"});
+        let request = serde_json::from_value::<Request>(packet).unwrap();
+        assert!(request.message().is_none());
+        assert!(serde_json::from_value::<Request>(
+            json!({"action":"workbuddyLogin","path":"/tmp/other.command"})
+        )
+        .is_err());
+        let base = tempfile::tempdir().unwrap();
+        let path = base.path().join("登录 WorkBuddy.command");
+        assert!(workbuddy_login_script(base.path()).is_err());
+        symlink("/bin/sh", &path).unwrap();
+        assert!(workbuddy_login_script(base.path()).is_err());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert!(workbuddy_login_script(base.path()).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(workbuddy_login_script(base.path()).unwrap(), path);
     }
 
     #[test]

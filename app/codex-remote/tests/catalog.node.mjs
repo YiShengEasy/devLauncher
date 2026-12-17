@@ -154,6 +154,28 @@ test("handles a lagging projection, partial final record and stale events outsid
   assert.equal(readCatalog(home).threads.find(x => x.id === "running").turnId, "new");
 });
 
+test("late command exits cannot revive a finished turn or take over a newer one", t => {
+  const { home, add, turn } = fixture(t);
+  const event = (type, turn_id, item) => JSON.stringify({ type: "event_msg", payload: { type, turn_id, item } }) + "\n";
+  const exits = event("item_completed", "old", { type: "CommandExecution", status: "failed", exit_code: -1 }) +
+    event("item_completed", "older", { type: "CommandExecution", status: "completed", exit_code: 0 });
+  for (const [id, type, expected] of [
+    ["done", "task_complete", "completed"], ["stop", "turn_aborted", "interrupted"],
+    ["run", "task_started", "active"], ["ask", "request_user_input", "waiting"],
+  ]) {
+    const file = add(id);
+    turn(id, "interrupted");
+    writeFileSync(file, event(type, "latest") + exits);
+    const [thread] = readCatalog(home, { threadId: id }).threads;
+    assert.equal(thread.status, expected);
+    assert.equal(thread.turnId, ["active", "waiting"].includes(expected) ? "latest" : undefined);
+  }
+  const file = add("indexed");
+  turn("indexed", "completed");
+  writeFileSync(file, exits);
+  assert.equal(readCatalog(home, { threadId: "indexed" }).threads[0].status, "completed");
+});
+
 test("external rollout watches are private, scoped, multiplexed and released on revoke or shutdown", async t => {
   const { home, root, blank, add, turn } = fixture(t);
   const files = ["first", "second", "denied"].map(id => {

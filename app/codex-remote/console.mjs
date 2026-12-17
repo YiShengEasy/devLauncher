@@ -59,7 +59,9 @@ async function run() {
       await request({ action: 'status' })
       return { instance, url: state.url, mode: state.mode, projects: state.projects.length, devices: state.devices,
         background, frp: proxy.status, activeTasks: state.activeTasks, pairing: !!state.pair,
-        guestSupported: state.guestSupported === true, guestPairing: !!state.guestPair }
+        guestSupported: state.guestSupported === true, guestPairing: !!state.guestPair,
+        filesSupported: state.filesSupported === true,
+        workbuddySupported: state.workbuddySupported === true, workbuddyReady: state.workbuddyReady === true }
     }
     if (cmd.action === 'desktop') {
       const p = cmd.request
@@ -74,6 +76,12 @@ async function run() {
         case 'guestPair':
         case 'cancelGuestPair': await request({ action: p.action }); break
         case 'revoke': await request({ action: 'revoke', id: p.id }); break
+        case 'files':
+          await request({ action: 'files', id: p.id, library: p.library, folders: p.folders, upload: p.upload })
+          break
+        case 'workbuddy':
+          await request({ action: 'workbuddy', id: p.id, enabled: p.enabled })
+          break
         default: throw Error('未知桌面操作')
       }
       return snapshot()

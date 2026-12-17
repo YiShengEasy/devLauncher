@@ -30,8 +30,9 @@ describe("RDP frontend model", () => {
     expect(hostAvailabilityMessage("unsupported_wayland")).toContain("Wayland");
   });
 
-  it("labels the legacy transport as compatibility mode", () => {
-    expect(transportLabel("websocket_jpeg")).toBe("兼容模式");
+  it("points macOS users to browser sharing", () => {
+    expect(hostAvailabilityMessage("macos_host_phase_2")).toContain("共享本机");
+    expect(transportLabel("websocket_jpeg")).toBe("浏览器远控");
   });
 
   it("hides credentials when the RDP host is stopped", () => {
