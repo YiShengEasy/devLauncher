@@ -3,7 +3,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--theme-bg-solid, #101622);
-  color-scheme: dark;
+  color-scheme: var(--dl-color-scheme, dark);
   padding: 20px clamp(20px, 4vw, 42px);
 }
 .codex-remote-window .codex-remote {
@@ -29,7 +29,7 @@
 .codex-remote-window .cr-with-qr { gap: clamp(20px, 4vw, 40px); }
 .codex-remote-window .cr-instructions { gap: 8px; }
 .codex-remote-window .cr-instructions strong { font-size: 18px; }
-.codex-remote-window .cr-address code { color: #bbd8ff; font-size: 13px; }
+.codex-remote-window .cr-address code { color: var(--dl-focus); font-size: 13px; }
 .codex-remote-window .cr-code code { font-size: 18px; }
 .codex-remote-window .cr-pair-actions { padding-top: 2px; }
 .codex-remote-window .cr-devices { padding-block: 16px 4px; }

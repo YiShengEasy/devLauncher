@@ -22,7 +22,7 @@ interface RawPetConfig {
 interface RawConfig {
   pages: RawPage[];
   macCtrlShortcuts?: boolean;
-  theme?: Partial<Omit<ThemeConfig, "iconSkin">> & { iconSkin?: string };
+  theme?: Partial<Omit<ThemeConfig, "iconSkin" | "keyboardSkin">> & { iconSkin?: string; keyboardSkin?: string };
   pet?: RawPetConfig;
   widget?: WidgetConfig;
   schemaVersion?: number;
@@ -49,10 +49,15 @@ function normalizePetConfig(pet?: RawPetConfig): PetConfig {
 }
 
 export function normalizeTheme(theme?: RawConfig["theme"]): ThemeConfig {
+  const opacity = theme?.keycapOpacity ?? DEFAULT_THEME.keycapOpacity;
   return {
     ...DEFAULT_THEME,
     ...theme,
     iconSkin: theme?.iconSkin === "classic" ? "classic" : DEFAULT_THEME.iconSkin,
+    keyboardSkin: theme?.keyboardSkin === "silver" || theme?.keyboardSkin === "graphite"
+      ? theme.keyboardSkin : DEFAULT_THEME.keyboardSkin,
+    keycapOpacity: Number.isFinite(opacity)
+      ? Math.max(35, Math.min(100, Math.round(opacity))) : DEFAULT_THEME.keycapOpacity,
   };
 }
 

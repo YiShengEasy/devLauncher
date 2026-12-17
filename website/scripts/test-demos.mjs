@@ -33,6 +33,22 @@ async function load(width, touch = false) {
   return page;
 }
 
+async function checkThemes(page) {
+  const cap = page.locator('#pad [data-key="W"]');
+  const face = () => cap.evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.equal(await face(), 'rgb(246, 246, 246)');
+  await page.click('#pad [data-key="U"]');
+  await page.click('[data-skin="graphite"]');
+  assert(await page.isVisible('#binding'));
+  assert.equal(await face(), 'rgb(52, 56, 66)');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.reload();
+  assert.equal(await face(), 'rgb(52, 56, 66)');
+  assert.equal(await page.getAttribute('[data-skin="graphite"]','aria-pressed'), 'true');
+  await page.click('[data-skin="silver"]');
+  assert.equal(await face(), 'rgb(246, 246, 246)');
+}
+
 async function tourControls() {
   const page = await load(1280);
   const click = selector => page.click(selector);
@@ -265,6 +281,7 @@ async function demo(touch) {
 try {
   for (const width of [320,768,834,1024]) {
     const p = await load(width);
+    await checkThemes(p);
     await p.close();
   }
   await tourControls();

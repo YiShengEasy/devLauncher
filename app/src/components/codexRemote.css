@@ -1,5 +1,5 @@
 .codex-remote {
-  --cr-line: rgba(255,255,255,.14);
+  --cr-line: var(--dl-border);
   display: grid;
   gap: 12px;
   grid-template-columns: minmax(0,1fr);
@@ -8,7 +8,7 @@
   color: var(--dl-text);
   overflow-wrap: anywhere;
 }
-.codex-remote p, .codex-remote small { display: block; color: rgba(255,255,255,.7); }
+.codex-remote p, .codex-remote small { display: block; color: var(--dl-muted); }
 .codex-remote strong { font-size: var(--dl-font-size); }
 .codex-remote code {
   display: block;
@@ -16,9 +16,9 @@
   -webkit-user-select: text;
   font: var(--dl-font-size-sm)/1.6 var(--dl-mono);
 }
-.codex-remote p code { display: inline; color: white; }
-.codex-remote .cr-ok { color: #86e4c5; }
-.codex-remote .cr-error { color: #ffaaa6; }
+.codex-remote p code { display: inline; color: var(--dl-text); }
+.codex-remote .cr-ok { color: var(--dl-success); }
+.codex-remote .cr-error { color: var(--dl-danger); }
 .codex-remote input:not([type=checkbox]) { flex: 1; min-width: 0; }
 .codex-remote fieldset, .codex-remote details[open] {
   min-width: 0;
@@ -26,7 +26,7 @@
   display: grid;
   gap: 10px;
 }
-.codex-remote summary { cursor: pointer; color: #b2d3ff; }
+.codex-remote summary { cursor: pointer; color: var(--dl-focus); }
 .codex-remote details[open] > * + * { margin-top: 8px; }
 .cr-top, .cr-row, .cr-check { display: flex; align-items: center; gap: 8px; }
 .cr-top { justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--cr-line); }
@@ -34,7 +34,7 @@
 .cr-background .cr-top > div:first-child { min-width: 0; }
 .cr-service-actions { flex-shrink: 0; }
 .cr-tunnel { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
-.cr-tunnel span + span { color: rgba(255,255,255,.7); }
+.cr-tunnel span + span { color: var(--dl-muted); }
 .cr-tunnel p { width: 100%; }
 .cr-row label[for] { width: 82px; flex-shrink: 0; }
 .cr-tabs { display: flex; gap: 4px; }
@@ -53,7 +53,7 @@
 .cr-address > span:empty { display: none; }
 .cr-code { padding-top: 6px; }
 .cr-code code { font-size: 15px; letter-spacing: 2px; font-weight: 600; }
-.cr-grant time { font-variant-numeric: tabular-nums; color: rgba(255,255,255,.74); }
+.cr-grant time { font-variant-numeric: tabular-nums; color: var(--dl-muted); }
 .cr-pair-actions { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 8px; }
 .cr-pair-actions summary { line-height: 30px; }
 .cr-permissions { max-width: 420px; }

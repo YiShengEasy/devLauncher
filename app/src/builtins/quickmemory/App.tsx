@@ -33,6 +33,11 @@ import {
 import { loadQuickMemoryData, saveQuickMemoryData } from "./storage";
 import { manifest } from "./manifest";
 
+// Category colors are user-defined. Blend their labels with the theme foreground for contrast.
+function categoryInk(accent: string) {
+  return `color-mix(in srgb, var(--dl-text) 70%, ${accent})`;
+}
+
 async function copyText(value: string) {
   await navigator.clipboard.writeText(value);
 }
@@ -55,7 +60,7 @@ const dialogTitleStyle: CSSProperties = {
 
 const dialogErrorStyle: CSSProperties = {
   fontSize: 12,
-  color: "#fca5a5",
+  color: "var(--dl-danger)",
 };
 
 const dialogActionsStyle: CSSProperties = {
@@ -434,7 +439,7 @@ export function QuickMemoryApp() {
           minHeight: 116,
           borderRadius: 8,
           border: `1px solid ${activeMeta.accent}`,
-          background: "rgba(15,23,42,0.96)",
+          background: "var(--dl-surface)",
           padding: 9,
           display: "grid",
           gridTemplateRows: "auto auto 1fr auto",
@@ -447,15 +452,15 @@ export function QuickMemoryApp() {
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {item.title}
           </span>
           <span
             style={{
               fontSize: 10,
-              color: item.kind === "command" ? "#bae6fd" : "#fed7aa",
-              border: "1px solid rgba(255,255,255,0.10)",
-              background: "rgba(255,255,255,0.06)",
+              color: item.kind === "command" ? "var(--dl-focus)" : "var(--dl-warning)",
+              border: "1px solid var(--dl-border)",
+              background: "var(--dl-control-bg)",
               borderRadius: 999,
               padding: "2px 6px",
               flexShrink: 0,
@@ -468,9 +473,9 @@ export function QuickMemoryApp() {
           style={{
             minHeight: 30,
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.10)",
-            background: "rgba(3,7,18,0.52)",
-            color: "#e2e8f0",
+            border: "1px solid var(--dl-border)",
+            background: "var(--dl-input-bg)",
+            color: "var(--dl-text)",
             padding: "6px 8px",
             fontFamily: "var(--dl-mono)",
             fontSize: 11,
@@ -480,10 +485,10 @@ export function QuickMemoryApp() {
         >
           {item.value}
         </div>
-        <p style={{ margin: 0, color: "rgba(226,232,240,0.60)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+        <p style={{ margin: 0, color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
           {item.detail}
         </p>
-        <span style={{ fontSize: 10, color: activeMeta.accent }}>拖拽排序</span>
+        <span style={{ fontSize: 10, color: categoryInk(activeMeta.accent) }}>拖拽排序</span>
       </div>
     );
   };
@@ -497,7 +502,7 @@ export function QuickMemoryApp() {
         alignItems: "center",
         justifyContent: "center",
         background: "transparent",
-        color: "#eef2ff",
+        color: "var(--dl-text)",
         overflow: "hidden",
       }}
     >
@@ -524,7 +529,7 @@ export function QuickMemoryApp() {
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 16px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--dl-border)",
             cursor: "move",
           }}
         >
@@ -540,8 +545,8 @@ export function QuickMemoryApp() {
                 display: "grid",
                 placeItems: "center",
                 background: "linear-gradient(135deg, rgba(94,234,212,0.22), rgba(249,115,22,0.20))",
-                border: "1px solid rgba(255,255,255,0.12)",
-                color: "#bffbf0",
+                border: "1px solid var(--dl-border)",
+                color: "var(--dl-text)",
                 fontSize: 12,
                 fontWeight: 800,
               }}
@@ -550,11 +555,11 @@ export function QuickMemoryApp() {
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: 0 }}>{manifest.name}</div>
-              <div style={{ fontSize: 11, color: "rgba(226,232,240,0.56)", marginTop: 2 }}>
+              <div style={{ fontSize: 11, color: "var(--dl-muted)", marginTop: 2 }}>
                 开发常用命令与快捷键速查
               </div>
               {(loadError || saveError) && (
-                <div style={{ fontSize: 11, color: "#fca5a5", marginTop: 2 }}>
+                <div style={{ fontSize: 11, color: "var(--dl-danger)", marginTop: 2 }}>
                   {loadError ? `加载失败：${loadError}` : `保存失败：${saveError}`}
                 </div>
               )}
@@ -591,14 +596,14 @@ export function QuickMemoryApp() {
         <div style={{ display: "grid", gridTemplateColumns: "190px 1fr", minHeight: 0 }}>
           <aside
             style={{
-              borderRight: "1px solid rgba(255,255,255,0.08)",
+              borderRight: "1px solid var(--dl-border)",
               overflowY: "auto",
               padding: 8,
               display: "flex",
               flexDirection: "column",
               gap: 6,
               minHeight: 0,
-              background: "rgba(255,255,255,0.025)",
+              background: "var(--dl-panel)",
             }}
           >
             <Button
@@ -627,9 +632,9 @@ export function QuickMemoryApp() {
                     width: "100%",
                     minHeight: 50,
                     borderRadius: 8,
-                    border: selected ? `1px solid ${category.accent}` : "1px solid rgba(255,255,255,0.07)",
-                    background: selected ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.025)",
-                    color: "#f8fafc",
+                    border: selected ? `1px solid ${category.accent}` : "1px solid var(--dl-border)",
+                    background: selected ? "var(--dl-control-bg)" : "var(--dl-panel)",
+                    color: "var(--dl-text)",
                     cursor: "pointer",
                     padding: "7px 9px",
                     textAlign: "left",
@@ -640,7 +645,7 @@ export function QuickMemoryApp() {
                 >
                   <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <span style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{category.name}</span>
-                    <span style={{ fontSize: 11, color: selected ? category.accent : "rgba(226,232,240,0.42)" }}>
+                    <span style={{ fontSize: 11, color: selected ? categoryInk(category.accent) : "var(--dl-muted)" }}>
                       {count}
                     </span>
                   </span>
@@ -668,7 +673,7 @@ export function QuickMemoryApp() {
                       </Button>
                     </span>
                   )}
-                  <span style={{ fontSize: 10, color: "rgba(226,232,240,0.52)", lineHeight: 1.3 }}>
+                  <span style={{ fontSize: 10, color: "var(--dl-muted)", lineHeight: 1.3 }}>
                     {category.subtitle}
                   </span>
                 </div>
@@ -681,7 +686,7 @@ export function QuickMemoryApp() {
               ref={cardListRef}
               style={{
                 padding: "10px 14px",
-                borderBottom: "1px solid rgba(255,255,255,0.08)",
+                borderBottom: "1px solid var(--dl-border)",
                 display: "grid",
                 gridTemplateColumns: "1fr auto",
                 gap: 10,
@@ -695,7 +700,7 @@ export function QuickMemoryApp() {
                   <span
                     style={{
                       fontSize: 11,
-                      color: activeMeta.accent,
+                      color: categoryInk(activeMeta.accent),
                       border: `1px solid ${activeMeta.accent}55`,
                       borderRadius: 999,
                       padding: "2px 8px",
@@ -705,13 +710,13 @@ export function QuickMemoryApp() {
                     {categoryCount} 条
                   </span>
                 </div>
-                <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(226,232,240,0.58)", lineHeight: 1.35 }}>
+                <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--dl-muted)", lineHeight: 1.35 }}>
                   左侧用于切换分类；中间卡片是速查内容，点击命令或快捷键即可复制。
                 </p>
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 11, color: "rgba(226,232,240,0.42)" }}>
+                <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>
                   {query ? `匹配 ${filteredItems.length} 条` : "拖拽卡片交换排序"}
                 </span>
                 <Button
@@ -754,8 +759,8 @@ export function QuickMemoryApp() {
                   style={{
                     minHeight: 118,
                     borderRadius: 8,
-                    border: dropTarget === item.id ? `1px solid ${activeMeta.accent}` : "1px solid rgba(255,255,255,0.08)",
-                    background: dropTarget === item.id ? `${activeMeta.accent}16` : "rgba(255,255,255,0.045)",
+                    border: dropTarget === item.id ? `1px solid ${activeMeta.accent}` : "1px solid var(--dl-border)",
+                    background: dropTarget === item.id ? `${activeMeta.accent}16` : "var(--dl-panel)",
                     padding: 9,
                     display: "grid",
                     gridTemplateRows: "auto auto 1fr auto",
@@ -769,13 +774,13 @@ export function QuickMemoryApp() {
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                       {item.priority && (
                         <span
                           style={{
                             fontSize: 10,
-                            color: activeMeta.accent,
+                            color: categoryInk(activeMeta.accent),
                             border: `1px solid ${activeMeta.accent}55`,
                             background: `${activeMeta.accent}12`,
                             borderRadius: 999,
@@ -788,9 +793,9 @@ export function QuickMemoryApp() {
                       <span
                         style={{
                           fontSize: 10,
-                          color: item.kind === "command" ? "#bae6fd" : "#fed7aa",
-                          border: "1px solid rgba(255,255,255,0.10)",
-                          background: "rgba(255,255,255,0.06)",
+                          color: item.kind === "command" ? "var(--dl-focus)" : "var(--dl-warning)",
+                          border: "1px solid var(--dl-border)",
+                          background: "var(--dl-control-bg)",
                           borderRadius: 999,
                           padding: "2px 6px",
                         }}
@@ -805,9 +810,9 @@ export function QuickMemoryApp() {
                       width: "100%",
                       minHeight: 30,
                       borderRadius: 8,
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      background: "rgba(3,7,18,0.52)",
-                      color: "#e2e8f0",
+                      border: "1px solid var(--dl-border)",
+                      background: "var(--dl-input-bg)",
+                      color: "var(--dl-text)",
                       padding: "6px 8px",
                       textAlign: "left",
                       fontFamily: "var(--dl-mono)",
@@ -819,7 +824,7 @@ export function QuickMemoryApp() {
                     {item.value}
                   </div>
 
-                  <p style={{ margin: 0, color: "rgba(226,232,240,0.60)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  <p style={{ margin: 0, color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                     {item.detail}
                   </p>
 
@@ -830,8 +835,8 @@ export function QuickMemoryApp() {
                           key={tag}
                           style={{
                             fontSize: 10,
-                            color: "rgba(226,232,240,0.50)",
-                            border: "1px solid rgba(255,255,255,0.08)",
+                            color: "var(--dl-muted)",
+                            border: "1px solid var(--dl-border)",
                             borderRadius: 999,
                             padding: "1px 5px",
                           }}
@@ -864,7 +869,7 @@ export function QuickMemoryApp() {
                         </Button>
                       </span>
                     )}
-                    <span style={{ fontSize: 10, color: copiedId === item.id ? activeMeta.accent : "rgba(226,232,240,0.38)", flexShrink: 0 }}>
+                    <span style={{ fontSize: 10, color: copiedId === item.id ? categoryInk(activeMeta.accent) : "var(--dl-muted)", flexShrink: 0 }}>
                       {copiedId === item.id ? "已复制" : `复制 ${copyCounts[item.id] ?? 0} 次`}
                     </span>
                   </div>
@@ -877,10 +882,10 @@ export function QuickMemoryApp() {
                     gridColumn: "1 / -1",
                     height: 220,
                     borderRadius: 8,
-                    border: "1px dashed rgba(255,255,255,0.12)",
+                    border: "1px dashed var(--dl-border)",
                     display: "grid",
                     placeItems: "center",
-                    color: "rgba(226,232,240,0.46)",
+                    color: "var(--dl-muted)",
                     fontSize: 13,
                   }}
                 >
@@ -965,7 +970,7 @@ export function QuickMemoryApp() {
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, tagsText: event.target.value }))}
                       placeholder="标签，用逗号或空格分隔"
                     />
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "rgba(226,232,240,0.72)" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--dl-text)" }}>
                       <Input
                         type="checkbox"
                         checked={itemDraft.priority}

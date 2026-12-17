@@ -6,7 +6,7 @@ const previewStyle: CSSProperties = {
   height: "100%",
   minHeight: 0,
   overflow: "auto",
-  color: "rgba(248,250,252,0.92)",
+  color: "var(--dl-text)",
   fontSize: "var(--dl-font-size)",
   lineHeight: 1.58,
   overflowWrap: "anywhere",
@@ -15,7 +15,7 @@ const previewStyle: CSSProperties = {
 const codeStyle: CSSProperties = {
   padding: "2px 5px",
   borderRadius: 5,
-  background: "rgba(7,12,22,0.34)",
+  background: "var(--dl-input-bg)",
   fontFamily: "var(--dl-mono, ui-monospace, monospace)",
   fontSize: "0.9em",
 };
@@ -65,9 +65,9 @@ export function MarkdownPreview({
               style={{
                 margin: "8px 0 10px",
                 padding: "4px 10px",
-                borderLeft: "3px solid rgba(116,166,255,0.72)",
-                color: "rgba(226,232,240,0.76)",
-                background: "rgba(82,125,190,0.10)",
+                borderLeft: "3px solid var(--dl-focus)",
+                color: "var(--dl-text)",
+                background: "var(--dl-highlight)",
               }}
             >
               {children}
@@ -80,8 +80,8 @@ export function MarkdownPreview({
                 padding: 10,
                 overflow: "auto",
                 borderRadius: 8,
-                background: "rgba(7,12,22,0.48)",
-                border: "1px solid rgba(255,255,255,0.09)",
+                background: "var(--dl-input-bg)",
+                border: "1px solid var(--dl-border)",
                 fontSize: "var(--dl-font-size-sm)",
                 lineHeight: 1.5,
               }}
@@ -99,7 +99,7 @@ export function MarkdownPreview({
               href={href}
               target="_blank"
               rel="noreferrer"
-              style={{ color: "#9bc1ff", textDecoration: "underline" }}
+              style={{ color: "var(--dl-focus)", textDecoration: "underline" }}
             >
               {children}
             </a>
@@ -110,12 +110,12 @@ export function MarkdownPreview({
             </div>
           ),
           th: ({ children }) => (
-            <th style={{ padding: "6px 8px", border: "1px solid rgba(255,255,255,0.16)", textAlign: "left" }}>{children}</th>
+            <th style={{ padding: "6px 8px", border: "1px solid var(--dl-border)", textAlign: "left" }}>{children}</th>
           ),
           td: ({ children }) => (
-            <td style={{ padding: "6px 8px", border: "1px solid rgba(255,255,255,0.12)" }}>{children}</td>
+            <td style={{ padding: "6px 8px", border: "1px solid var(--dl-border)" }}>{children}</td>
           ),
-          hr: () => <hr style={{ border: 0, borderTop: "1px solid rgba(255,255,255,0.16)", margin: "12px 0" }} />,
+          hr: () => <hr style={{ border: 0, borderTop: "1px solid var(--dl-border)", margin: "12px 0" }} />,
         }}
       >
         {content}

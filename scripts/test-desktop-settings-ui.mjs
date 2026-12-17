@@ -21,12 +21,12 @@ try {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     const label = new URLSearchParams(location.search).get("view") || "main";
-    let config = JSON.parse(localStorage.getItem("demo") ?? '{"pages":[{"name":"开发","keys":{}}]}');
+    let config = JSON.parse(localStorage.getItem("demo") ?? '{"pages":[{"name":"开发","keys":{}},{"name":"网站","keys":{}}]}');
     let snapshot = { tokens: [{ id: "a", name: "演示账号" }], revision: "1" };
     const callbacks = new Map();
     let sequence = 0;
     let restoreHandler, settingsHandler, themeHandler;
-    window.switchSkin = iconSkin => callbacks.get(themeHandler)({ event: "theme-config-changed", payload: { iconSkin } });
+    window.switchTheme = payload => callbacks.get(themeHandler)({ event: "theme-config-changed", payload });
     window.openAccounts = () => callbacks.get(settingsHandler)({event: "open-settings", payload: "webaccounts"});
     window.restoreTokens = () => {
       snapshot = { tokens: [{ id: "cloud", name: "云端账号" }], revision: "restored" };
@@ -59,7 +59,10 @@ try {
             config = structuredClone(args.config);
             localStorage.setItem("demo", JSON.stringify(config));
             return config;
-          case "set_keyboard_scale": window.scales.push(args.scale); return;
+          case "set_keyboard_scale":
+            window.scales.push(args.scale);
+            window.keyboardSkin = args.keyboardSkin;
+            return;
           case "load_totp_tokens": return structuredClone(snapshot);
           case "totp_codes": return { step: Math.floor(Date.now() / 30000), codes: { a: "123456", local: "345678", cloud: "654321" } };
           case "change_totp_tokens": {
@@ -78,6 +81,45 @@ try {
     };
   });
   const button = name => page.getByRole("button", { name, exact: true });
+  const checkSurface = async (selector, skin) => {
+    await page.locator('html[data-keyboard-skin="' + skin + '"] ' + selector).first().waitFor();
+    const [bg, text] = await page.locator(selector).first().evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.color];
+    });
+    assert.deepEqual([bg, text], skin === "silver"
+      ? ["rgb(237, 237, 237)", "rgb(37, 37, 37)"]
+      : ["rgb(37, 41, 50)", "rgb(241, 244, 249)"], selector + " " + skin);
+  };
+  const checkPageFeedback = async () => {
+    const target = page.locator('.keyboard-key[data-key="A"]');
+    const iconBounds = () => target.locator(".launcher-icon").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    const initialIcons = await iconBounds();
+    const surface = () => target.evaluate(el => {
+      const key = getComputedStyle(el);
+      const layer = getComputedStyle(el, "::before");
+      return { border: key.borderColor, rim: layer.borderWidth, face: key.backgroundColor, tint: layer.backgroundColor };
+    });
+    await page.mouse.move(2, 2);
+    const idle = await surface();
+    await target.hover();
+    await target.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));
+    const over = await surface();
+    assert.equal(over.border, idle.border);
+    assert.equal(over.rim, "0px");
+    assert.notDeepEqual(over, idle);
+    await button("网站").hover();
+    assert.deepEqual(await surface(), idle);
+    await button("网站").click();
+    await page.mouse.move(2, 2);
+    assert.equal(await button("网站").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".keyboard-pages button:focus").count(), 0);
+    await page.keyboard.press("Tab");
+    assert.equal(await button("开发").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await iconBounds(), initialIcons);
+    assert.equal(await page.locator('.keyboard-pages [aria-pressed="false"]:focus-visible').count(), 0);
+    assert.equal(await page.locator('.keyboard-key[data-hover="true"]').count(), 0);
+  };
   const shot = async name => {
     if (process.env.LAUNCHER_PREVIEWS_DIR) await page.screenshot({
       path: resolve(process.env.LAUNCHER_PREVIEWS_DIR, name + ".png"), animations: "disabled",
@@ -108,6 +150,7 @@ try {
     assert.equal(await target.evaluate(el => getComputedStyle(el).filter), "none", name + " changed filter");
   }
   console.log("PASS stable keyboard toolbar and key edges on hover");
+  await checkPageFeedback();
   const pin = button("置顶");
   const settingsBox = await button("设置").boundingBox();
   const pinBox = await pin.boundingBox();
@@ -164,6 +207,113 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.demo).theme.bgColor), "#17130f");
   await shot("minimal-settings");
   console.log("PASS default skin, switching, independent theme preset and reload");
+  await size.getByRole("button", { name: "标准" }).click();
+  await button("实体键帽 · 雾银").click();
+  await page.waitForFunction(() => window.keyboardSkin === "silver");
+  await page.setViewportSize({ width: 984, height: 490 });
+  const opacity = page.getByRole("slider", { name: "面板不透明度" });
+  assert.equal(await opacity.inputValue(), "88");
+  await checkSurface(".theme-dialog-surface", "silver");
+  await shot("keycap-settings");
+  const opacityBox = await opacity.boundingBox();
+  const saves = await page.evaluate(() => window.saves);
+  await page.mouse.move(opacityBox.x + opacityBox.width * .5, opacityBox.y + opacityBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(opacityBox.x + opacityBox.width * .72, opacityBox.y + opacityBox.height / 2, { steps: 10 });
+  assert.equal(await page.evaluate(() => window.saves), saves);
+  await page.mouse.up();
+  await page.waitForFunction(n => window.saves === n + 1, saves);
+  const savedOpacity = await opacity.inputValue();
+  assert.notEqual(savedOpacity, "88");
+  await page.evaluate(() => {
+    const config = JSON.parse(localStorage.demo);
+    config.pages[0].keys = {
+      A: { type: "builtin", name: "快捷记忆", feature: "quickmemory" },
+      D: { type: "builtin", name: "JSON 助手", feature: "json" },
+      Q: { type: "builtin", name: "动态口令", feature: "totp" },
+      W: { type: "folder", name: "项目", target: "/demo" },
+      E: { type: "builtin", name: "截图", feature: "screenshot" },
+      R: { type: "builtin", name: "录屏", feature: "screenrecord" },
+      C: { type: "builtin", name: "剪贴板", feature: "clipboard" },
+      F: { type: "app", name: "应用", target: "Demo.app", icon: "/devlauncher-icon.png" },
+    };
+    localStorage.demo = JSON.stringify(config);
+  });
+  await page.reload();
+  const key = id => page.locator('.keyboard-key[data-key="' + id + '"]');
+  const icons = page.locator(".keyboard-key .launcher-icon");
+  const positions = () => icons.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  for (const skin of ["silver", "graphite"]) {
+    await page.locator('.keyboard-shell[data-keycap="' + skin + '"]').waitFor();
+    await key("F").locator('img[src="/devlauncher-icon.png"]').waitFor();
+    await page.mouse.move(2, 2);
+    await page.waitForFunction(() => {
+      const shell = document.querySelector(".keyboard-shell");
+      return shell.style.opacity === "1" && new DOMMatrix(getComputedStyle(shell).transform).isIdentity;
+    });
+    await shot("keycap-" + skin);
+    await checkPageFeedback();
+    await key("S").click();
+    await checkSurface(".binding-dialog", skin);
+    await page.waitForFunction(() => document.querySelector(".binding-dialog")?.style.opacity === "1");
+    await shot("binding-" + skin);
+    await page.keyboard.press("Escape");
+    await page.locator(".binding-dialog").waitFor({ state: "detached" });
+    assert.equal(await icons.count(), 8);
+    const before = await positions();
+    const bounds = await key("A").boundingBox();
+    assert.ok(Math.abs(bounds.width - 84) < 1 && Math.abs(bounds.height - 80) < 1);
+    for (const id of ["A", "F", "D", "S"]) {
+      await key(id).hover();
+      assert.equal(await key(id).getAttribute("data-hover"), "true");
+      assert.deepEqual(await positions(), before);
+      assert.ok(await icons.evaluateAll(nodes => nodes.every(n => !n.getAnimations({ subtree: true }).length)));
+      assert.equal(await key(id).evaluate(el => getComputedStyle(el).filter), "none");
+      assert.equal(await key(id).evaluate(el => getComputedStyle(el).transform), "none");
+    }
+    await page.keyboard.down("s");
+    assert.equal(await key("S").getAttribute("data-pressed"), "true");
+    assert.deepEqual(await positions(), before);
+    await page.keyboard.up("s");
+    assert.equal(await key("S").getAttribute("data-pressed"), null);
+    await key("A").hover();
+    await page.mouse.down();
+    assert.deepEqual(await positions(), before);
+    await key("D").hover();
+    await page.locator('.keyboard-ghost[data-keycap="' + skin + '"]').waitFor();
+    await page.mouse.up();
+    await key("D").locator('[data-glyph="' + (skin === "silver" ? "quickmemory" : "json") + '"]').waitFor();
+    await button("设置").click();
+    await checkSurface(".theme-dialog-surface", skin);
+    assert.equal(await opacity.inputValue(), savedOpacity);
+    if (skin === "silver") {
+      await button("实体键帽 · 石墨").click();
+      await page.waitForFunction(() => window.keyboardSkin === "graphite");
+      await button("关闭设置").click();
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 840, height: 420 });
+  await classic.click();
+  const labels = page.getByRole("switch", { name: "显示图标下方的名称" });
+  await labels.click();
+  await button("关闭设置").click();
+  await key("A").hover();
+  assert.equal(await page.locator(".keyboard-key .key-name, .keyboard-key .minimal-icon").count(), 0);
+  assert.ok(await key("A").evaluate(el => parseFloat(getComputedStyle(el, "::before").transitionDuration) <= .001));
+  await shot("keycap-compact");
+  await button("设置").click();
+  await minimal.click();
+  await labels.click();
+  await button("原版").click();
+  await page.waitForFunction(() => window.keyboardSkin === "original");
+  assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).getPropertyValue("--theme-bg-solid")), "#17130f");
+  await page.setViewportSize({ width: 1160, height: 648 });
+  assert.equal(await page.locator(".keyboard-shell").getAttribute("data-keycap"), null);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.demo).theme.bgColor), "#17130f");
+  assert.equal(await minimal.getAttribute("aria-pressed"), "true");
+  console.log("PASS physical keyboard skins, reload, stable icon geometry, drag and original theme");
   await button("入口").click();
   const twoKeys = page.getByRole("switch", { name: "使用 Ctrl 两键快捷键" });
   assert.equal(await twoKeys.getAttribute("aria-checked"), "true");
@@ -193,10 +343,13 @@ try {
   await page.getByText("123 456").waitFor();
   const tokenIcon = page.locator('[data-glyph="totp"]');
   await tokenIcon.waitFor();
-  await page.evaluate(() => window.switchSkin("classic"));
+  await page.evaluate(() => window.switchTheme({ iconSkin: "classic", keyboardSkin: "silver" }));
   await tokenIcon.waitFor({ state: "detached" });
-  await page.evaluate(() => window.switchSkin("minimal"));
+  await checkSurface(".totp-panel", "silver");
+  await shot("tokens-silver");
+  await page.evaluate(() => window.switchTheme({ iconSkin: "minimal", keyboardSkin: "graphite" }));
   await tokenIcon.waitFor();
+  await checkSurface(".totp-panel", "graphite");
   assert.equal((await pin.boundingBox()).width, 24);
   await page.getByText("令牌密钥随云端快照上传和恢复").waitFor();
   await shot("tokens");

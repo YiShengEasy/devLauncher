@@ -47,7 +47,7 @@
   }
 
   .theme-modal-backdrop {
-    background: transparent !important;
+    background: var(--dl-backdrop) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -95,7 +95,7 @@
   }
   body {
     background-color: hsl(var(--background));
-    color: hsl(var(--foreground));
+    color: var(--dl-window-text, hsl(var(--foreground)));
     margin: 0;
     padding: 0;
     -webkit-user-select: none;
@@ -278,8 +278,8 @@
   }
 
   .pet-radial-menu__sector {
-    fill: rgba(24, 30, 42, 0.86);
-    stroke: rgba(226, 232, 240, 0.22);
+    fill: var(--dl-floating-panel, rgba(24, 30, 42, 0.86));
+    stroke: var(--dl-border);
     stroke-width: 1.2;
     cursor: pointer;
     pointer-events: auto;
@@ -291,8 +291,8 @@
 
   .pet-radial-menu__sector:hover,
   .pet-radial-menu__sector.is-active {
-    fill: rgba(34, 117, 139, 0.8);
-    stroke: rgba(186, 230, 253, 0.88);
+    fill: var(--dl-floating, rgba(34, 117, 139, 0.8));
+    stroke: var(--dl-focus);
     filter: brightness(1.12);
   }
 
@@ -300,9 +300,9 @@
     position: absolute;
     z-index: 6;
     border-radius: 7px;
-    border: 1px solid rgba(226, 232, 240, 0.24);
-    background: rgba(17, 24, 39, 0.9);
-    color: rgba(255,255,255,0.9);
+    border: 1px solid var(--dl-border);
+    background: var(--dl-floating, rgba(17, 24, 39, 0.9));
+    color: var(--dl-text);
     cursor: pointer;
     padding: 3px 4px;
     outline: none;
@@ -328,12 +328,12 @@
   .pet-action-button:hover,
   .pet-action-button:focus-visible,
   .pet-action-button.is-active {
-    color: #f8fafc;
-    background: rgba(14, 94, 117, 0.96) !important;
-    border-color: rgba(186, 230, 253, 0.88) !important;
+    color: var(--dl-text);
+    background: var(--dl-floating, rgba(14, 94, 117, 0.96)) !important;
+    border-color: var(--dl-focus) !important;
     box-shadow:
       0 3px 0 rgba(0, 0, 0, 0.32),
-      0 0 0 2px rgba(56, 189, 248, 0.18) !important;
+      0 0 0 2px var(--dl-highlight) !important;
     filter: none;
   }
 
@@ -464,7 +464,7 @@
     *::after {
       animation-duration: 1ms !important;
       animation-delay: 0ms !important;
-      transition-duration: 1ms !important;
+      transition-duration: 0s !important;
       scroll-behavior: auto !important;
     }
   }

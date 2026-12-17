@@ -423,10 +423,10 @@ export function JsonHelperApp() {
   return (
     <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
       <div ref={rootRef} className="glass" style={{ width: "min(720px, 100vw)", height: "min(630px, 100vh)", borderRadius: 14, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <div data-tauri-drag-region style={{ height: 36, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 12px", borderBottom: "1px solid rgba(255,255,255,0.07)", cursor: "move" }}>
+        <div data-tauri-drag-region style={{ height: 36, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 12px", borderBottom: "1px solid var(--dl-border)", cursor: "move" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
             <BuiltinIcon feature="json" size={16} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: "rgba(255,255,255,0.72)" }}>JSON 助手</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--dl-text)" }}>JSON 助手</span>
           </div>
           <MacWindowControls
             onClose={() => getCurrentWindow().hide().catch(() => {})}
@@ -436,7 +436,7 @@ export function JsonHelperApp() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 2, padding: "8px 10px 0", flexShrink: 0, overflowX: "auto", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+        <div style={{ display: "flex", gap: 2, padding: "8px 10px 0", flexShrink: 0, overflowX: "auto", borderBottom: "1px solid var(--dl-border)" }}>
           {tabs.map((t) => (
             <Button
               key={t.key}
@@ -451,7 +451,7 @@ export function JsonHelperApp() {
           ))}
         </div>
 
-        <div style={{ padding: "10px 12px", display: "flex", gap: 8, borderBottom: "1px solid rgba(255,255,255,0.06)", flexWrap: "wrap" }}>
+        <div style={{ padding: "10px 12px", display: "flex", gap: 8, borderBottom: "1px solid var(--dl-border)", flexWrap: "wrap" }}>
           <Button onClick={pasteClipboard}>粘贴</Button>
           <Button onClick={rememberInput}>保存历史</Button>
           <Button onClick={() => { setInput(output); setOutput(""); }}>输出替换输入</Button>
@@ -461,20 +461,20 @@ export function JsonHelperApp() {
 
         <div style={{ flex: 1, minHeight: 0, padding: 12, display: "grid", gridTemplateColumns: activeTab === "diff" ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>
           <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "rgba(255,255,255,0.45)" }}>{activeTab === "diff" ? "左侧 JSON" : "输入"}</span>
+            <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>{activeTab === "diff" ? "左侧 JSON" : "输入"}</span>
             <TextArea aria-label={activeTab === "diff" ? "左侧 JSON" : "输入 JSON"} style={editorStyle} value={input} onChange={(e) => setInput(e.target.value)} placeholder={'粘贴 JSON，例如 {"name":"test"}'} />
           </div>
 
           {activeTab === "diff" && (
             <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-              <span style={{ fontSize: 11, color: "rgba(255,255,255,0.45)" }}>右侧 JSON</span>
+              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>右侧 JSON</span>
               <TextArea aria-label="右侧 JSON" style={editorStyle} value={diffInput} onChange={(e) => setDiffInput(e.target.value)} placeholder="粘贴要对比的 JSON" />
             </div>
           )}
 
           <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 11, color: "rgba(255,255,255,0.45)" }}>输出</span>
+              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>输出</span>
               <Button onClick={copyOutput} disabled={!output} density="compact">{copied ? "已复制" : "复制"}</Button>
             </div>
             <TextArea aria-label="输出结果" style={editorStyle} value={output} readOnly placeholder="处理结果" />
@@ -539,7 +539,7 @@ export function JsonHelperApp() {
 
           {activeTab === "history" && (
             <div ref={historyListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 104 }}>
-              {history.length === 0 && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>暂无历史，点击“保存历史”保存当前输入。</span>}
+              {history.length === 0 && <span style={{ color: "var(--dl-muted)", fontSize: 12 }}>暂无历史，点击“保存历史”保存当前输入。</span>}
               {history.map((item, index) => (
                 <div key={`${item.slice(0, 24)}-${index}`} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 6, alignItems: "center" }}>
                   <Button density="compact" style={{ display: "block", minWidth: 0, textAlign: "left", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }} onClick={() => setInput(item)}>{previewValue(item)}</Button>
@@ -574,7 +574,7 @@ export function JsonHelperApp() {
                       {["string", "number", "boolean", "array", "object"].map((t) => <option key={t} value={t}>{t}</option>)}
                     </Select>
                     <Input aria-label={`参数 ${i + 1} 描述`} density="compact" style={{ width: "100%" }} value={p.desc} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, desc: e.target.value } : x))} placeholder="描述" />
-                    <label style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", display: "flex", gap: 3, alignItems: "center" }}><Input type="checkbox" checked={p.required} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, required: e.target.checked } : x))} />必填</label>
+                    <label style={{ fontSize: 11, color: "var(--dl-muted)", display: "flex", gap: 3, alignItems: "center" }}><Input type="checkbox" checked={p.required} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, required: e.target.checked } : x))} />必填</label>
                     <Button aria-label={`删除参数 ${i + 1}`} variant="danger" density="compact" style={{ padding: 0 }} onClick={() => setOaiParams(oaiParams.filter((_, n) => n !== i))}><DeleteIcon size={16} color="currentColor" decorative /></Button>
                   </div>
                 ))}
@@ -587,11 +587,11 @@ export function JsonHelperApp() {
           )}
 
           {error && (
-            <pre className="motion-scroll-area" style={{ margin: 0, whiteSpace: "pre-wrap", padding: "7px 10px", borderRadius: 7, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", color: "rgba(255,145,145,0.92)", fontSize: 11, fontFamily: "var(--dl-mono)", maxHeight: 72 }}>{error}</pre>
+            <pre className="motion-scroll-area" style={{ margin: 0, whiteSpace: "pre-wrap", padding: "7px 10px", borderRadius: 7, background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", color: "var(--dl-danger)", fontSize: 11, fontFamily: "var(--dl-mono)", maxHeight: 72 }}>{error}</pre>
           )}
 
           {!error && parsed !== null && (
-            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: 11 }}>
+            <div style={{ color: "var(--dl-muted)", fontSize: 11 }}>
               当前 JSON 有效，根类型：{Array.isArray(parsed) ? "array" : parsed === null ? "null" : typeof parsed}
             </div>
           )}

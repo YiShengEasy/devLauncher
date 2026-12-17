@@ -49,12 +49,12 @@ export function PluginHostApp() {
         display: "grid",
         placeItems: "center",
         background: "var(--theme-bg, rgba(16,22,34,0.96))",
-        color: "rgba(255,255,255,0.84)",
+        color: "var(--dl-text)",
         fontFamily: "var(--dl-font)",
       }}>
         <div style={{ maxWidth: 520, padding: 24 }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>插件无法打开</div>
-          <div style={{ fontSize: 13, color: "rgba(255,255,255,0.58)" }}>{error}</div>
+          <div style={{ fontSize: 13, color: "var(--dl-muted)" }}>{error}</div>
         </div>
       </div>
     );
@@ -70,7 +70,7 @@ export function PluginHostApp() {
       display: "grid",
       gridTemplateRows: "44px minmax(0, 1fr)",
       background: "var(--theme-bg, rgba(16,22,34,0.96))",
-      color: "rgba(255,255,255,0.86)",
+      color: "var(--dl-text)",
       fontFamily: "var(--dl-font)",
     }}>
       <header
@@ -81,8 +81,8 @@ export function PluginHostApp() {
           justifyContent: "space-between",
           gap: 12,
           padding: "0 12px 0 16px",
-          borderBottom: "1px solid rgba(255,255,255,0.1)",
-          background: "rgba(16,22,34,0.92)",
+          borderBottom: "1px solid var(--dl-border)",
+          background: "var(--theme-bg-solid)",
           userSelect: "none",
         }}
       >
@@ -104,12 +104,12 @@ export function PluginHostApp() {
           style={{
             width: 28,
             height: 28,
-            border: "1px solid rgba(255,255,255,0.14)",
+            border: "1px solid var(--dl-border)",
             borderRadius: 8,
             display: "grid",
             placeItems: "center",
-            background: "rgba(255,255,255,0.08)",
-            color: "rgba(255,255,255,0.78)",
+            background: "var(--dl-control-bg)",
+            color: "var(--dl-text)",
             cursor: "pointer",
             fontSize: 18,
             lineHeight: 1,
@@ -127,7 +127,7 @@ export function PluginHostApp() {
           style={{ width: "100%", height: "100%", border: 0, display: "block", background: "#fff" }}
         />
       ) : (
-        <div style={{ minHeight: 0, background: "rgba(0,0,0,0.12)" }} />
+        <div style={{ minHeight: 0, background: "var(--dl-panel)" }} />
       )}
     </div>
   );

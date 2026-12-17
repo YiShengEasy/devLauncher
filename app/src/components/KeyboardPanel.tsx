@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useLayoutEffect, type CSSProperties } from "react";
 import "./keyboard.css";
+import "./keycaps.css";
 import { createPortal } from "react-dom";
 import { ACTION_TYPE_META, KEY_ROWS, type KeyId, type KeyMap } from "@/types/actions";
 import { KeyCell, KeyFace } from "./KeyCell";
@@ -28,20 +29,28 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
   const { swapKeys, activePageIndex, theme, config } = useKeyboardStore();
   const modifier = bindingModifier(navigator.platform, config?.macCtrlShortcuts);
   const labels = theme.showKeyLabels;
+  const keycap = theme.keyboardSkin !== "original" ? theme.keyboardSkin : undefined;
+  const iconRatio = keycap ? (labels ? 0.35 : 0.41) : (labels ? 0.375 : 0.46);
   // Follow the rendered key dimensions, including when the screen caps a large preference.
   const iconSize = Math.max(16, Math.min(
-    Math.round(Math.min(size.width, size.height) * (labels ? 0.375 : 0.46)),
+    Math.round(Math.min(size.width, size.height) * iconRatio),
     size.height - (labels ? 39 : 22),
   ));
-  const face = { iconSize, labels };
+  const face = { iconSize, labels, keycap: !!keycap };
 
   // All rows share a key size. A single observer covers DPI, display and permission banner changes.
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const key = entry.target as HTMLButtonElement;
-      setSize({ width: key.offsetWidth, height: key.offsetHeight });
-    });
-    if (firstKey.current) observer.observe(firstKey.current);
+    const key = firstKey.current;
+    if (!key) return;
+    const measure = () => {
+      const width = key.offsetWidth;
+      const height = key.offsetHeight;
+      setSize(prev => prev.width === width && prev.height === height ? prev : { width, height });
+    };
+    // Page changes remount the grid. Use its real size before the first paint.
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(key);
     return () => {
       observer.disconnect();
       cancel.current?.();
@@ -135,7 +144,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
         </div>}
     </footer>
     {drag && createPortal(
-      <div aria-hidden="true" className="keyboard-key keyboard-ghost"
+      <div aria-hidden="true" className={keycap ? "keyboard-key keyboard-ghost keycap" : "keyboard-key keyboard-ghost"}
+        data-keycap={keycap} data-bound={keycap ? !!action : undefined}
         style={{ ...size, left: drag.x, top: drag.y }}>
         <KeyFace {...face} keyId={drag.key} action={keys[drag.key]?.action}/>
       </div>, document.body)}

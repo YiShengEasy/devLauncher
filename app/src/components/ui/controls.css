@@ -19,7 +19,74 @@
   --dl-focus: #78b6ff;
   --dl-accent: #176bd1;
   --dl-danger: #ffacaa;
+  --dl-warning: #f9cd77;
+  --dl-success: #76d9ac;
+  --dl-panel: rgb(211 225 255 / 5%);
+  --dl-backdrop: rgb(3 7 18 / 52%);
   --dl-highlight: rgb(92 159 255 / 20%);
+}
+
+/* Set on the document so portals and secondary windows share the same colors. */
+:root[data-keyboard-skin="silver"] {
+  --dl-color-scheme: light;
+  --dl-backdrop: rgb(0 0 0 / 24%);
+  --theme-bg-solid: #ededed;
+  --dl-text: #252525;
+  --dl-muted: #5a5a5a;
+  --dl-border: rgb(0 0 0 / 16%);
+  --dl-panel: #e3e3e3;
+  --dl-surface: #fafafa;
+  --dl-control-bg: #f6f6f6;
+  --dl-control-hover: #dedede;
+  --dl-input-bg: #fff;
+  --dl-focus: #394e69;
+  --dl-accent: #39424e;
+  --dl-highlight: rgb(0 0 0 / 9%);
+  --dl-danger: #ad2b2b;
+  --dl-success: #126548;
+  --dl-warning: #8a5000;
+  --dl-button-shadow: inset 0 1px white, 0 1px 1px #0001;
+  --glyph-paper: #444;
+  --glyph-ink: #fff;
+  --glyph-blue: #306cd2;
+  --glyph-mint: #087e69;
+  --glyph-amber: #db8508;
+  --glyph-red: #de3c4b;
+}
+:root[data-keyboard-skin="graphite"] {
+  --dl-color-scheme: dark;
+  --dl-backdrop: rgb(0 0 0 / 45%);
+  --theme-bg-solid: #252932;
+  --dl-border: rgb(255 255 255 / 15%);
+  --dl-panel: #20232b;
+  --dl-surface: #30343e;
+  --dl-control-bg: #383d48;
+  --dl-control-hover: #454c59;
+  --dl-input-bg: #1c1f26;
+  --dl-focus: #aecdf5;
+  --dl-accent: #466490;
+  --dl-highlight: rgb(199 218 255 / 14%);
+  --dl-button-shadow: inset 0 1px #ffffff0b, 0 1px 1px #0003;
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) {
+  color-scheme: var(--dl-color-scheme);
+  --dl-floating: var(--dl-surface);
+  --dl-floating-panel: var(--dl-panel);
+  --theme-bg: var(--theme-bg-solid);
+  --theme-border: var(--dl-border);
+  --theme-blur: 0px;
+  --dl-window-text: var(--dl-text);
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) :where(.glass:not(.keyboard-shell), .theme-window-surface, .theme-dialog-surface, .theme-popover-surface) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) .theme-dialog-surface {
+  box-shadow: 0 8px 30px #0003;
+}
+:root[data-keyboard-skin="silver"] .action-icon-tile { background-color: #404040 !important; }
+:root[data-keyboard-skin="silver"] :where(.dl-button:not([data-variant="primary"]), .launcher-result, .launcher-island) > svg[color]:not(.minimal-icon, .lucide) {
+  color: var(--dl-focus);
 }
 
 :where(.dl-field, .dl-button, .dl-popup, .dl-modal) {
@@ -77,6 +144,9 @@
   background: var(--dl-accent);
   border-color: transparent;
   color: white;
+}
+.dl-button:where([data-variant="secondary"]:not(.keyboard-actions > *)) {
+  box-shadow: var(--dl-button-shadow, none);
 }
 .dl-button:where([data-variant="danger"]) {
   background: color-mix(in srgb, var(--dl-danger) 10%, transparent);
@@ -226,7 +296,7 @@ input.dl-field[type="range"] { min-height: 22px; }
   max-height: 85vh;
   overflow: auto;
 }
-.dl-modal::backdrop { background: #111321a8; }
+.dl-modal::backdrop { background: var(--dl-backdrop); }
 
 .dl-switch-label {
   display: inline-flex;

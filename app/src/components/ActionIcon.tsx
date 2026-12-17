@@ -27,6 +27,7 @@ function IconTile({
 }) {
   return (
     <div
+      className="action-icon-tile"
       aria-hidden="true"
       title={label}
       style={{
@@ -143,11 +144,12 @@ function SemanticIcon({
 interface ActionIconProps {
   action: Action;
   size?: number;
+  imageSize?: number;
   keyboard?: "labeled" | "icons";
   searchResult?: boolean;
 }
 
-export function ActionIcon({ action, size = 36, keyboard, searchResult }: ActionIconProps) {
+export function ActionIcon({ action, size = 36, imageSize = size, keyboard, searchResult }: ActionIconProps) {
   const Icon = TYPE_ICONS[action.type];
   const skin = useIconSkin();
   const plain = skin === "minimal" || searchResult;
@@ -164,7 +166,7 @@ export function ActionIcon({ action, size = 36, keyboard, searchResult }: Action
   const sources = action.type === "plugin" ? [artwork, action.icon] : [action.icon, artwork, direct];
   const src = sources.find(value => value && !failed.includes(value));
   if (src) {
-    return <ImageTile src={src} size={size} onError={() => setFailed(prev => [...prev, src])} />;
+    return <ImageTile src={src} size={imageSize} onError={() => setFailed(prev => [...prev, src])} />;
   }
 
   if (plain) {

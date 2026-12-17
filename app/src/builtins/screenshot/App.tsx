@@ -1844,16 +1844,16 @@ export function ScreenshotApp() {
               pointerEvents: "auto",
               padding: 8,
               borderRadius: 12,
-              border: "1px solid rgba(255,255,255,0.14)",
-              background: "rgba(20,20,24,0.96)",
-              color: "rgba(255,255,255,0.9)",
+              border: "1px solid var(--dl-border)",
+              background: "var(--dl-floating, rgba(20,20,24,0.96))",
+              color: "var(--dl-text)",
               zIndex: 2147483000,
             }}
             onMouseDown={event => event.stopPropagation()}
             onMouseUp={event => event.stopPropagation()}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap", position: "relative", zIndex: 2 }}>
-              <div style={{ fontSize: 11, color: "rgba(255,255,255,0.55)", marginRight: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 80 }}>
+              <div style={{ fontSize: 11, color: "var(--dl-muted)", marginRight: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 80 }}>
                 {ocrTextLayer.selectedText?.trim() ? "处理拖选文字" : "未拖选时处理全文"}
               </div>
               <Button density="compact" onClick={copyOcrSelection}>复制</Button>
@@ -1866,19 +1866,19 @@ export function ScreenshotApp() {
               <Button density="compact" onClick={clearOcr}>关闭</Button>
             </div>
             <div aria-label="识别原文" style={{
-              marginTop: 8, padding: "7px 8px", borderRadius: 6, background: "#ffffff0d",
+              marginTop: 8, padding: "7px 8px", borderRadius: 6, background: "var(--dl-panel)",
               fontSize: 13, lineHeight: 1.5, maxHeight: 72, overflow: "auto",
               whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text", WebkitUserSelect: "text",
             }}>{ocrSelectedText}</div>
             {ocrTextLayer.translateBusy && (
-              <div style={{ marginTop: 8, fontSize: 12, color: "rgba(255,255,255,0.58)", position: "relative", zIndex: 1 }}>正在调用系统翻译...</div>
+              <div style={{ marginTop: 8, fontSize: 12, color: "var(--dl-muted)", position: "relative", zIndex: 1 }}>正在调用系统翻译...</div>
             )}
             {ocrTextLayer.translateError && (
               <div style={{
                 marginTop: 8,
                 fontSize: 12,
                 lineHeight: 1.45,
-                color: "rgba(255,210,120,0.95)",
+                color: "var(--dl-warning)",
                 position: "relative",
                 zIndex: 1,
               }}>
@@ -1893,7 +1893,7 @@ export function ScreenshotApp() {
                 whiteSpace: "pre-wrap",
                 fontSize: 12,
                 lineHeight: 1.55,
-                color: "rgba(255,255,255,0.86)",
+                color: "var(--dl-text)",
                 position: "relative",
                 zIndex: 1,
               }}>
@@ -1912,16 +1912,16 @@ export function ScreenshotApp() {
           pointerEvents: captureError ? "auto" : "none",
         }}>
           <div style={{
-            color: "rgba(255,255,255,0.78)", fontSize: 13,
-            background: "rgba(0,0,0,0.62)",
-            border: "1px solid rgba(255,255,255,0.12)",
+            color: "var(--dl-text)", fontSize: 13,
+            background: "var(--dl-floating, rgba(0,0,0,0.62))",
+            border: "1px solid var(--dl-border)",
             borderRadius: 12,
             padding: captureError ? "14px 16px" : "6px 14px",
             maxWidth: "min(420px, calc(100vw - 32px))",
           }}>
             {captureError ? (
               <div style={{ display: "grid", gap: 10 }}>
-                <div style={{ color: "rgba(255,255,255,0.94)", fontWeight: 700 }}>截图失败</div>
+                <div style={{ color: "var(--dl-text)", fontWeight: 700 }}>截图失败</div>
                 <div style={{ lineHeight: 1.45, wordBreak: "break-word" }}>
                   {captureError.includes("screencapture")
                     ? "系统截图没有返回图片。请检查 macOS 屏幕录制权限后重试。"
@@ -1957,8 +1957,8 @@ export function ScreenshotApp() {
           position: "absolute",
           ...(selection.y > 146 ? { top: 14 } : { bottom: 14 }),
           left: "50%", transform: "translateX(-50%)",
-          color: "rgba(255,255,255,0.88)", fontSize: 12,
-          background: "rgba(20,20,24,0.84)", borderRadius: 9,
+          color: "var(--dl-text)", fontSize: 12,
+          background: "var(--dl-floating, rgba(20,20,24,0.84))", borderRadius: 9,
           padding: "6px 12px", pointerEvents: "none", zIndex: 9998,
           width: "max-content", maxWidth: "calc(100vw - 16px)", textAlign: "center",
         }}>
@@ -2009,11 +2009,11 @@ export function ScreenshotApp() {
           left: "50%",
           ...(ocrTextLayer ? { top: 18 } : { bottom: 92 }),
           transform: "translateX(-50%)",
-          color: "rgba(255,255,255,0.92)",
+          color: "var(--dl-text)",
           fontSize: 13,
           fontWeight: 600,
-          background: "rgba(28,28,30,0.78)",
-          border: "1px solid rgba(255,255,255,0.14)",
+          background: "var(--dl-floating, rgba(28,28,30,0.78))",
+          border: "1px solid var(--dl-border)",
           borderRadius: 12,
           padding: "8px 14px",
           pointerEvents: "none",

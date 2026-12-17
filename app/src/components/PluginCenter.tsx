@@ -20,10 +20,10 @@ import type { InstalledPlugin, MarketplacePluginEntry, MarketplaceWorkflowTempla
 const DEFAULT_MARKET_URL = "https://raw.githubusercontent.com/YiShengEasy/devLauncher/main/marketplace/marketplace.json";
 
 const panelStyle: React.CSSProperties = {
-  border: "1px solid rgba(255,255,255,0.1)",
+  border: "1px solid var(--dl-border)",
   borderRadius: 10,
   padding: 12,
-  background: "rgba(255,255,255,0.035)",
+  background: "var(--dl-panel)",
 };
 
 function PluginIcon({ src, name }: { src?: string; name: string }) {
@@ -39,8 +39,8 @@ function PluginIcon({ src, name }: { src?: string; name: string }) {
           display: "grid",
           placeItems: "center",
           flex: "0 0 auto",
-          background: "rgba(255,255,255,0.08)",
-          color: "rgba(255,255,255,0.74)",
+          background: "var(--dl-control-bg)",
+          color: "var(--dl-text)",
           fontSize: "var(--dl-font-size)",
           fontWeight: 800,
         }}
@@ -60,7 +60,7 @@ function PluginIcon({ src, name }: { src?: string; name: string }) {
         flex: "0 0 auto",
         borderRadius: 8,
         objectFit: "cover",
-        background: "rgba(255,255,255,0.08)",
+        background: "var(--dl-control-bg)",
       }}
       onError={() => setFailedSrc(src)}
     />
@@ -193,7 +193,7 @@ export function PluginCenter() {
 
         <div style={{ marginTop: 10 }}>
           {market.length === 0 ? (
-            <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.60)" }}>暂无市场插件。</div>
+            <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>暂无市场插件。</div>
           ) : market.map((entry) => (
             <div
               key={`${entry.id}:${entry.version}`}
@@ -202,14 +202,14 @@ export function PluginCenter() {
                 justifyContent: "space-between",
                 gap: 12,
                 padding: "10px 0",
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid var(--dl-border)",
               }}
             >
               <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 10 }}>
                 <PluginIcon src={entry.icon} name={entry.name} />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{entry.name}</div>
-                  <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.55)", marginTop: 4 }}>
+                  <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>
                     {entry.description ?? entry.id} / {entry.version}
                   </div>
                 </div>
@@ -223,7 +223,7 @@ export function PluginCenter() {
       <section style={panelStyle}>
         <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>工作流模板包</div>
         {templatePackages.length === 0 ? (
-          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.60)" }}>刷新市场后显示可导入的模板包。</div>
+          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>刷新市场后显示可导入的模板包。</div>
         ) : templatePackages.map((pkg) => (
           <div
             key={`${pkg.id}:${pkg.version}`}
@@ -232,12 +232,12 @@ export function PluginCenter() {
               justifyContent: "space-between",
               gap: 12,
               padding: "10px 0",
-              borderTop: "1px solid rgba(255,255,255,0.08)",
+              borderTop: "1px solid var(--dl-border)",
             }}
           >
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{pkg.name}</div>
-              <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.55)", marginTop: 4 }}>
+              <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>
                 {pkg.description ?? pkg.id} / {pkg.version} / {pkg.templates.length} 个模板
               </div>
             </div>
@@ -249,7 +249,7 @@ export function PluginCenter() {
       <section style={panelStyle}>
         <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>已安装</div>
         {plugins.length === 0 ? (
-          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.60)" }}>暂无插件。</div>
+          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>暂无插件。</div>
         ) : plugins.map((plugin) => (
           <div
             key={plugin.id}
@@ -258,7 +258,7 @@ export function PluginCenter() {
               justifyContent: "space-between",
               gap: 12,
               padding: "10px 0",
-              borderTop: "1px solid rgba(255,255,255,0.08)",
+              borderTop: "1px solid var(--dl-border)",
             }}
           >
             <div style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 10 }}>
@@ -268,7 +268,7 @@ export function PluginCenter() {
               />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{plugin.manifest.name}</div>
-                <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.55)", marginTop: 4 }}>
+                <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>
                   {plugin.id} / {plugin.version} / {plugin.enabled ? "已启用" : "已禁用"}
                 </div>
               </div>
@@ -284,7 +284,7 @@ export function PluginCenter() {
       </section>
 
       {status && (
-        <div style={{ fontSize: "var(--dl-font-size-sm)", color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)" }}>
+        <div style={{ fontSize: "var(--dl-font-size-sm)", color: status.includes("已") ? "var(--dl-success)" : "var(--dl-danger)" }}>
           {status}
         </div>
       )}

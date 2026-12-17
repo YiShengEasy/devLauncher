@@ -40,7 +40,7 @@ const PRIMARY_TYPES: ActionType[] = ["app", "folder", "file", "url", "builtin"];
 const MAC_UNSUPPORTED_SYSTEM_COMMANDS = new Set<SystemCommand>(["taskmanager", "shutdown", "restart"]);
 
 const LABEL_STYLE: React.CSSProperties = {
-  fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.68)",
+  fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)",
   marginBottom: 4, display: "block",
 };
 
@@ -637,7 +637,7 @@ export function BindingModal({
                       value={customOpenerArgs}
                       onChange={e => setCustomOpenerArgs(e.target.value)}
                     />
-                    <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 3, display: "block" }}>
+                    <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 3, display: "block" }}>
                       使用 {"{path}"} 作为目录占位符；留空时默认只传目录路径。
                     </span>
                   </Field>
@@ -733,7 +733,7 @@ export function BindingModal({
                       </Field>
                     </div>
                   </OptionalFields>
-                  <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>
                     <Input
                       type="checkbox"
                       checked={webAutoSubmit}
@@ -802,7 +802,7 @@ export function BindingModal({
                     </Button>
                   )}
                 </div>
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 3, display: "block" }}>
+                <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 3, display: "block" }}>
                   密码存储于系统凭据管理器，不写入配置文件
                 </span>
               </Field>
@@ -819,7 +819,7 @@ export function BindingModal({
                   <option value="terminal">内置终端</option>
                 </Select>
                 {!isMac && sshTerminal === "gitbash" && (
-                  <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,195,0,0.7)", marginTop: 3, display: "block" }}>
+                  <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-warning)", marginTop: 3, display: "block" }}>
                     需安装 Git for Windows，路径 C:\Program Files\Git\bin\bash.exe
                   </span>
                 )}
@@ -879,7 +879,7 @@ export function BindingModal({
           {activeType === "plugin" && (
             <div style={{ display: "grid", gap: 8 }}>
               {pluginLoadError && (
-                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(248,113,113,0.9)", lineHeight: 1.5 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-danger)", lineHeight: 1.5 }}>
                   {pluginLoadError}
                 </div>
               )}
@@ -887,16 +887,16 @@ export function BindingModal({
                 <div style={{
                   padding: 12,
                   borderRadius: 9,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "rgba(255,255,255,0.5)",
+                  border: "1px solid var(--dl-border)",
+                  background: "var(--dl-panel)",
+                  color: "var(--dl-muted)",
                   fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.6,
                 }}>
                   暂无可绑定插件。请先在设置的“插件中心”安装并启用插件。
                 </div>
               ) : pluginOptions.map(({ plugin, action: pluginAction, key }) => (
-                <Button variant="plain" aria-pressed={pluginSelection === key}
+                <Button variant="plain" className="binding-choice" aria-pressed={pluginSelection === key}
                   key={key}
                   onClick={() => {
                     setPluginSelection(key);
@@ -907,16 +907,13 @@ export function BindingModal({
                     padding: "12px 10px",
                     borderRadius: 10,
                     cursor: "pointer",
-                    border: `1px solid ${pluginSelection === key ? "rgba(167,243,208,0.55)" : "rgba(255,255,255,0.08)"}`,
-                    background: pluginSelection === key ? "rgba(16,185,129,0.14)" : "rgba(255,255,255,0.04)",
-                    color: "#e8eaf0",
                     textAlign: "left",
                     display: "grid",
                     gap: 5,
                   }}
                 >
                   <span style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>{pluginAction.title}</span>
-                  <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.4 }}>
+                  <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.4 }}>
                     {plugin.manifest.name} / {plugin.id} / {plugin.version}
                   </span>
                 </Button>
@@ -930,9 +927,9 @@ export function BindingModal({
                 <div style={{
                   padding: 14,
                   borderRadius: 9,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "rgba(255,255,255,0.5)",
+                  border: "1px solid var(--dl-border)",
+                  background: "var(--dl-panel)",
+                  color: "var(--dl-muted)",
                   fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.7,
                 }}>
@@ -942,7 +939,7 @@ export function BindingModal({
               ) : workflowOptions.map((workflow) => {
                 const selected = workflowSelection === workflow.id;
                 return (
-                  <Button variant="plain" aria-pressed={selected}
+                  <Button variant="plain" className="binding-choice" aria-pressed={selected}
                     key={workflow.id}
                     type="button"
                     disabled={!workflow.enabled}
@@ -952,13 +949,6 @@ export function BindingModal({
                       padding: "10px 11px",
                       borderRadius: 9,
                       cursor: workflow.enabled ? "pointer" : "not-allowed",
-                      border: selected
-                        ? "1px solid rgba(96,165,250,0.55)"
-                        : "1px solid rgba(255,255,255,0.08)",
-                      background: selected
-                        ? "rgba(59,130,246,0.14)"
-                        : "rgba(255,255,255,0.04)",
-                      color: "#e8eaf0",
                       textAlign: "left",
                       display: "grid",
                       gridTemplateColumns: "34px minmax(0, 1fr)",
@@ -973,8 +963,8 @@ export function BindingModal({
                       display: "grid",
                       placeItems: "center",
                       borderRadius: 8,
-                      border: "1px solid rgba(96,165,250,0.24)",
-                      background: "rgba(59,130,246,0.1)",
+                      border: "1px solid var(--dl-border)",
+                      background: "var(--dl-highlight)",
                     }}>
                       <ThemedIcon kind="workflow" size={18} />
                     </span>
@@ -983,7 +973,7 @@ export function BindingModal({
                         {workflow.name}
                       </strong>
                       {!workflow.enabled && (
-                        <span style={{ display: "block", marginTop: 4, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
+                        <span style={{ display: "block", marginTop: 4, color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                           已停用
                         </span>
                       )}
@@ -1000,7 +990,7 @@ export function BindingModal({
                 {(capabilities ?? []).map((capability) => {
                   const selected = capability.id === capabilitySelection;
                   return (
-                    <Button variant="plain" aria-pressed={selected}
+                    <Button variant="plain" className="binding-choice" aria-pressed={selected}
                       key={capability.id}
                       type="button"
                       onClick={() => {
@@ -1015,19 +1005,12 @@ export function BindingModal({
                       style={{
                         padding: "10px 11px",
                         borderRadius: 8,
-                        border: selected
-                          ? "1px solid rgba(45,212,191,0.55)"
-                          : "1px solid rgba(255,255,255,0.08)",
-                        background: selected
-                          ? "rgba(13,148,136,0.15)"
-                          : "rgba(255,255,255,0.04)",
-                        color: "#e8eaf0",
                         cursor: "pointer",
                         textAlign: "left",
                       }}
                     >
                       <strong style={{ display: "block", fontSize: "var(--dl-font-size-sm)" }}>{capability.title}</strong>
-                      <span style={{ display: "block", marginTop: 4, fontSize: "var(--dl-caption)", lineHeight: 1.45, color: "rgba(255,255,255,0.60)" }}>
+                      <span style={{ display: "block", marginTop: 4, fontSize: "var(--dl-caption)", lineHeight: 1.45, color: "var(--dl-muted)" }}>
                         {capability.description}
                       </span>
                     </Button>
@@ -1044,7 +1027,7 @@ export function BindingModal({
                 return (
                   <Field key={field.key} label={`${field.title}${field.required ? " *" : ""}`}>
                     {field.fieldType === "boolean" ? (
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, color: "rgba(255,255,255,0.72)", fontSize: "var(--dl-font-size-sm)" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--dl-text)", fontSize: "var(--dl-font-size-sm)" }}>
                         <Input aria-label={field.title} type="checkbox" checked={Boolean(value)} onChange={(event) => setValue(event.target.checked)} />
                         启用
                       </label>
@@ -1086,7 +1069,7 @@ export function BindingModal({
                       </>
                     )}
                     {field.description && (
-                      <span style={{ display: "block", marginTop: 4, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
+                      <span style={{ display: "block", marginTop: 4, color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                         {field.description}
                       </span>
                     )}

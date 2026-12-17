@@ -1,0 +1,182 @@
+/* The drag preview is portaled to document.body, so it carries the same palette. */
+[data-keycap="silver"] {
+  --plate: 225 225 225;
+  --plate-filter: grayscale(1) blur(20px);
+  --plate-shadow: 0 0 0 1px #0002, inset 0 1px 1px #fffc, 0 3px 0 #0002, 0 5px 9px #0002;
+  --cap-face: #f6f6f6;
+  --cap-empty: #f3f3f3;
+  --cap-edge: #fff;
+  --cap-base: #d6d6d6;
+  --cap-rim: #bcbcbc;
+  --cap-shade: #00000004;
+  --cap-shadow: #0000001a;
+  --tab-shadow: #0000001a;
+  --cap-light: #fff;
+  --cap-hover: rgb(0 0 0 / 5%);
+  --cap-hit: #dedede;
+  --dl-text: #252525;
+  --dl-muted: #565656;
+  --dl-control-bg: #00000010;
+  --dl-control-hover: #0000001c;
+  --dl-focus: #414141;
+  --dl-border: #00000026;
+  --glyph-paper: #444;
+  --glyph-ink: #fff;
+  --glyph-blue: #367bea;
+  --glyph-mint: #11997f;
+  --glyph-amber: #ee991b;
+  --glyph-red: #ef5261;
+}
+[data-keycap="graphite"] {
+  --plate: 37 41 50;
+  --plate-filter: blur(20px);
+  --plate-shadow: 0 0 0 1px #10182533, inset 0 1px 1px #fff7, 0 3px 0 #16203940, 0 5px 9px #121f3636;
+  --cap-shade: #253e5905;
+  --cap-shadow: #101b3026;
+  --tab-shadow: #10182c26;
+  --cap-face: #343842;
+  --cap-empty: #292d36;
+  --cap-edge: #515660;
+  --cap-base: #151821;
+  --cap-rim: #0e1015;
+  --cap-light: #ffffff20;
+  --cap-hover: rgb(255 255 255 / 7%);
+  --cap-hit: #24262c;
+  --dl-control-bg: #0003;
+}
+.keyboard-shell[data-keycap] {
+  container-type: size;
+  display: grid;
+  grid-template-rows: 13.73% minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  overflow: hidden;
+  outline: none;
+  border: none;
+  border-radius: clamp(18px, 2.5vw, 30px);
+  background: linear-gradient(#ffffff0c, transparent 40%), rgb(var(--plate) / var(--keycap-opacity));
+  -webkit-backdrop-filter: var(--plate-filter);
+  backdrop-filter: var(--plate-filter);
+  box-shadow: var(--plate-shadow);
+}
+[data-keycap] .keyboard-header {
+  grid-area: 1 / 1;
+  padding-inline: 2.5cqw;
+}
+[data-keycap] .keyboard-brand { gap: 8px; }
+[data-keycap] .keyboard-brand img { width: 24px; height: 24px; }
+[data-keycap] .keyboard-brand span, [data-keycap] .keyboard-actions > .dl-button span { display: none; }
+[data-keycap] .keyboard-actions { gap: 4px; }
+[data-keycap] .keyboard-actions > .dl-button {
+  padding: 0;
+  width: 34px;
+  background: transparent;
+  border: none;
+}
+[data-keycap] .keyboard-actions > .dl-button:is(:hover,[aria-pressed="true"]) { background: var(--dl-control-hover); }
+[data-keycap="silver"] :is(.keyboard-actions, .keyboard-pages) button > svg { color: var(--dl-focus); }
+[data-keycap] .keyboard-pages {
+  grid-area: 1 / 1;
+  place-self: center;
+  z-index: 1;
+  max-width: calc(100% - 450px);
+  height: clamp(32px, 7.4cqh, 40px);
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--dl-control-bg);
+  box-shadow: inset 0 1px 2px #0001, 0 1px 0 #fff2;
+}
+[data-keycap] .keyboard-page .dl-button, [data-keycap] .keyboard-pages > .dl-field {
+  min-width: 60px;
+  padding-inline: 12px;
+  font-size: 13px;
+  border-radius: 7px;
+}
+[data-keycap] .keyboard-page .dl-button[aria-pressed="true"], [data-keycap] .keyboard-pages > .dl-field {
+  background: var(--cap-face);
+  box-shadow: 0 1px 3px var(--tab-shadow), inset 0 1px 0 var(--cap-light);
+}
+[data-keycap] .keyboard-add { height: 100%; margin-left: 0; background-color: transparent; }
+[data-keycap] .keyboard-add:hover { background-color: var(--dl-control-hover); }
+[data-keycap] .keyboard-content { grid-area: 2 / 1; }
+[data-keycap] .keyboard-warning { margin-block: 0 8px; }
+[data-keycap] .keyboard-grid {
+  --key-gap: .83333cqw;
+  row-gap: 2.146cqh;
+  margin: 0 2.5cqw;
+}
+[data-keycap] .keyboard-row:first-child { left: -.83333cqw; }
+[data-keycap] .keyboard-row:nth-child(2) { left: .83333cqw; }
+[data-keycap] .keyboard-status {
+  flex-basis: 11.16cqh;
+  padding: 4px 2.5cqw 0;
+  border: none;
+}
+
+/* Only the surface changes on hover. Keep the key and its contents on stable layers. */
+.keyboard-key.keycap {
+  padding: 0;
+  border-radius: clamp(8px, 1.025vw, 13px);
+  color: var(--dl-text);
+  background: linear-gradient(#ffffff09, transparent 60%, var(--cap-shade)), var(--cap-face);
+  border: 1px solid var(--cap-edge);
+  box-shadow: inset 0 1px var(--cap-light), 0 2px var(--cap-base), 0 2px 0 1px var(--cap-rim),
+    0 4px 4px var(--cap-shadow), 0 0 0 1px var(--cap-rim);
+  transition: none;
+}
+.keyboard-key.keycap[data-bound="false"] { background-color: var(--cap-empty); }
+.keyboard-key.keycap .key-legend {
+  top: 7%;
+  left: 9%;
+  color: var(--dl-muted);
+  font-size: clamp(10px, 14cqw, 14px);
+}
+.keyboard-key.keycap[data-bound="false"] .key-legend {
+  position: relative;
+  inset: auto;
+  font-size: clamp(15px, 21cqw, 21px);
+}
+.keyboard-key.keycap .key-name {
+  position: absolute;
+  display: block;
+  top: auto;
+  bottom: 9%;
+  white-space: nowrap;
+  text-wrap: nowrap;
+  font-size: clamp(11px, 14.5cqw, 14px);
+}
+.keyboard-key.keycap:has(.key-name) > div {
+  position: relative;
+  top: auto;
+  margin-bottom: 12cqh;
+}
+/* Classic tiles retain their own dark backing for the light-colored artwork. */
+[data-keycap="silver"] .action-icon-tile { background-color: #404040 !important; }
+.keyboard-key.keycap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.keyboard-key.keycap > div { position: relative; }
+.keyboard-key.keycap[data-hover="true"]:hover::before {
+  background-color: var(--cap-hover);
+  transition: background-color 100ms ease;
+}
+.keyboard-key.keycap[data-drop="true"]::before {
+  box-shadow: inset 0 0 0 2px var(--dl-muted);
+}
+.keyboard-key.keycap:is([data-pressed], :active:not([data-source="true"])) {
+  box-shadow: inset 0 2px 4px #0001, 0 1px var(--cap-base), 0 1px 0 1px var(--cap-rim);
+  background-color: var(--cap-hit);
+}
+.keyboard-key.keycap:is([data-pressed], :active):not([data-source="true"])::before {
+  background-color: transparent;
+  transition: none;
+}
+@container (max-height: 54px) {
+  .keyboard-key.keycap .key-name { display: none; }
+  .keyboard-key.keycap:has(.key-name) > div { margin-bottom: 0; }
+}

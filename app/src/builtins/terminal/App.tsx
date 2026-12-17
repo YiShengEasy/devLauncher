@@ -7,6 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
+import { useKeyboardStore } from "@/store/useKeyboardStore";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import "@xterm/xterm/css/xterm.css";
 
@@ -18,6 +19,7 @@ export function TerminalApp() {
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
+  const light = useKeyboardStore(state => state.theme.keyboardSkin === "silver");
 
   useGsapContext(rootRef, () => {
     if (!rootRef.current) return;
@@ -119,14 +121,14 @@ export function TerminalApp() {
           alignItems: "center",
           justifyContent: "space-between",
           padding: "6px 12px",
-          background: "rgba(255,255,255,0.04)",
-          borderBottom: "1px solid rgba(255,255,255,0.07)",
+          background: "var(--dl-panel)",
+          borderBottom: "1px solid var(--dl-border)",
           flexShrink: 0,
           userSelect: "none",
         }}
         data-tauri-drag-region
       >
-        <span style={{ fontSize: 12, color: "#888", fontFamily: "var(--dl-font)" }}>
+        <span style={{ fontSize: 12, color: "var(--dl-muted)", fontFamily: "var(--dl-font)" }}>
           终端
         </span>
         <MacWindowControls
@@ -144,7 +146,8 @@ export function TerminalApp() {
           flex: 1,
           padding: "4px 8px",
           overflow: "hidden",
-          // xterm.js manages its own scroll
+          // Keep the ANSI palette readable without restarting an active console on theme changes.
+          background: light ? "#17191e" : undefined,
         }}
       />
     </div>

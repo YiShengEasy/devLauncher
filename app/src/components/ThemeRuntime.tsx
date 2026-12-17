@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { applyTheme, watchThemeChanges } from "@/api/theme";
 import { IconSkinContext } from "@/icons/iconSkin";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
@@ -8,16 +8,14 @@ const IS_TAURI_RUNTIME = Boolean(
 );
 
 export function ThemeRuntime({ load = true, children }: { load?: boolean; children: ReactNode }) {
-  const skin = useKeyboardStore(state => state.theme.iconSkin);
-  useEffect(() => {
-    if (!IS_TAURI_RUNTIME) return;
+  const theme = useKeyboardStore(state => state.theme);
+  useLayoutEffect(() => applyTheme(theme), [theme]);
 
-    return watchThemeChanges(load, theme => {
-      applyTheme(theme);
-      // The main keyboard owns its config. Other webviews only need the theme.
-      if (load) useKeyboardStore.setState({ theme });
-    });
+  useEffect(() => {
+    // The main keyboard owns its config and applies optimistic edits immediately.
+    if (!IS_TAURI_RUNTIME || !load) return;
+    return watchThemeChanges(load, next => useKeyboardStore.setState({ theme: next }));
   }, [load]);
 
-  return <IconSkinContext.Provider value={skin}>{children}</IconSkinContext.Provider>;
+  return <IconSkinContext.Provider value={theme.iconSkin}>{children}</IconSkinContext.Provider>;
 }

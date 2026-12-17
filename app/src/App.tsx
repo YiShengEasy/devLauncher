@@ -1,6 +1,6 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, Input } from "@/components/ui/controls";
-import { lazy, Suspense, useEffect, useState, useCallback, useRef } from "react";
+import { lazy, Suspense, useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import gsap from "gsap";
@@ -138,7 +138,7 @@ export default function App() {
         x: 0,
         y: 0,
         scale: 1,
-        borderRadius: 16,
+        clearProps: "borderRadius",
         filter: "none",
       });
     }
@@ -159,14 +159,15 @@ export default function App() {
         autoAlpha: 0,
         y: reducedMotion ? 0 : 10,
         scale: reducedMotion ? 1 : 0.94,
-        borderRadius: reducedMotion ? 16 : 28,
+        borderRadius: 28,
         filter: "blur(1px) brightness(1.18) saturate(1.16)",
       },
       {
         autoAlpha: 1,
         y: 0,
         scale: 1,
-        borderRadius: 16,
+        borderRadius: getComputedStyle(panel).borderRadius,
+        clearProps: "borderRadius",
         filter: "none",
         duration: motionDuration.playful,
         ease: motionEase.enter,
@@ -325,15 +326,6 @@ export default function App() {
     }
   }, []);
 
-  // Inject theme as CSS custom properties so any panel can read them
-  useEffect(() => {
-    const r = document.documentElement.style;
-    r.setProperty("--theme-bg", hexToRgba(theme.bgColor, theme.bgOpacity));
-    r.setProperty("--theme-blur", `${theme.blurRadius}px`);
-    r.setProperty("--theme-border", theme.borderColor);
-    r.setProperty("--theme-bg-solid", theme.bgColor);
-  }, [theme]);
-
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     const open = (accounts: boolean) => {
@@ -380,6 +372,16 @@ export default function App() {
   }, [config, activePageIndex, refreshPermissionIssue, showNotice]);
 
   useEffect(() => {
+    // A physical key press only changes the key surface, without rendering the grid again.
+    const pressed = new Map<string, HTMLElement>();
+    const release = (event: KeyboardEvent) => {
+      pressed.get(event.code)?.removeAttribute("data-pressed");
+      pressed.delete(event.code);
+    };
+    const clear = () => {
+      pressed.forEach(key => key.removeAttribute("data-pressed"));
+      pressed.clear();
+    };
     const handler = (event: KeyboardEvent) => {
       if (
         event.repeat
@@ -403,6 +405,13 @@ export default function App() {
       const keyId = normalizedKey as KeyId;
 
       const state = useKeyboardStore.getState();
+      if (state.theme.keyboardSkin !== "original") {
+        const key = rootPanelRef.current?.querySelector<HTMLElement>(`.keyboard-key[data-key="${keyId}"]`);
+        if (key) {
+          key.dataset.pressed = "true";
+          pressed.set(event.code, key);
+        }
+      }
       const action = state.config?.pages[state.activePageIndex]?.keys[keyId]?.action;
       if (!action) return;
 
@@ -411,7 +420,14 @@ export default function App() {
     };
 
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", clear);
+    return () => {
+      clear();
+      window.removeEventListener("keydown", handler);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", clear);
+    };
   }, [bindingKey, confirmRequest, handleKeyClick, showSettings]);
 
   useEffect(() => {
@@ -478,8 +494,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    pagesRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [activePageIndex, config?.pages.length]);
+    const selected = pagesRef.current?.querySelector<HTMLButtonElement>('.keyboard-page button[aria-pressed="true"]');
+    // Tab is handled by the launcher, so the browser won't move focus off the old page.
+    if (document.activeElement?.matches(".keyboard-page button:focus-visible")) {
+      selected?.focus({ preventScroll: true });
+    }
+    selected?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [activePageIndex, config?.pages.length, theme.keyboardSkin, theme.keyboardScale]);
 
   // Save binding
   const persistBinding = useCallback(async (action: Action | null) => {
@@ -521,16 +542,16 @@ export default function App() {
   }, [persistBinding]);
 
   const activePage = config?.pages[activePageIndex];
+  const keycap = theme.keyboardSkin !== "original" ? theme.keyboardSkin : undefined;
 
   return (
     <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
-      {/* Glass panel */}
       <div
         ref={rootPanelRef}
         tabIndex={-1}
         className="glass entry-mode-shell keyboard-shell"
-        style={{
-          borderRadius: 16,
+        data-keycap={keycap}
+        style={keycap ? { "--keycap-opacity": theme.keycapOpacity / 100 } as CSSProperties : {
           display: "flex", flexDirection: "column",
           overflow: "hidden",
           backgroundColor: hexToRgba(theme.bgColor, theme.bgOpacity),
@@ -584,7 +605,10 @@ export default function App() {
                   ) : (
                     <ContextMenu.Trigger className="keyboard-page">
                       <Button variant="plain" aria-pressed={isActive} title={page.name}
-                        onClick={() => setActivePageIndex(i)}
+                        onClick={event => {
+                          if (event.detail > 0) rootPanelRef.current?.focus({ preventScroll: true });
+                          setActivePageIndex(i);
+                        }}
                         onDoubleClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}>
                         {page.name}
                       </Button>
@@ -643,7 +667,7 @@ export default function App() {
                 padding: "10px 12px",
                 borderRadius: 10,
                 border: "1px solid rgba(251,191,36,0.26)",
-                background: "rgba(120,73,15,0.18)",
+                background: keycap === "silver" ? "#66512f" : "rgba(120,73,15,0.18)",
                 color: "rgba(255,244,210,0.92)",
               }}
             >
@@ -755,7 +779,6 @@ export default function App() {
             zIndex: 1000,
             display: "flex", alignItems: "center", justifyContent: "center",
             pointerEvents: "auto",
-            background: "rgba(3,7,18,0.48)",
           }}
           onClick={() => setShowSettings(false)}
         >
@@ -766,8 +789,6 @@ export default function App() {
             style={{
               width: 760, maxWidth: "92vw", height: "min(640px, 90vh)", maxHeight: "90vh",
               borderRadius: 14,
-              background: hexToRgba(theme.bgColor, theme.bgOpacity),
-              border: `1px solid ${theme.borderColor}`,
               display: "flex", flexDirection: "column",
               overflow: "hidden",
               pointerEvents: "auto",
@@ -818,11 +839,9 @@ export default function App() {
             border: notice.tone === "error"
               ? "1px solid rgba(248,113,113,0.36)"
               : "1px solid rgba(74,222,128,0.34)",
-            background: notice.tone === "error"
-              ? "rgba(69,10,10,0.94)"
-              : "rgba(6,78,59,0.94)",
-            boxShadow: "none",
-            color: "rgba(255,255,255,0.9)",
+            background: "var(--dl-surface)",
+            boxShadow: "0 3px 12px #0002",
+            color: notice.tone === "error" ? "var(--dl-danger)" : "var(--dl-success)",
             fontSize: 12,
             lineHeight: 1.5,
             textAlign: "center",

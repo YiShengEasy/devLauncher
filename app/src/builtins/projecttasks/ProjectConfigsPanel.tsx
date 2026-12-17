@@ -78,7 +78,7 @@ function formatBytes(value: number): string {
   return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
 }
 
-const EMPTY_STYLE = { padding: "28px 12px", color: "rgba(220,226,244,0.42)", fontSize: 11, lineHeight: 1.6 } as const;
+const EMPTY_STYLE = { padding: "28px 12px", color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.6 } as const;
 
 export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectConfigsPanelProps) {
   const [projects, setProjects] = useState<ScannedProject[]>(() =>

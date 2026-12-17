@@ -15,10 +15,10 @@
 .rd-window p { line-height: 1.7; overflow-wrap: anywhere; }
 .rd-window [role="alert"] { color: var(--dl-danger); font-size: var(--dl-font-size-sm); }
 .rd-muted, .rd-warning { color: var(--dl-muted); font-size: var(--dl-font-size-sm); }
-.rd-warning { color: #ffd58b; }
+.rd-warning { color: var(--dl-warning); }
 .rd-titlebar, .rd-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .rd-titlebar { flex-shrink: 0; padding: 10px 16px 0; }
-.rd-running.dl-button { margin-left: auto; color: #85dfb1; }
+.rd-running.dl-button { margin-left: auto; color: var(--dl-success); }
 .rd-running > span { width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
 .rd-hide { margin-left: auto; }
 .rd-tabs {

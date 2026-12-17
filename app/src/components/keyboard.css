@@ -3,6 +3,7 @@
   --key-gap: clamp(7px, 1vw, 12px);
   width: calc(100vw - 24px);
   height: calc(100vh - 24px);
+  border-radius: 16px;
   color: var(--dl-text);
   font: 400 var(--dl-font-size)/1.4 var(--dl-font);
 }
@@ -27,11 +28,15 @@
 :is(.keyboard-actions, .keyboard-pages) button, button.keyboard-key {
   filter: none;
   transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.keyboard-shell :is(button, .keyboard-page, .keyboard-pages input):focus-visible {
+  outline-color: var(--dl-text);
 }
 :is(.keyboard-actions, .keyboard-pages) button > svg { pointer-events: none; }
 .keyboard-actions button:hover > svg { color: #fff; }
 .keyboard-actions > .dl-button:hover { border-color: #ffffff42; }
-.keyboard-actions > .dl-button:active, .keyboard-pages button:active { background-color: var(--dl-highlight); }
+.keyboard-actions > .dl-button:active, .keyboard-pages button:active { background-color: var(--dl-control-hover); }
 .keyboard-actions > .dl-button { height: 34px; border-radius: 9px; border-color: #ffffff1f; }
 .keyboard-actions .keyboard-workbench { color: #d5edff; border-color: #7dd3fc4d; background: #38bdf81c; }
 .keyboard-actions .keyboard-workbench:hover { background: #38bdf838; border-color: #7dd3fc80; }
@@ -56,13 +61,14 @@
   font-size: var(--dl-font-size-lg);
   font-weight: 500;
   outline-offset: -3px;
+  transition: color 100ms;
 }
 .keyboard-page .dl-button:hover { color: var(--dl-text); }
 .keyboard-page .dl-button[aria-pressed="true"], .keyboard-pages > .dl-field {
   color: var(--dl-text);
   font-weight: 600;
-  box-shadow: inset 0 -3px var(--dl-focus);
-  background: linear-gradient(transparent, rgb(112 178 255 / 10%));
+  box-shadow: inset 0 -2px var(--dl-muted);
+  background: linear-gradient(transparent, rgb(255 255 255 / 7%));
 }
 .keyboard-pages > .dl-field { height: 100%; flex-shrink: 0; }
 .keyboard-page-menu { min-width: 134px; padding: 4px; }
@@ -117,7 +123,7 @@
   border: 1px solid rgb(233 240 255 / 13%);
   background: linear-gradient(150deg, rgb(236 243 255 / 11%), rgb(222 232 255 / 5%));
   box-shadow: inset 0 1px #ffffff09, 0 3px 7px #0002;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: none;
   padding: 7px 0 0;
   container-type: size;
 }
@@ -175,20 +181,22 @@
   .key-name { font-size: var(--dl-font-size-sm); }
   .key-legend { top: 5px; left: 6px; font-size: var(--dl-caption); }
 }
-.keyboard-key[data-hover="true"], .keyboard-key:focus-visible {
-  border-color: #92c6ff9c;
-  background-color: rgb(95 152 225 / 17%);
+.keyboard-key:not(.keycap)[data-hover="true"]:hover {
+  background-color: rgb(255 255 255 / 10%);
+  transition: background-color 100ms ease;
 }
-.keyboard-key[data-hover="true"] .key-legend { color: #edf6ff; }
-.keyboard-key:active:not([data-source="true"]) { background-color: rgb(95 152 225 / 26%); transition-duration: 50ms; }
+.keyboard-key:not(.keycap):active:not([data-source="true"]) {
+  background-color: rgb(255 255 255 / 15%);
+  transition: none;
+}
 .keyboard-key[data-source="true"] { opacity: .36; }
-.keyboard-key[data-drop="true"] { border-color: var(--dl-focus); background: var(--dl-highlight); }
+.keyboard-key:not(.keycap)[data-drop="true"] { border-color: var(--dl-text); background: #ffffff26; }
 .keyboard-ghost {
   position: fixed;
   transform: translate(-50%, -50%);
   z-index: 9999;
   pointer-events: none;
-  border-color: var(--dl-focus);
+  border-color: var(--dl-muted);
   background: var(--dl-surface);
   box-shadow: 0 8px 24px #0006;
   color: var(--dl-text);

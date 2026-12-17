@@ -82,9 +82,9 @@ export function PinnedScreenshotApp() {
         {error && (
           <div
             style={{
-              color: "rgba(255,255,255,0.92)",
-              background: "rgba(20,20,24,0.88)",
-              border: "1px solid rgba(255,255,255,0.14)",
+              color: "var(--dl-text)",
+              background: "var(--dl-floating, rgba(20,20,24,0.88))",
+              border: "1px solid var(--dl-border)",
               borderRadius: 10,
               padding: "10px 12px",
               fontSize: 13,
@@ -107,11 +107,11 @@ export function PinnedScreenshotApp() {
             gap: 8,
             padding: "6px 8px",
             borderRadius: 10,
-            background: "rgba(20,20,24,0.78)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            background: "var(--dl-floating, rgba(20,20,24,0.78))",
+            border: "1px solid var(--dl-border)",
           }}
         >
-          <span style={{ color: "rgba(255,255,255,0.78)", fontSize: 11, fontWeight: 700 }}>
+          <span style={{ color: "var(--dl-text)", fontSize: 11, fontWeight: 700 }}>
             {Math.round(scale * 100)}%
           </span>
           <Input

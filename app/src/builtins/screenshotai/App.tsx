@@ -26,9 +26,9 @@ import {
 const DRAFT_KEY = "screenshotai_annotation_draft";
 
 const panelStyle: CSSProperties = {
-  border: "1px solid rgba(255,255,255,0.1)",
+  border: "1px solid var(--dl-border)",
   borderRadius: 10,
-  background: "rgba(255,255,255,0.045)",
+  background: "var(--dl-panel)",
   boxShadow: "0 1px 0 rgba(255,255,255,0.05) inset",
 };
 
@@ -39,12 +39,12 @@ function annotationColor(annotation: Annotation) {
 const titleStyle: CSSProperties = {
   fontSize: 12,
   fontWeight: 700,
-  color: "rgba(255,255,255,0.9)",
+  color: "var(--dl-text)",
 };
 
 const mutedStyle: CSSProperties = {
   fontSize: 11,
-  color: "rgba(255,255,255,0.44)",
+  color: "var(--dl-muted)",
 };
 
 const toolbarStyle: CSSProperties = {
@@ -378,8 +378,8 @@ export function ScreenshotAiApp() {
   const selectedIndex = selected ? items.findIndex((item) => item.id === selected.id) + 1 : 0;
 
   return (
-    <div ref={rootRef} className="glass" style={{ width: "100vw", height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 14, color: "rgba(255,255,255,0.88)" }}>
-      <div data-tauri-drag-region style={{ height: 54, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 14px 0 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", flexShrink: 0 }}>
+    <div ref={rootRef} className="glass" style={{ width: "100vw", height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 14, color: "var(--dl-text)" }}>
+      <div data-tauri-drag-region style={{ height: 54, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 14px 0 16px", borderBottom: "1px solid var(--dl-border)", flexShrink: 0 }}>
         <div data-tauri-drag-region style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 750, letterSpacing: 0 }}>截图问题报告</div>
           <div style={{ ...mutedStyle, marginTop: 3 }}>{items.length} 张截图 · {annotations.length} 条标注</div>
@@ -394,7 +394,7 @@ export function ScreenshotAiApp() {
 
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "228px minmax(430px, 1fr) 360px", gridTemplateRows: "minmax(260px, 1fr) minmax(220px, 36vh)", gap: 12, padding: 12, overflow: "auto" }}>
         <section style={{ ...panelStyle, gridRow: "1 / span 2", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          <div style={{ padding: "10px 10px 8px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+          <div style={{ padding: "10px 10px 8px", borderBottom: "1px solid var(--dl-border)" }}>
             <SectionHeader
               title="截图列表"
               meta={selected ? `${selectedIndex}/${items.length}` : undefined}
@@ -414,9 +414,9 @@ export function ScreenshotAiApp() {
                     style={{
                       padding: 6,
                       borderRadius: 8,
-                      border: active ? "1px solid rgba(78,186,255,0.72)" : "1px solid rgba(255,255,255,0.075)",
-                      background: active ? "rgba(78,186,255,0.14)" : "rgba(255,255,255,0.035)",
-                      color: "rgba(255,255,255,0.84)",
+                      border: active ? "1px solid var(--dl-focus)" : "1px solid var(--dl-border)",
+                      background: active ? "var(--dl-highlight)" : "var(--dl-panel)",
+                      color: "var(--dl-text)",
                       textAlign: "left",
                       position: "relative",
                     }}
@@ -426,9 +426,9 @@ export function ScreenshotAiApp() {
                       variant="plain" aria-pressed={active}
                       style={{ display: "grid", textAlign: "left", gridTemplateColumns: "72px 1fr", gap: 8, width: "100%", cursor: "pointer", alignItems: "center" }}
                     >
-                      <img src={`data:image/jpeg;base64,${item.data}`} alt="" style={{ width: 72, height: 54, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid rgba(255,255,255,0.1)" }} />
+                      <img src={`data:image/jpeg;base64,${item.data}`} alt="" style={{ width: 72, height: 54, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid var(--dl-border)" }} />
                       <div style={{ minWidth: 0, paddingRight: 28 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.88)" }}>{item.width} x {item.height}</div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--dl-text)" }}>{item.width} x {item.height}</div>
                         <div style={{ ...mutedStyle, marginTop: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>
                       </div>
                     </Button>
@@ -453,7 +453,7 @@ export function ScreenshotAiApp() {
         </section>
 
         <section style={{ ...panelStyle, gridColumn: 2, gridRow: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-            <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+            <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid var(--dl-border)" }}>
               <SectionHeader
                 title="截图预览"
                 meta={selected ? `${selected.width} x ${selected.height} · ${visibleAnnotations.length} 个编号` : undefined}
@@ -468,9 +468,9 @@ export function ScreenshotAiApp() {
                   </>
                 }
               />
-              {editorError && <div role="alert" style={{ fontSize: 12, marginTop: 6, color: "#ff8a86" }}>{editorError}</div>}
+              {editorError && <div role="alert" style={{ fontSize: 12, marginTop: 6, color: "var(--dl-danger)" }}>{editorError}</div>}
             </div>
-            <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, background: "rgba(0,0,0,0.28)" }}>
+            <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, background: "var(--dl-panel)" }}>
               {selected ? (
                 <div style={{ position: "relative", width: selected.width * scale, height: selected.height * scale, margin: 14 }}>
                   <img src={`data:image/jpeg;base64,${selected.data}`} alt="selected screenshot" draggable={false} style={{ display: "block", width: selected.width * scale, height: selected.height * scale, userSelect: "none", borderRadius: 4 }} />
@@ -478,10 +478,10 @@ export function ScreenshotAiApp() {
                     style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
                 </div>
               ) : (
-                <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,0.35)", fontSize: 12 }}>暂无截图</div>
+                <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dl-muted)", fontSize: 12 }}>暂无截图</div>
               )}
             </div>
-            <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "rgba(12,16,24,0.72)" }}>
+            <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid var(--dl-border)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "var(--dl-surface)" }}>
               <Button onClick={copyAnnotatedImage} disabled={!selected} density="compact">{copied === "image" ? "已组合" : "组合标注"}</Button>
               <Button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} density="compact">{recognizingText ? "识别中" : "识别截图文字"}</Button>
             </div>
@@ -533,8 +533,8 @@ export function ScreenshotAiApp() {
             meta={`${prompt.length} 字符`}
             action={<Button onClick={copyPrompt} variant="primary" density="compact">{copied === "prompt" ? "已复制" : "复制 Prompt"}</Button>}
           />
-          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "rgba(0,0,0,0.26)", border: "1px solid rgba(255,255,255,0.07)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "rgba(255,255,255,0.78)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
-          {status && <div style={{ ...mutedStyle, color: "rgba(255,255,255,0.58)" }}>{status}</div>}
+          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "var(--dl-input-bg)", border: "1px solid var(--dl-border)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "var(--dl-text)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
+          {status && <div style={{ ...mutedStyle, color: "var(--dl-muted)" }}>{status}</div>}
         </section>
       </div>
       {confirmDialog}

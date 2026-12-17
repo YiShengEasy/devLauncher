@@ -1,13 +1,6 @@
-.projecttasks-project-sidebar {
-  background: rgba(8, 10, 15, 0.72);
-  backdrop-filter: blur(18px) saturate(120%);
-  -webkit-backdrop-filter: blur(18px) saturate(120%);
-}
-
+.projecttasks-project-sidebar,
 .projecttasks-task-sidebar {
-  background: rgba(13, 16, 23, 0.76);
-  backdrop-filter: blur(14px) saturate(115%);
-  -webkit-backdrop-filter: blur(14px) saturate(115%);
+  background: var(--dl-panel);
 }
 
 .projectconfigs-layout {
@@ -25,7 +18,7 @@
   display: flex;
   flex-direction: column;
   padding: 12px 10px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--dl-border);
 }
 
 .projectconfigs-files {
@@ -35,7 +28,7 @@
   display: flex;
   flex-direction: column;
   padding: 12px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--dl-border);
 }
 
 .projectconfigs-sidebar-heading {
@@ -44,14 +37,14 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 3px 0 6px;
-  color: rgba(239, 243, 252, 0.78);
+  color: var(--dl-text);
   font-size: var(--dl-font-size-sm);
   font-weight: 800;
 }
 
 .projectconfigs-sidebar-heading b {
   margin-left: 5px;
-  color: rgba(220, 226, 244, 0.36);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -74,7 +67,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: rgba(236, 241, 250, 0.72);
+  color: var(--dl-text);
   text-align: left;
   cursor: pointer;
 }
@@ -103,32 +96,32 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: rgba(220, 226, 244, 0.3);
+  color: var(--dl-muted);
   cursor: pointer;
 }
 
 .projecttasks-favorite-toggle:hover {
   background: rgba(251, 191, 36, 0.06);
-  color: rgba(251, 191, 36, 0.72);
+  color: var(--dl-warning);
 }
 
 .projecttasks-favorite-toggle[data-favorite="true"] {
-  color: #fbbf24;
+  color: var(--dl-warning);
 }
 
 .projectconfigs-actions .dl-button[data-favorite="true"] {
-  border-color: rgba(251, 191, 36, 0.28);
-  color: #fbbf24;
+  border-color: var(--dl-muted);
+  color: var(--dl-warning);
 }
 
 .projectconfigs-project:hover,
 .projectconfigs-file:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--dl-control-hover);
 }
 
 .projectconfigs-project[data-active="true"],
 .projectconfigs-file[data-active="true"] {
-  border-color: rgba(45, 212, 191, 0.28);
+  border-color: var(--dl-muted);
   background: rgba(20, 184, 166, 0.1);
 }
 
@@ -143,7 +136,7 @@
 .projectconfigs-project strong,
 .projectconfigs-file strong {
   overflow: hidden;
-  color: rgba(244, 247, 253, 0.84);
+  color: var(--dl-text);
   font-size: var(--dl-font-size);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -152,14 +145,14 @@
 .projectconfigs-project small,
 .projectconfigs-file small {
   overflow: hidden;
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .projectconfigs-file em {
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
   font-style: normal;
 }
@@ -169,7 +162,7 @@
   padding: 2px 4px;
   border-radius: 4px;
   background: rgba(251, 191, 36, 0.12);
-  color: #fbbf24;
+  color: var(--dl-warning);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -181,15 +174,15 @@
 }
 
 .projectconfigs-environments .dl-button[data-active="true"] {
-  border-color: rgba(45, 212, 191, 0.38);
+  border-color: var(--dl-muted);
   background: rgba(20, 184, 166, 0.1);
-  color: #9ff8e8;
+  color: var(--dl-success);
 }
 
 .projectconfigs-environments .dl-button[data-production="true"][data-active="true"] {
-  border-color: rgba(251, 113, 133, 0.42);
+  border-color: var(--dl-muted);
   background: rgba(244, 63, 94, 0.1);
-  color: #fda4af;
+  color: var(--dl-danger);
 }
 
 .projectconfigs-editor {
@@ -214,13 +207,13 @@
 
 .projectconfigs-editor-header h2 {
   margin: 0;
-  color: rgba(248, 250, 255, 0.92);
+  color: var(--dl-text);
   font-size: var(--dl-title);
 }
 
 .projectconfigs-editor-header p {
   margin: 5px 0 0;
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -237,7 +230,7 @@
   border: 1px solid rgba(251, 191, 36, 0.18);
   border-radius: 7px;
   background: rgba(251, 191, 36, 0.055);
-  color: rgba(253, 230, 138, 0.68);
+  color: var(--dl-warning);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -249,10 +242,10 @@
   margin: 0;
   padding: 14px;
   overflow: auto;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--dl-border);
   border-radius: 9px;
-  background: rgba(3, 6, 12, 0.52);
-  color: #c4f4e8;
+  background: var(--dl-input-bg);
+  color: var(--dl-text);
   font: var(--dl-font-size-sm)/1.6 var(--dl-mono);
   tab-size: 2;
   white-space: pre;
@@ -266,7 +259,7 @@
 .projectconfigs-status {
   min-height: 25px;
   padding-top: 9px;
-  color: rgba(220, 226, 244, 0.44);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -276,7 +269,7 @@
   place-content: center;
   justify-items: center;
   gap: 9px;
-  color: rgba(220, 226, 244, 0.3);
+  color: var(--dl-muted);
 }
 
 .projectconfigs-empty strong { font-size: var(--dl-font-size-sm); }
@@ -299,9 +292,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--dl-border);
   border-radius: 12px;
-  background: #121721;
+  background: var(--dl-surface);
 }
 
 .projectconfigs-save-dialog > header,
@@ -312,7 +305,7 @@
   justify-content: space-between;
   gap: 14px;
   padding: 12px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .projectconfigs-save-dialog > header > div {
@@ -323,10 +316,10 @@
 
 .projectconfigs-save-dialog > header strong { font-size: var(--dl-font-size-sm); }
 .projectconfigs-save-dialog > header span,
-.projectconfigs-save-dialog > footer > span { color: rgba(220, 226, 244, 0.4); font-size: var(--dl-font-size-sm); }
+.projectconfigs-save-dialog > footer > span { color: var(--dl-muted); font-size: var(--dl-font-size-sm); }
 
 .projectconfigs-save-dialog > footer {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--dl-border);
   border-bottom: 0;
 }
 
@@ -339,7 +332,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 1px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--dl-border);
 }
 
 .projectconfigs-diff > div {
@@ -348,11 +341,11 @@
   display: flex;
   flex-direction: column;
   padding: 12px;
-  background: #0d1119;
+  background: var(--theme-bg-solid, #0d1119);
 }
 
-.projectconfigs-diff b { margin-bottom: 8px; color: rgba(238, 243, 251, 0.68); font-size: var(--dl-font-size-sm); }
-.projectconfigs-diff pre { flex: 1; min-height: 180px; margin: 0; overflow: auto; color: rgba(215, 233, 229, 0.72); font: var(--dl-font-size-sm)/1.55 var(--dl-mono); white-space: pre; }
+.projectconfigs-diff b { margin-bottom: 8px; color: var(--dl-text); font-size: var(--dl-font-size-sm); }
+.projectconfigs-diff pre { flex: 1; min-height: 180px; margin: 0; overflow: auto; color: var(--dl-text); font: var(--dl-font-size-sm)/1.55 var(--dl-mono); white-space: pre; }
 
 .projectconfigs-production-confirm {
   display: flex;
@@ -361,7 +354,7 @@
   padding: 10px 14px;
   border-top: 1px solid rgba(251, 113, 133, 0.18);
   background: rgba(244, 63, 94, 0.065);
-  color: #fda4af;
+  color: var(--dl-danger);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -372,8 +365,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(4, 7, 12, 0.9);
+  border-top: 1px solid var(--dl-border);
+  background: var(--dl-panel);
 }
 
 .projecttasks-terminal-header {
@@ -384,8 +377,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 0 10px 0 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  color: rgba(225, 231, 242, 0.48);
+  border-bottom: 1px solid var(--dl-border);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -398,7 +391,7 @@
 
 .projecttasks-terminal-title strong {
   flex-shrink: 0;
-  color: rgba(242, 246, 252, 0.78);
+  color: var(--dl-text);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -437,7 +430,7 @@
   padding: 3px 8px 0;
   overflow-x: auto;
   overflow-y: hidden;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--dl-border);
   scrollbar-width: none;
 }
 
@@ -455,14 +448,14 @@
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: 6px 6px 0 0;
-  background: rgba(255, 255, 255, 0.035);
-  color: rgba(225, 231, 242, 0.46);
+  background: var(--dl-control-bg);
+  color: var(--dl-muted);
 }
 
 .projecttasks-terminal-tab[data-active="true"] {
-  border-color: rgba(94, 234, 212, 0.18);
+  border-color: var(--dl-muted);
   background: rgba(94, 234, 212, 0.09);
-  color: rgba(238, 248, 247, 0.86);
+  color: var(--dl-text);
 }
 
 .projecttasks-terminal-tab-main {
@@ -491,22 +484,23 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: rgba(225, 231, 242, 0.34);
+  color: var(--dl-muted);
   cursor: pointer;
 }
 
 .projecttasks-terminal-tab-close:hover {
   background: rgba(251, 113, 133, 0.12);
-  color: #fda4af;
+  color: var(--dl-danger);
 }
 
 .projecttasks-terminal-tabs-empty {
   align-self: center;
-  color: rgba(225, 231, 242, 0.32);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
 .projecttasks-terminal-body {
+  background: #0b1017;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -534,6 +528,7 @@
   overflow: hidden;
   border-radius: 12px;
   background: var(--theme-bg-solid, #111827);
+  color: var(--dl-text);
   box-shadow: none;
 }
 
@@ -545,7 +540,7 @@
   justify-content: space-between;
   gap: 14px;
   padding: 0 14px 0 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .projecttasks-workflow-import-header > div:first-child {
@@ -555,13 +550,13 @@
 }
 
 .projecttasks-workflow-import-header strong {
-  color: rgba(248, 250, 255, 0.92);
+  color: var(--dl-text);
   font-size: var(--dl-font-size);
 }
 
 .projecttasks-workflow-import-header span {
   overflow: hidden;
-  color: rgba(220, 226, 239, 0.46);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -580,15 +575,15 @@
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--dl-border);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--dl-input-bg);
 }
 
 .projecttasks-workflow-import-modes .dl-button[data-active="true"] {
-  border-color: rgba(96, 165, 250, 0.3);
-  background: rgba(59, 130, 246, 0.16);
-  color: rgba(248, 250, 255, 0.9);
+  border-color: var(--dl-muted);
+  background: var(--dl-highlight);
+  color: var(--dl-text);
 }
 
 .projecttasks-workflow-import-field {
@@ -597,7 +592,7 @@
 }
 
 .projecttasks-workflow-import-field > span {
-  color: rgba(225, 231, 242, 0.52);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
   font-weight: 700;
 }
@@ -618,23 +613,23 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--dl-border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(245, 247, 252, 0.78);
+  background: var(--dl-control-bg);
+  color: var(--dl-text);
   text-align: left;
   cursor: pointer;
 }
 
 .projecttasks-workflow-import-list .dl-button[data-active="true"] {
-  border-color: rgba(45, 212, 191, 0.42);
+  border-color: var(--dl-muted);
   background: rgba(20, 184, 166, 0.1);
-  color: rgba(248, 250, 255, 0.94);
+  color: var(--dl-text);
 }
 
 .projecttasks-workflow-import-list small {
   flex-shrink: 0;
-  color: rgba(220, 226, 239, 0.38);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -642,8 +637,8 @@
   padding: 8px 10px;
   border: 1px solid rgba(248, 113, 113, 0.24);
   border-radius: 7px;
-  background: rgba(127, 29, 29, 0.16);
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--dl-danger) 10%, transparent);
+  color: var(--dl-danger);
   font-size: var(--dl-font-size-sm);
   line-height: 1.45;
 }
@@ -655,7 +650,7 @@
   justify-content: flex-end;
   gap: 7px;
   padding: 0 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--dl-border);
 }
 
 .projecttasks-workflow-import-footer .dl-button { min-width: 74px; }
@@ -672,8 +667,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(8, 10, 18, 0.18);
+  border-right: 1px solid var(--dl-border);
+  background: var(--dl-panel);
 }
 
 .projectruns-toolbar {
@@ -684,7 +679,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 0 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid var(--dl-border);
 }
 
 .projectruns-filter { flex: 1 1 108px; min-width: 100px; }
@@ -694,12 +689,12 @@
   gap: 3px;
   padding: 3px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--dl-control-bg);
 }
 
 .projectruns-scope .dl-button[data-active="true"] {
   background: rgba(45, 212, 191, 0.15);
-  color: #99f6e4;
+  color: var(--dl-success);
 }
 
 .projectruns-scroll {
@@ -726,7 +721,7 @@
 }
 
 .projectruns-row[data-active="true"] {
-  border-color: rgba(45, 212, 191, 0.28);
+  border-color: var(--dl-muted);
   background: rgba(45, 212, 191, 0.08);
 }
 
@@ -753,7 +748,7 @@
 
 .projectruns-row-copy strong {
   overflow: hidden;
-  color: rgba(245, 248, 255, 0.88);
+  color: var(--dl-text);
   font-size: var(--dl-font-size);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -761,7 +756,7 @@
 
 .projectruns-row-copy small,
 .projectruns-status {
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -787,13 +782,13 @@
 
 .projectruns-detail h2 {
   margin: 0;
-  color: rgba(248, 250, 255, 0.94);
+  color: var(--dl-text);
   font-size: 18px;
 }
 
 .projectruns-detail header p {
   margin: 7px 0 0;
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -812,8 +807,8 @@
 .projectruns-summary span {
   padding: 5px 8px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.055);
-  color: rgba(226, 232, 246, 0.58);
+  background: var(--dl-control-bg);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -829,13 +824,13 @@
   gap: 10px;
   align-items: center;
   padding: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--dl-border);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--dl-input-bg);
 }
 
 .projectruns-step > span {
-  color: rgba(148, 163, 184, 0.55);
+  color: var(--dl-muted);
   font-family: var(--dl-mono);
   font-size: var(--dl-font-size-sm);
 }
@@ -847,19 +842,19 @@
 }
 
 .projectruns-step strong {
-  color: rgba(240, 244, 252, 0.84);
+  color: var(--dl-text);
   font-size: var(--dl-font-size-sm);
 }
 
 .projectruns-step small {
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
 }
 
 .projectruns-privacy,
 .projectruns-empty,
 .projectruns-detail-empty {
-  color: rgba(220, 226, 244, 0.65);
+  color: var(--dl-muted);
   font-size: var(--dl-font-size-sm);
   line-height: 1.65;
 }
@@ -886,8 +881,8 @@
   padding: 9px 11px;
   border: 1px solid rgba(251, 113, 133, 0.28);
   border-radius: 8px;
-  background: rgba(80, 20, 30, 0.92);
-  color: #fecdd3;
+  background: color-mix(in srgb, var(--dl-danger) 10%, var(--dl-surface));
+  color: var(--dl-danger);
   font-size: var(--dl-font-size-sm);
 }
 
@@ -901,14 +896,14 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: rgba(220, 226, 239, 0.38);
+  color: var(--dl-muted);
   cursor: pointer;
   transition: color 120ms ease, background-color 120ms ease, transform 120ms ease-out, opacity 120ms ease;
 }
 
 .projecttasks-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: var(--dl-border) transparent;
 }
 
 .projecttasks-scroll::-webkit-scrollbar {
@@ -919,6 +914,6 @@
 .projecttasks-scroll::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--dl-control-hover);
   background-clip: padding-box;
 }

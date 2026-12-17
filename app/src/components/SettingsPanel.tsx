@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabledApi } from "@tauri-apps/plugin-autostart";
-import type { CSSProperties } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties } from "react";
 import { loadConfig } from "@/api/config";
 import { THEME_CONFIG_CHANGED_EVENT } from "@/api/theme";
 import {
@@ -46,7 +46,17 @@ const PRESET_COLORS = [
   "#1e3a5f",
 ];
 
-type VisualThemePreset = Omit<ThemeConfig, "showKeyLabels" | "keyboardScale" | "iconSkin">;
+type VisualThemePreset = Pick<ThemeConfig, "bgColor" | "bgOpacity" | "blurRadius" | "borderColor" | "keyBgOpacity">;
+
+const KEYBOARD_SKINS = [
+  { id: "original", name: "原版" },
+  { id: "silver", name: "实体键帽 · 雾银" },
+  { id: "graphite", name: "实体键帽 · 石墨" },
+] as const;
+
+function resizeKeyboard(theme = DEFAULT_THEME) {
+  return invoke("set_keyboard_scale", { scale: theme.keyboardScale, keyboardSkin: theme.keyboardSkin });
+}
 
 const ICON_SKINS = [
   { id: "minimal", name: "简约" },
@@ -132,7 +142,7 @@ interface ConfirmRequest {
 
 const LABEL: CSSProperties = {
   fontSize: "var(--dl-font-size-sm)",
-  color: "rgba(255,255,255,0.68)",
+  color: "var(--dl-muted)",
   fontWeight: 500,
   marginBottom: 4,
 };
@@ -145,9 +155,9 @@ const ROW: CSSProperties = {
 };
 
 const panelStyle: CSSProperties = {
-  border: "1px solid rgba(255,255,255,0.1)",
+  border: "1px solid var(--dl-border)",
   borderRadius: 10,
-  background: "rgba(255,255,255,0.045)",
+  background: "var(--dl-panel)",
 };
 
 function getUrlOrigin(value: string): string | null {
@@ -200,11 +210,51 @@ const KEYBOARD_SIZES = [
   { name: "大", scale: 115 },
 ];
 
-function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: number) => void }) {
+// Drag locally so the window stays put and only the final value reaches disk.
+function usePercentRange(current: number, onCommit: (value: number) => void) {
   const [draft, setDraft] = useState<number | null>(null);
-  const [dimensions, setDimensions] = useState("");
   const dragging = useRef(false);
-  const value = draft ?? scale;
+  const value = draft ?? current;
+
+  function finish(input: HTMLInputElement) {
+    if (!dragging.current) return;
+    dragging.current = false;
+    setDraft(null);
+    if (input.valueAsNumber !== current) onCommit(input.valueAsNumber);
+  }
+
+  return {
+    type: "range", step: 1, value, "aria-valuetext": value + "%",
+    onPointerDown(event) {
+      if (event.button !== 0) return;
+      dragging.current = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onChange(event) {
+      if (dragging.current) setDraft(event.currentTarget.valueAsNumber);
+      else onCommit(event.currentTarget.valueAsNumber);
+    },
+    onPointerUp: event => finish(event.currentTarget),
+    onBlur: event => finish(event.currentTarget),
+    onPointerCancel() { dragging.current = false; setDraft(null); },
+  } satisfies ComponentPropsWithoutRef<"input">;
+}
+
+function KeycapOpacity({ opacity, onChange }: { opacity: number; onChange: (opacity: number) => void }) {
+  const range = usePercentRange(opacity, onChange);
+  return (
+    <label style={{ ...ROW, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
+      面板不透明度
+      <Input {...range} min={35} max={100} aria-label="面板不透明度" style={{ flex: 1, minWidth: 60 }} />
+      <span style={{ width: 40, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{range.value}%</span>
+    </label>
+  );
+}
+
+function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: number) => void }) {
+  const range = usePercentRange(scale, onChange);
+  const value = range.value;
+  const [dimensions, setDimensions] = useState("");
 
   useEffect(() => {
     const update = () => setDimensions(window.innerWidth + " × " + window.innerHeight);
@@ -212,13 +262,6 @@ function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: nu
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
-
-  function finish(input: HTMLInputElement) {
-    if (!dragging.current) return;
-    dragging.current = false;
-    setDraft(null);
-    if (input.valueAsNumber !== scale) onChange(input.valueAsNumber);
-  }
 
   return (
     <div role="group" aria-label="键盘大小" style={{ marginBottom: 16 }}>
@@ -239,24 +282,7 @@ function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: nu
         ))}
         <label style={{ ...ROW, flex: "1 1 190px", margin: "0 0 0 6px", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
           自定义
-          <Input type="range" min={80} max={130} step={1}
-            aria-label="自定义键盘大小" value={value} aria-valuetext={value + "%"}
-            style={{ flex: 1, minWidth: 60 }}
-            onPointerDown={event => {
-              if (event.button !== 0) return;
-              dragging.current = true;
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onChange={event => {
-              const next = event.currentTarget.valueAsNumber;
-              // Resize only after release so the slider stays under the pointer.
-              if (dragging.current) setDraft(next);
-              else onChange(next);
-            }}
-            onPointerUp={event => finish(event.currentTarget)}
-            onBlur={event => finish(event.currentTarget)}
-            onPointerCancel={() => { dragging.current = false; setDraft(null); }}
-          />
+          <Input {...range} min={80} max={130} aria-label="自定义键盘大小" style={{ flex: 1, minWidth: 60 }} />
           <span style={{ width: 40, fontVariantNumeric: "tabular-nums", color: "var(--dl-text)", textAlign: "right" }}>{value}%</span>
         </label>
       </div>
@@ -383,8 +409,8 @@ export function SettingsPanel({
     const nextTheme = { ...theme, ...base.theme, ...partial };
     void persistKeyboardEdit(base, { ...base, theme: nextTheme })
       .then(async (saved) => {
-        if (partial.keyboardScale !== undefined) {
-          await invoke("set_keyboard_scale", { scale: saved.theme?.keyboardScale ?? DEFAULT_THEME.keyboardScale });
+        if (partial.keyboardScale !== undefined || partial.keyboardSkin !== undefined) {
+          await resizeKeyboard(saved.theme);
         }
         await emit(THEME_CONFIG_CHANGED_EVENT, saved.theme);
       })
@@ -605,8 +631,7 @@ export function SettingsPanel({
         theme: restoredConfig.theme ?? state.theme,
       }));
       void emit(THEME_CONFIG_CHANGED_EVENT, useKeyboardStore.getState().theme).catch(error => setStatus(String(error)));
-      void invoke("set_keyboard_scale", { scale: restoredConfig.theme?.keyboardScale ?? DEFAULT_THEME.keyboardScale })
-        .catch(error => setStatus(String(error)));
+      void resizeKeyboard(restoredConfig.theme).catch(error => setStatus(String(error)));
       setCloudSyncLatest(result.snapshot);
       setCloudSyncBackups(result.backupPaths);
       const tokens = result.snapshot.totpCount;
@@ -820,10 +845,10 @@ export function SettingsPanel({
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 14px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--dl-border)",
           }}
         >
-          <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "rgba(255,255,255,0.84)" }}>
+          <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "var(--dl-text)" }}>
             {sections[activeSection].title}
           </div>
           <MacWindowControls onClose={onClose} closeTitle="关闭设置" showPin={showWindowPin} />
@@ -833,6 +858,23 @@ export function SettingsPanel({
           {activeSection === "appearance" ? (
             <>
               {status && <div role="status">{status}</div>}
+              <div style={LABEL}>键盘皮肤</div>
+              <div className="keyboard-skin-picker" role="group" aria-label="键盘皮肤">
+                {KEYBOARD_SKINS.map(({ id, name }) => {
+                  const selected = theme.keyboardSkin === id;
+                  return (
+                    <Button key={id} aria-pressed={selected}
+                      onClick={() => { if (!selected) persistTheme({ keyboardSkin: id }); }}>
+                      <span className="keyboard-skin-sample" data-skin={id} aria-hidden="true">A</span>
+                      {name}
+                      {selected && <Check size={16} color="var(--dl-focus)" aria-hidden="true" />}
+                    </Button>
+                  );
+                })}
+              </div>
+              {theme.keyboardSkin !== "original" && (
+                <KeycapOpacity opacity={theme.keycapOpacity} onChange={keycapOpacity => persistTheme({ keycapOpacity })} />
+              )}
               <KeyboardSize scale={theme.keyboardScale} onChange={keyboardScale => persistTheme({ keyboardScale })}/>
               <div style={LABEL}>图标皮肤</div>
               <div role="group" aria-label="图标皮肤" style={{ ...ROW, flexWrap: "wrap" }}>
@@ -858,6 +900,7 @@ export function SettingsPanel({
                   );
                 })}
               </div>
+              {theme.keyboardSkin === "original" && <>
               <div style={LABEL}>预设主题</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {THEME_PRESETS.map((preset) => (
@@ -878,7 +921,7 @@ export function SettingsPanel({
                       height: 24,
                       borderRadius: 6,
                       background: color,
-                      border: theme.bgColor === color ? "2px solid var(--dl-focus)" : "1px solid rgba(255,255,255,0.16)",
+                      border: theme.bgColor === color ? "2px solid var(--dl-focus)" : "1px solid var(--dl-border)",
                       cursor: "pointer",
                     }}
                     aria-label={`背景色 ${color}`}
@@ -889,7 +932,7 @@ export function SettingsPanel({
                     width: 24,
                     height: 24,
                     borderRadius: 6,
-                    border: "1px dashed rgba(255,255,255,0.26)",
+                    border: "1px dashed var(--dl-border)",
                     cursor: "pointer",
                     position: "relative",
                     overflow: "hidden",
@@ -898,7 +941,7 @@ export function SettingsPanel({
                     justifyContent: "center",
                   }}
                 >
-                  <span style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.60)" }}>+</span>
+                  <span style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>+</span>
                   <Input aria-label="自定义背景色"
                     type="color"
                     value={theme.bgColor}
@@ -911,27 +954,28 @@ export function SettingsPanel({
               <div style={LABEL}>背景透明度</div>
               <div style={ROW}>
                 <Input aria-label="背景透明度" type="range" min={0.1} max={1} step={0.02} value={theme.bgOpacity} onChange={(event) => persistTheme({ bgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.bgOpacity * 100)}%</span>
+                <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.bgOpacity * 100)}%</span>
               </div>
 
               <div style={LABEL}>模糊强度</div>
               <div style={ROW}>
                 <Input aria-label="模糊强度" type="range" min={0} max={60} step={2} value={theme.blurRadius} onChange={(event) => persistTheme({ blurRadius: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{theme.blurRadius}px</span>
+                <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{theme.blurRadius}px</span>
               </div>
 
               <div style={LABEL}>边框色</div>
               <div style={{ ...ROW, marginBottom: 14 }}>
                 <Input aria-label="边框色" type="color" value={theme.borderColor.slice(0, 7)} onChange={(event) => persistTheme({ borderColor: event.target.value + "1a" })} style={{ width: 24, height: 24, borderRadius: 6 }} />
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", fontFamily: "var(--dl-mono)" }}>{theme.borderColor.slice(0, 7)}</span>
+                <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", fontFamily: "var(--dl-mono)" }}>{theme.borderColor.slice(0, 7)}</span>
               </div>
 
               <div style={LABEL}>空键背景透明度</div>
               <div style={ROW}>
                 <Input aria-label="空键背景透明度" type="range" min={0} max={0.3} step={0.01} value={theme.keyBgOpacity} onChange={(event) => persistTheme({ keyBgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
-                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.keyBgOpacity * 100)}%</span>
+                <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.keyBgOpacity * 100)}%</span>
               </div>
 
+              </>}
               <div style={LABEL}>按键图标文字</div>
               <div style={{ ...ROW, justifyContent: "space-between", marginBottom: 2 }}>
                 <Switch label="显示图标下方的名称" checked={theme.showKeyLabels}
@@ -941,16 +985,16 @@ export function SettingsPanel({
           ) : activeSection === "widget" ? (
             <section className="motion-list" style={{ padding: 2 }}>
               <h2 style={{ margin: "0 0 8px", fontSize: "var(--dl-title)" }}>小组件快捷入口</h2>
-              <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.65, marginBottom: 12 }}>
+              <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.65, marginBottom: 12 }}>
                 从虚拟键盘已有绑定中任意选择。小、中、大尺寸分别最多显示 4、8、16 个；超出部分仍会保存，可通过调整顺序决定优先显示。
               </div>
 
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
                   已选择 · {widgetShortcuts.length}
                 </div>
                 {widgetShortcuts.length === 0 ? (
-                  <div style={{ padding: "12px 4px", fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
+                  <div style={{ padding: "12px 4px", fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
                     尚未选择。请从下方绑定列表添加。
                   </div>
                 ) : (
@@ -970,8 +1014,8 @@ export function SettingsPanel({
                             gap: 9,
                             padding: "7px 8px",
                             borderRadius: 8,
-                            border: "1px solid rgba(125,211,252,0.22)",
-                            background: "rgba(14,165,233,0.08)",
+                            border: "1px solid var(--dl-border)",
+                            background: "var(--dl-highlight)",
                           }}
                         >
                           <ActionIcon action={record.action} size={28} />
@@ -979,7 +1023,7 @@ export function SettingsPanel({
                             <div style={{ fontSize: "var(--dl-caption)", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {record.title}
                             </div>
-                            <div style={{ marginTop: 3, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
+                            <div style={{ marginTop: 3, fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
                               {record.subtitle}
                             </div>
                           </div>
@@ -996,11 +1040,11 @@ export function SettingsPanel({
               </div>
 
               <div style={{ ...panelStyle, padding: 12 }}>
-                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
                   虚拟键盘绑定
                 </div>
                 {keyboardActions.length === 0 ? (
-                  <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>当前没有可添加的绑定。</div>
+                  <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>当前没有可添加的绑定。</div>
                 ) : (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7 }}>
                     {keyboardActions.map((record) => {
@@ -1018,9 +1062,9 @@ export function SettingsPanel({
                             minWidth: 0,
                             padding: 8,
                             borderRadius: 8,
-                            border: selected ? "1px solid rgba(96,165,250,0.52)" : "1px solid rgba(255,255,255,0.1)",
-                            background: selected ? "rgba(59,130,246,0.18)" : "rgba(255,255,255,0.035)",
-                            color: "rgba(255,255,255,0.76)",
+                            border: selected ? "1px solid var(--dl-focus)" : "1px solid var(--dl-border)",
+                            background: selected ? "var(--dl-highlight)" : "var(--dl-panel)",
+                            color: "var(--dl-text)",
                             display: "grid",
                             gridTemplateColumns: "30px minmax(0, 1fr) auto",
                             alignItems: "center",
@@ -1032,9 +1076,9 @@ export function SettingsPanel({
                           <ActionIcon action={record.action} size={28} />
                           <span style={{ minWidth: 0 }}>
                             <span style={{ display: "block", fontSize: "var(--dl-caption)", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{record.title}</span>
-                            <span style={{ display: "block", marginTop: 3, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>{record.subtitle}</span>
+                            <span style={{ display: "block", marginTop: 3, fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>{record.subtitle}</span>
                           </span>
-                          <span style={{ fontSize: 15, color: selected ? "#60a5fa" : "rgba(255,255,255,0.35)" }}>{selected ? "✓" : "+"}</span>
+                          <span style={{ fontSize: 15, color: selected ? "var(--dl-focus)" : "var(--dl-muted)" }}>{selected ? "✓" : "+"}</span>
                         </Button>
                       );
                     })}
@@ -1042,7 +1086,7 @@ export function SettingsPanel({
                 )}
               </div>
               {status && (
-                <div style={{ marginTop: 10, color: status.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", fontSize: "var(--dl-caption)" }}>
+                <div style={{ marginTop: 10, color: status.includes("失败") ? "var(--dl-danger)" : "var(--dl-success)", fontSize: "var(--dl-caption)" }}>
                   {status}
                 </div>
               )}
@@ -1054,20 +1098,20 @@ export function SettingsPanel({
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                   <div>
                     <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>开机自启动</div>
-                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
                       登录系统后自动启动 DevLauncher，随时用快捷键打开虚拟键盘和搜索。
                     </div>
                   </div>
                   <Switch label={isAutostartLoading ? "读取中" : "随系统启动"} checked={isAutostartEnabled}
                     disabled={isAutostartLoading} onCheckedChange={setAutostartEnabled} />
                 </div>
-                <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 8, lineHeight: 1.6 }}>
+                <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 8, lineHeight: 1.6 }}>
                   macOS 使用 LaunchAgent 登录项；Windows/Linux 由 Tauri 自启动插件按平台处理。
                 </div>
               </div>
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                 <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>虚拟键盘与搜索</div>
-                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
                   {shortcutLabels.keyboard} 打开虚拟键盘。按 {shortcutLabels.search} 搜索工具、按键绑定和最近动作。
                 </div>
                 {isMacPlatform() && <>
@@ -1083,14 +1127,14 @@ export function SettingsPanel({
                   </div>
                 </>}
               </div>
-              {entryError && <div role="alert" style={{ color: "#fca5a5", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>{entryError}</div>}
+              {entryError && <div role="alert" style={{ color: "var(--dl-danger)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>{entryError}</div>}
               {isMacPlatform() && (
                 <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                     <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>Mac 灵动岛</div>
                     {entrySwitch("island", "显示灵动岛")}
                   </div>
-                  <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.62)", lineHeight: 1.6, marginTop: 6 }}>
+                  <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", lineHeight: 1.6, marginTop: 6 }}>
                     鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。
                   </div>
                 </div>
@@ -1102,14 +1146,14 @@ export function SettingsPanel({
                   <Switch label="Codex 联动" checked={Boolean(config?.pet?.codex?.enabled)} disabled={!config}
                     onCheckedChange={enabled => setPetCodexEnabled(enabled).catch(error => setStatus(String(error)))} />
                 </div>
-                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
                   按 {shortcutLabels.pet} 临时显示或隐藏桌宠。拖动可调整位置，单击展开菜单。
                 </div>
-                <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 8, lineHeight: 1.6 }}>
+                <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 8, lineHeight: 1.6 }}>
                   开启 Codex 联动后，桌宠会在显示期间接收任务状态。
                 </div>
-                <div style={{ marginTop: 14, borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 12 }}>
-                  <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "rgba(255,255,255,0.76)", marginBottom: 8 }}>
+                <div style={{ marginTop: 14, borderTop: "1px solid var(--dl-border)", paddingTop: 12 }}>
+                  <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
                     菜单快捷入口
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
@@ -1123,9 +1167,9 @@ export function SettingsPanel({
                         style={{
                           minHeight: 72,
                           borderRadius: 9,
-                          border: action ? "1px solid rgba(125,211,252,0.34)" : "1px dashed rgba(255,255,255,0.22)",
-                          background: action ? "rgba(14,165,233,0.12)" : "rgba(255,255,255,0.045)",
-                          color: "rgba(255,255,255,0.78)",
+                          border: action ? "1px solid var(--dl-border)" : "1px dashed var(--dl-border)",
+                          background: action ? "var(--dl-highlight)" : "var(--dl-panel)",
+                          color: "var(--dl-text)",
                           display: "flex",
                           flexDirection: "column",
                           alignItems: "center",
@@ -1141,25 +1185,25 @@ export function SettingsPanel({
                             <span style={{ fontSize: "var(--dl-caption)", fontWeight: 800, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {action.name}
                             </span>
-                            <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)" }}>
+                            <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
                               {ACTION_TYPE_META[action.type].label}
                             </span>
                           </>
                         ) : (
                           <>
                             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-                            <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.5)" }}>添加</span>
+                            <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>添加</span>
                           </>
                         )}
                       </Button>
                     ))}
                   </div>
-                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.6 }}>
+                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.6 }}>
                     宠物菜单固定保留键盘模式；这里最多添加 3 个自定义入口。
                   </div>
                 </div>
                 {status && (
-                  <div style={{ marginTop: 8, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: "var(--dl-caption)" }}>
+                  <div style={{ marginTop: 8, color: status.includes("已") ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
                     {status}
                   </div>
                 )}
@@ -1170,7 +1214,7 @@ export function SettingsPanel({
 	              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>云端同步</h2>
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
 	                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>同步密钥</div>
-	                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
+	                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
 	                  用同步密钥连接你的私有同步服务。网页和 SSH 密码、私钥及本地文件内容不会上传。
 	                </div>
 	                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10, marginTop: 12 }}>
@@ -1223,7 +1267,7 @@ export function SettingsPanel({
 	                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
 	                  <div>
 	                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>配置快照</div>
-	                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.55)", marginTop: 6, lineHeight: 1.6 }}>
+	                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
 	                      上传键盘配置、快捷记忆和令牌（含密钥）。恢复时会先备份本机文件再覆盖。
 	                    </div>
 	                  </div>
@@ -1244,7 +1288,7 @@ export function SettingsPanel({
 	                    </Button>
 	                  </div>
 	                </div>
-	                <div style={{ marginTop: 12, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.7 }}>
+	                <div style={{ marginTop: 12, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.7 }}>
 	                  {cloudSyncLatest ? (
 	                    <>
 	                      最近快照：{new Date(cloudSyncLatest.createdAt).toLocaleString()}
@@ -1257,13 +1301,13 @@ export function SettingsPanel({
 	                  )}
 	                </div>
 	                {cloudSyncBackups.length > 0 && (
-	                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.7 }}>
+	                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.7 }}>
 	                    本机备份：{cloudSyncBackups.join(" / ")}
 	                  </div>
 	                )}
 	              </div>
 
-	              <div style={{ fontSize: "var(--dl-caption)", color: cloudSyncMessage.includes("失败") ? "rgba(248,113,113,0.9)" : "rgba(74,222,128,0.86)", lineHeight: 1.7 }}>
+	              <div style={{ fontSize: "var(--dl-caption)", color: cloudSyncMessage.includes("失败") ? "var(--dl-danger)" : "var(--dl-success)", lineHeight: 1.7 }}>
 	                {cloudSyncMessage}
 	              </div>
 	            </section>
@@ -1279,8 +1323,8 @@ export function SettingsPanel({
                 <WebAccountHelp />
               </section>
             ) : <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0 }}>
-              <section style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, overflow: "hidden", minHeight: 0 }}>
-                <div style={{ padding: "9px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.72)", fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>
+              <section style={{ border: "1px solid var(--dl-border)", borderRadius: 10, overflow: "hidden", minHeight: 0 }}>
+                <div style={{ padding: "9px 10px", borderBottom: "1px solid var(--dl-border)", color: "var(--dl-text)", fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>
                   已绑定账号
                 </div>
                 <WebAccountHelp />
@@ -1293,15 +1337,15 @@ export function SettingsPanel({
                         width: "100%",
                         padding: 10,
                         border: "none",
-                        borderBottom: "1px solid rgba(255,255,255,0.06)",
-                        background: editingEntry?.id === entry.id ? "rgba(59,130,246,0.18)" : "transparent",
-                        color: "rgba(255,255,255,0.76)",
+                        borderBottom: "1px solid var(--dl-border)",
+                        background: editingEntry?.id === entry.id ? "var(--dl-highlight)" : "transparent",
+                        color: "var(--dl-text)",
                         cursor: "pointer",
                         textAlign: "left",
                       }}
                     >
                       <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entry.action.name}</div>
-                      <div style={{ marginTop: 5, fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      <div style={{ marginTop: 5, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {entry.pageName} / {entry.keyId} / {entry.action.username || "未设置账号"}
                       </div>
                     </Button>
@@ -1309,15 +1353,15 @@ export function SettingsPanel({
                 </div>
               </section>
 
-              <section className="motion-scroll-area" style={{ border: "1px solid rgba(255,255,255,0.09)", borderRadius: 10, padding: 12, minHeight: 0 }}>
+              <section className="motion-scroll-area" style={{ border: "1px solid var(--dl-border)", borderRadius: 10, padding: 12, minHeight: 0 }}>
                 {!editingEntry || !editState ? (
-                  <div style={{ color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-font-size-sm)" }}>选择左侧账号进行管理。</div>
+                  <div style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>选择左侧账号进行管理。</div>
                 ) : (
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
                       <div>
-                        <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.86)", fontWeight: 800 }}>{editingEntry.pageName} / {editingEntry.keyId}</div>
-                        <div style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 4 }}>{editingEntry.origin || "无有效 origin"}</div>
+                        <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-text)", fontWeight: 800 }}>{editingEntry.pageName} / {editingEntry.keyId}</div>
+                        <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>{editingEntry.origin || "无有效 origin"}</div>
                       </div>
                       <Button variant="danger" onClick={() => removeBinding(editingEntry)}>移除</Button>
                     </div>
@@ -1337,11 +1381,11 @@ export function SettingsPanel({
                       onChange={(event) => setEditState({ ...editState, password: event.target.value })}
                     />
 
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 8 }}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", marginBottom: 8 }}>
                       <Input type="checkbox" checked={editState.autofill} onChange={(event) => setEditState({ ...editState, autofill: event.target.checked })} />
                       启用 Chrome 自动填入
                     </label>
-                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 10 }}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", marginBottom: 10 }}>
                       <Input type="checkbox" checked={editState.autoSubmit} onChange={(event) => setEditState({ ...editState, autoSubmit: event.target.checked })} />
                       填入后自动提交
                     </label>
@@ -1362,7 +1406,7 @@ export function SettingsPanel({
                       <Button variant="primary" onClick={() => updateEntry(editingEntry, editState)}>保存</Button>
                     </div>
                     {status && (
-                      <div style={{ marginTop: 10, color: status.includes("已") ? "rgba(74,222,128,0.86)" : "rgba(248,113,113,0.9)", fontSize: "var(--dl-caption)" }}>
+                      <div style={{ marginTop: 10, color: status.includes("已") ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
                         {status}
                       </div>
                     )}

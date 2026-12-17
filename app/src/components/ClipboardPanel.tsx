@@ -15,6 +15,7 @@ import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
+import { useKeyboardStore } from "@/store/useKeyboardStore";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import { getWindowPinState, WINDOW_PIN_CHANGED_EVENT, type WindowPinState } from "@/windowPinning";
 import {
@@ -57,6 +58,11 @@ const shellStyle: CSSProperties = {
   position: "relative",
   overflow: "hidden",
   boxSizing: "border-box",
+  color: "var(--dl-text)",
+};
+
+const glassShellStyle: CSSProperties = {
+  ...shellStyle,
   background:
     "radial-gradient(circle at 34% 82%, rgba(35,126,112,0.22), transparent 28%), radial-gradient(circle at 76% 74%, rgba(37,72,132,0.18), transparent 30%), var(--theme-bg, rgba(22,24,30,0.76))",
   border: "1px solid var(--theme-border, rgba(180,195,225,0.36))",
@@ -70,9 +76,9 @@ const scrollButtonStyle: CSSProperties = {
   height: 22,
   padding: 0,
   borderRadius: 8,
-  border: "1px solid rgba(255,255,255,0.14)",
-  background: "rgba(255,255,255,0.08)",
-  color: "rgba(245,247,252,0.72)",
+  border: "1px solid var(--dl-border)",
+  background: "var(--dl-control-bg)",
+  color: "var(--dl-text)",
   cursor: "pointer",
   display: "grid",
   placeItems: "center",
@@ -92,6 +98,7 @@ export function ClipboardPanel({
   onSaveFavoriteNote,
   onSaveMarkdown,
 }: ClipboardPanelProps) {
+  const glass = useKeyboardStore(state => state.theme.keyboardSkin === "original");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [archives, setArchives] = useState<Record<string, ArchiveState>>({});
   const [search, setSearch] = useState("");
@@ -292,7 +299,7 @@ export function ClipboardPanel({
   };
 
   return (
-    <div ref={rootRef} className="motion-panel theme-window-surface" style={shellStyle} data-tauri-drag-region>
+    <div ref={rootRef} className="motion-panel theme-window-surface" style={glass ? glassShellStyle : shellStyle} data-tauri-drag-region>
       <header
         style={{
           display: "grid",
@@ -318,9 +325,9 @@ export function ClipboardPanel({
               gap: 8,
               padding: "0 12px",
               borderRadius: 9,
-              border: "1px solid rgba(255,255,255,0.14)",
-              background: "rgba(255,255,255,0.09)",
-              color: "rgba(232,234,240,0.46)",
+              border: "1px solid var(--dl-border)",
+              background: "var(--dl-control-bg)",
+              color: "var(--dl-muted)",
               boxSizing: "border-box",
             }}
           >
@@ -351,8 +358,8 @@ export function ClipboardPanel({
               alignItems: "center",
               padding: 2,
               borderRadius: 9,
-              border: "1px solid rgba(255,255,255,0.13)",
-              background: "rgba(255,255,255,0.06)",
+              border: "1px solid var(--dl-border)",
+              background: "var(--dl-control-bg)",
             }}
           >
             <TextViewButton active={textView === "source"} label="原文" onClick={() => setTextView("source")} />
@@ -418,7 +425,7 @@ export function ClipboardPanel({
         data-tauri-drag-region="false"
       >
         {filtered.length === 0 ? (
-          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "rgba(255,255,255,0.35)", fontSize: "var(--dl-title)" }}>
+          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-title)" }}>
             {search.trim() ? "没有匹配的内容或备注" : filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
           </div>
         ) : (
@@ -434,6 +441,7 @@ export function ClipboardPanel({
                 setEditingNote(saved);
               }}
               copied={copiedId === entry.id}
+              glass={glass}
               reducedMotion={reducedMotion}
               renderMarkdown={textView === "markdown"}
               onExpandMarkdown={
@@ -464,7 +472,7 @@ export function ClipboardPanel({
             width: 150,
             height: 3,
             borderRadius: 999,
-            background: "rgba(255,255,255,0.12)",
+            background: "var(--dl-control-bg)",
             overflow: "hidden",
           }}
         >
@@ -473,7 +481,7 @@ export function ClipboardPanel({
               width: `${Math.max(12, Math.min(100, 12 + scrollProgress * 88))}%`,
               height: "100%",
               borderRadius: 999,
-              background: "linear-gradient(90deg, rgba(91,141,255,0.95), rgba(61,216,255,0.80))",
+              background: "var(--dl-focus)",
               transition: reducedMotion ? "none" : "width 160ms ease",
             }}
           />
@@ -489,7 +497,7 @@ export function ClipboardPanel({
               right: 6,
               fontSize: "var(--dl-caption)",
               fontWeight: 700,
-              color: saveState === "saved" ? "#a7f3d0" : "#fecaca",
+              color: saveState === "saved" ? "var(--dl-success)" : "var(--dl-danger)",
             }}
           >
             {saveState === "saved" ? "Markdown 已保存" : "保存失败"}
@@ -595,11 +603,9 @@ function MarkdownExpandedDialog({
         borderRadius: 18,
         overflow: "hidden",
         boxSizing: "border-box",
-        background: "linear-gradient(145deg, rgba(24,31,43,0.98), rgba(15,21,33,0.98))",
-        border: "1px solid rgba(177,199,235,0.30)",
-        boxShadow: "0 24px 70px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,0.10)",
-        backdropFilter: "blur(30px)",
-        WebkitBackdropFilter: "blur(30px)",
+        background: "var(--dl-surface)",
+        border: "1px solid var(--dl-border)",
+        boxShadow: "0 12px 30px rgba(0,0,0,0.22)",
       }}
     >
       <header style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -610,7 +616,7 @@ function MarkdownExpandedDialog({
             overflow: "hidden",
             textOverflow: "ellipsis",
             whiteSpace: "nowrap",
-            color: "rgba(248,250,252,0.94)",
+            color: "var(--dl-text)",
             fontSize: "var(--dl-font-size-lg)",
           }}
         >
@@ -620,7 +626,7 @@ function MarkdownExpandedDialog({
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={onCopyAll}
-          style={{ color: copyState === "all" ? "#a7f3d0" : undefined }}
+          style={{ color: copyState === "all" ? "var(--dl-success)" : undefined }}
         >
           {copyState === "all" ? "已复制全文" : "复制全文"}
         </Button>
@@ -641,8 +647,8 @@ function MarkdownExpandedDialog({
           overflow: "hidden",
           padding: "22px 26px",
           borderRadius: 12,
-          background: "rgba(255,255,255,0.045)",
-          border: "1px solid rgba(255,255,255,0.09)",
+          background: "var(--dl-panel)",
+          border: "1px solid var(--dl-border)",
           userSelect: "text",
           WebkitUserSelect: "text",
           cursor: "text",
@@ -651,7 +657,7 @@ function MarkdownExpandedDialog({
         <MarkdownPreview content={entry.content} expanded />
       </div>
 
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "rgba(226,232,240,0.42)", fontSize: "var(--dl-caption)" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
         <span>像普通文本一样拖动选择，按 Cmd/Ctrl+C 复制</span>
         <span>{entry.content.length} chars</span>
       </div>
@@ -692,8 +698,8 @@ function TextViewButton({ active, label, onClick }: { active: boolean; label: st
         padding: "0 9px",
         border: 0,
         borderRadius: 7,
-        background: active ? "rgba(119,158,222,0.30)" : "transparent",
-        color: active ? "rgba(248,250,252,0.96)" : "rgba(232,234,240,0.52)",
+        background: active ? "var(--dl-highlight)" : "transparent",
+        color: active ? "var(--dl-text)" : "var(--dl-muted)",
         fontSize: "var(--dl-caption)",
         fontWeight: 750,
         cursor: "pointer",
@@ -735,6 +741,7 @@ function ClipboardCard({
   favorite,
   onEditNote,
   copied,
+  glass,
   reducedMotion,
   renderMarkdown,
   onExpandMarkdown,
@@ -751,6 +758,7 @@ function ClipboardCard({
   favorite?: ClipboardFavorite;
   onEditNote: (saved: ClipboardFavorite) => void;
   copied: boolean;
+  glass: boolean;
   reducedMotion: boolean;
   renderMarkdown: boolean;
   onExpandMarkdown?: () => void;
@@ -761,6 +769,12 @@ function ClipboardCard({
   onArchive: (action: "add" | "undo" | "show") => void;
   onToggleFavorite: () => void;
 }) {
+  const selectedBackground = glass
+    ? "linear-gradient(135deg, rgba(112,139,189,0.82), rgba(139,133,174,0.82))"
+    : "var(--dl-surface)";
+  const copiedBackground = glass
+    ? "linear-gradient(135deg, rgba(74,126,192,0.42), rgba(126,125,178,0.48))"
+    : "var(--dl-highlight)";
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
@@ -784,24 +798,21 @@ function ClipboardCard({
         minHeight: 0,
         flex: "0 0 360px",
         borderRadius: 12,
-        border: `1px solid ${selected ? "rgba(86,143,255,0.96)" : favorite ? "rgba(250,204,21,0.30)" : "rgba(255,255,255,0.12)"}`,
-        background: copied
-          ? "linear-gradient(135deg, rgba(74,126,192,0.42), rgba(126,125,178,0.48))"
-          : selected
-            ? "linear-gradient(135deg, rgba(112,139,189,0.82), rgba(139,133,174,0.82))"
-            : "rgba(255,255,255,0.075)",
-        boxShadow: selected
+        border: `1px solid ${selected ? "var(--dl-focus)" : favorite ? "var(--dl-warning)" : "var(--dl-border)"}`,
+        background: copied ? copiedBackground : selected ? selectedBackground : "var(--dl-control-bg)",
+        boxShadow: !glass ? "var(--dl-button-shadow)" : selected
           ? "0 18px 38px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.17)"
           : "0 10px 26px rgba(0,0,0,0.20), inset 0 1px 0 rgba(255,255,255,0.08)",
-        color: "rgba(245,247,252,0.90)",
+        color: "var(--dl-text)",
         cursor: "pointer",
         padding: 18,
         textAlign: "left",
         display: "grid",
         gridTemplateRows: favorite ? "26px auto minmax(0, 1fr) 22px" : "26px minmax(0, 1fr) 22px",
         gap: favorite ? 10 : 14,
-        transform: selected && !reducedMotion ? "translateY(-4px) scale(1.018)" : "translateY(0) scale(1)",
-        transition: reducedMotion
+        transform: glass && selected && !reducedMotion ? "translateY(-4px) scale(1.018)" : "none",
+        filter: "none",
+        transition: reducedMotion || !glass
           ? "background-color 120ms ease, border-color 120ms ease"
           : "transform 180ms ease, background 180ms ease, border-color 160ms ease, box-shadow 180ms ease",
         boxSizing: "border-box",
@@ -809,8 +820,8 @@ function ClipboardCard({
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          <span style={{ color: "rgba(245,247,252,0.50)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
-          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "#dbeafe", fontWeight: 700 }}>已复制</span>}
+          <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
+          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-focus)", fontWeight: 700 }}>已复制</span>}
         </div>
         <div style={{ display: "flex", gap: 6 }} onClick={event => event.stopPropagation()}>
         {(entry.kind === "image" || isClipboardFile(entry)) && (
@@ -841,7 +852,7 @@ function ClipboardCard({
         style={{
           width: "100%", justifyContent: "flex-start", gap: 7, minHeight: 30,
           background: favorite.note ? "rgba(255, 219, 125, .12)" : undefined,
-          color: favorite.note ? "#ffedb0" : "rgba(245,247,252,.76)",
+          color: favorite.note ? "var(--dl-warning)" : "var(--dl-text)",
         }}>
         {favorite.note && <StickyNote size={14} aria-hidden />}
         {favorite.note && <span style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", marginRight: "auto" }}>
@@ -866,7 +877,7 @@ function ClipboardCard({
               objectFit: "contain",
               cursor: imagePreview ? "zoom-in" : "pointer",
               borderRadius: 10,
-              background: "rgba(255,255,255,0.08)",
+              background: "var(--dl-control-bg)",
             }}
             onError={(event) => { event.currentTarget.style.display = "none"; }}
           />
@@ -890,7 +901,7 @@ function ClipboardCard({
               fontSize: "var(--dl-font-size-lg)",
               lineHeight: 1.48,
               fontWeight: 620,
-              color: "rgba(248,250,252,0.92)",
+              color: "var(--dl-text)",
               display: "-webkit-box",
               WebkitLineClamp: 16,
               WebkitBoxOrient: "vertical",
@@ -906,14 +917,14 @@ function ClipboardCard({
       {archive && !archive.busy ? (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "var(--dl-font-size-sm)" }}
           onClick={event => event.stopPropagation()}>
-          <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "#ffe3ba" : "#dcffef" }}>
+          <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "var(--dl-warning)" : "var(--dl-success)" }}>
             {archive.undone ? "已撤销归档" : archive.result?.message}
             {archive.error && (archive.result?.ids.length ? " · " : "") + archive.error}
           </span>
           {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>查看</Button>}
           {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>撤销</Button>}
         </div>
-      ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "rgba(232,234,240,0.45)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
+      ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
         <span>{entry.kind === "files" ? "点击复制文件" : entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>

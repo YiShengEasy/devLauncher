@@ -9,12 +9,12 @@ import "./launcherIcon.css";
 type IconKind = ActionType | BuiltinFeature | "search" | "keyboard";
 
 // Keep the same silhouettes on dark keys, the black island and the settings preview.
-const paper = "#e2ebf7";
-const ink = "#142033";
-const blue = "#81bcff";
-const mint = "#6ce0c1";
-const amber = "#ffca70";
-const red = "#ff717d";
+const paper = "var(--glyph-paper, #e2ebf7)";
+const ink = "var(--glyph-ink, #142033)";
+const blue = "var(--glyph-blue, #81bcff)";
+const mint = "var(--glyph-mint, #6ce0c1)";
+const amber = "var(--glyph-amber, #ffca70)";
+const red = "var(--glyph-red, #ff717d)";
 
 const frame = (
   <path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3"

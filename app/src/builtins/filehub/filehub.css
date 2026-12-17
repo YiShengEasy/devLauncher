@@ -22,7 +22,7 @@
 }
 .fh header { padding: 12px 18px; height: 60px; flex-shrink: 0; }
 .fh aside header { gap: 15px; font-size: var(--dl-font-size-lg); }
-.fh aside { background: rgb(207 224 255 / 5%); border-right: 1px solid var(--fh-line); }
+.fh aside { background: var(--dl-panel); border-right: 1px solid var(--fh-line); }
 .fh aside nav {
   display: flex;
   flex-direction: column;
@@ -82,12 +82,16 @@
 .fh-file:active { cursor: grabbing; }
 .fh-file[aria-selected="true"] { background: var(--dl-highlight); }
 .fh-file .fh-star { padding-inline: 5px; color: var(--dl-muted); }
-.fh-file .fh-star[aria-pressed="true"] { color: #ffcd6b; background: transparent; }
+.fh-file .fh-star[aria-pressed="true"] { color: var(--dl-warning); background: transparent; }
 .fh-icon { display: grid; place-items: center; color: var(--dl-focus); }
 .fh-icon[data-kind="图片"] { color: #88d8d4; }
 .fh-icon[data-kind="表格"] { color: #8ad3aa; }
 .fh-icon[data-kind="压缩包"] { color: #e9bc81; }
 .fh-icon:is([data-kind="视频"], [data-kind="音频"]) { color: #c6a4fa; }
+:where([data-keyboard-skin="silver"]) .fh-icon[data-kind="图片"] { color: #096d77; }
+:where([data-keyboard-skin="silver"]) .fh-icon[data-kind="表格"] { color: var(--dl-success); }
+:where([data-keyboard-skin="silver"]) .fh-icon[data-kind="压缩包"] { color: var(--dl-warning); }
+:where([data-keyboard-skin="silver"]) .fh-icon:is([data-kind="视频"], [data-kind="音频"]) { color: #7443a8; }
 .fh-file[data-missing="true"] .fh-icon { color: var(--dl-danger); }
 .fh-name, .fh-name > * { display: block; min-width: 0; }
 .fh-name strong { font-weight: 500; }

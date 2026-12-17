@@ -1,9 +1,9 @@
 #[cfg(target_os = "macos")]
 use crate::main_window_control::{ns_window, run_on_main_thread_sync};
-use crate::{config, window_pinning};
+use crate::{config, types::KeyboardSkin, window_pinning};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
@@ -106,15 +106,24 @@ fn keyboard_axis(
 
 // The preferred scale is independent of the current display's available size.
 // Keep it in memory so repeatedly opening the keyboard never reads the YAML file.
-static KEYBOARD_SCALE: AtomicU16 = AtomicU16::new(100);
+static KEYBOARD_SIZE: Mutex<(u16, KeyboardSkin)> = Mutex::new((100, KeyboardSkin::Original));
 
-pub(crate) fn remember_keyboard_scale(scale: u16) {
-    KEYBOARD_SCALE.store(scale.clamp(80, 130), Ordering::Relaxed);
+pub(crate) fn remember_keyboard_size(scale: u16, skin: KeyboardSkin) {
+    *KEYBOARD_SIZE.lock().unwrap() = (scale.clamp(80, 130), skin);
 }
 
 fn scaled_size(width: f64, height: f64, percent: u16) -> (f64, f64) {
     let factor = f64::from(percent) / 100.0;
     ((width * factor).round(), (height * factor).round())
+}
+
+fn keyboard_size(width: f64, height: f64, scale: u16, skin: KeyboardSkin) -> (f64, f64) {
+    if skin == KeyboardSkin::Original {
+        return scaled_size(width, height, scale);
+    }
+    // The shell leaves 12 logical pixels for the shadow on each side at every scale.
+    let (w, h) = scaled_size(960., 466., scale);
+    (w + 24., h + 24.)
 }
 
 fn apply_keyboard_size(win: &tauri::WebviewWindow) -> Result<(), String> {
@@ -125,20 +134,21 @@ fn apply_keyboard_size(win: &tauri::WebviewWindow) -> Result<(), String> {
         .iter()
         .find(|w| w.label == "main")
         .ok_or("Missing keyboard window configuration")?;
-    let (width, height) = scaled_size(
-        main.width,
-        main.height,
-        KEYBOARD_SCALE.load(Ordering::Relaxed),
-    );
+    let (scale, skin) = *KEYBOARD_SIZE.lock().unwrap();
+    let (width, height) = keyboard_size(main.width, main.height, scale, skin);
     place_keyboard(win, width, height)
 }
 
 #[tauri::command]
-pub fn set_keyboard_scale(window: tauri::WebviewWindow, scale: u16) -> Result<(), String> {
+pub fn set_keyboard_scale(
+    window: tauri::WebviewWindow,
+    scale: u16,
+    keyboard_skin: KeyboardSkin,
+) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Only the main window can resize the keyboard".into());
     }
-    remember_keyboard_scale(scale);
+    remember_keyboard_size(scale, keyboard_skin);
     apply_keyboard_size(&window)
 }
 
@@ -418,7 +428,7 @@ pub fn toggle_keyboard_window(app: tauri::AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{keyboard_axis, scaled_size};
+    use super::{keyboard_axis, keyboard_size, scaled_size, KeyboardSkin};
     use crate::types::{IconSkin, ThemeConfig};
 
     #[test]
@@ -427,7 +437,10 @@ mod tests {
             let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
             assert_eq!(theme.icon_skin, IconSkin::Minimal);
         }
-        for (name, icon_skin) in [("minimal", IconSkin::Minimal), ("classic", IconSkin::Classic)] {
+        for (name, icon_skin) in [
+            ("minimal", IconSkin::Minimal),
+            ("classic", IconSkin::Classic),
+        ] {
             let theme = ThemeConfig {
                 icon_skin,
                 ..ThemeConfig::default()
@@ -449,6 +462,19 @@ mod tests {
         let restored: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
         assert_eq!(restored.keyboard_scale, 107);
         assert!(!restored.show_key_labels);
+    }
+
+    #[test]
+    fn keycap_size_keeps_the_shadow_margin_and_original_window_size() {
+        for skin in [KeyboardSkin::Silver, KeyboardSkin::Graphite] {
+            assert_eq!(keyboard_size(1160., 648., 100, skin), (984., 490.));
+            assert_eq!(keyboard_size(1160., 648., 85, skin), (840., 420.));
+            assert_eq!(keyboard_size(1160., 648., 130, skin), (1272., 630.));
+        }
+        assert_eq!(
+            keyboard_size(1160., 648., 85, KeyboardSkin::Original),
+            (986., 551.)
+        );
     }
 
     #[test]

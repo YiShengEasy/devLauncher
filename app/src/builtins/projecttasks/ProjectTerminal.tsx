@@ -22,6 +22,7 @@ import {
   type ProjectTerminalSessionRef,
 } from "./projectTerminalSession";
 import "@xterm/xterm/css/xterm.css";
+import "./projecttasks.css";
 
 type ShellSpec = [string, string[]];
 

@@ -37,7 +37,7 @@
 .totp-panel [role="alert"], .totp-panel footer { font-size: var(--dl-font-size-sm); }
 .totp-panel [role="alert"] { padding: 4px; }
 .totp-code { font: 600 25px/1.35 var(--dl-mono); letter-spacing: .06em; }
-.totp-code[data-copied="true"] { color: #8cdeb2; }
+.totp-code[data-copied="true"] { color: var(--dl-success); }
 .totp-panel footer {
   color: var(--dl-muted);
   border-top: 1px solid var(--dl-border);

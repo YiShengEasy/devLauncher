@@ -1,3 +1,7 @@
+.settings-panel {
+  color: var(--dl-text);
+}
+
 .dl-settings-nav {
   display: flex;
   flex-direction: column;
@@ -5,7 +9,7 @@
   padding: 12px 9px;
   overflow-y: auto;
   border-right: 1px solid var(--dl-border);
-  background: rgb(0 0 0 / 10%);
+  background: var(--dl-panel);
   font-family: var(--dl-font);
 }
 .dl-settings-nav h2 {
@@ -27,6 +31,50 @@
   background: var(--dl-highlight);
 }
 .dl-settings-nav .dl-button[aria-pressed="true"] svg { color: var(--dl-focus); }
+
+.keyboard-skin-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.keyboard-skin-picker .dl-button {
+  justify-content: flex-start;
+  height: 46px;
+  gap: 7px;
+  padding-inline: 8px;
+  font-size: var(--dl-font-size-sm);
+  transform: none;
+  filter: none;
+}
+.keyboard-skin-picker .dl-button[aria-pressed="true"] {
+  border-color: var(--dl-focus);
+  background: var(--dl-highlight);
+}
+.keyboard-skin-picker svg { margin-left: auto; }
+.keyboard-skin-sample {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid #ffffff24;
+  background: linear-gradient(145deg, #41485a, #252a36);
+  color: #bac5d6;
+}
+.keyboard-skin-sample[data-skin="silver"] {
+  background: #f6f6f6;
+  border-color: white;
+  box-shadow: 0 2px #bcbcbc;
+  color: #444;
+}
+.keyboard-skin-sample[data-skin="graphite"] {
+  background: #343842;
+  border-color: #575d69;
+  box-shadow: inset 0 1px #ffffff1f, 0 2px #11141d;
+  color: #e2ebf7;
+}
 
 .dl-account-help {
   padding: 9px 12px;

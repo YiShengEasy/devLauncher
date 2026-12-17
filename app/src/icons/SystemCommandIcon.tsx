@@ -17,5 +17,5 @@ const commands: Record<SystemCommand, LucideIcon> = {
 
 export function SystemCommandIcon({ command, size }: { command: SystemCommand; size: number }) {
   const Icon = commands[command];
-  return <Icon className="launcher-icon" size={size} strokeWidth={1.9} color="#a8d5ff" aria-hidden />;
+  return <Icon className="launcher-icon" size={size} strokeWidth={1.9} color="var(--glyph-blue, #a8d5ff)" aria-hidden />;
 }

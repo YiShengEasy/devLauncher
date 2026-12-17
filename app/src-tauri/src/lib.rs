@@ -492,7 +492,10 @@ pub fn run() {
             }
             window_pinning::apply_all_startup_pin_states(app.handle());
             if let Ok(config) = config::load_config(app.handle().clone()) {
-                entries::remember_keyboard_scale(config.theme.keyboard_scale);
+                entries::remember_keyboard_size(
+                    config.theme.keyboard_scale,
+                    config.theme.keyboard_skin,
+                );
                 if let Err(error) = widget_sync::sync_widget_snapshot(app.handle(), &config) {
                     eprintln!("failed to sync widget shortcuts at startup: {error}");
                 }

@@ -99,7 +99,6 @@ export function ConfirmDialog({
         display: "grid",
         placeItems: "center",
         padding: 20,
-        background: "rgba(3,7,18,0.58)",
       }}
     >
       <div
@@ -113,7 +112,6 @@ export function ConfirmDialog({
           maxWidth: "calc(100vw - 32px)",
           borderRadius: 12,
           overflow: "hidden",
-          background: "var(--theme-bg, rgba(16,22,34,0.96))",
         }}
       >
         <header
@@ -123,10 +121,10 @@ export function ConfirmDialog({
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 12px 0 15px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--dl-border)",
           }}
         >
-          <span id="confirm-dialog-title" style={{ fontSize: "var(--dl-font-size)", fontWeight: 750, color: "rgba(255,255,255,0.9)" }}>
+          <span id="confirm-dialog-title" style={{ fontSize: "var(--dl-font-size)", fontWeight: 750, color: "var(--dl-text)" }}>
             {title}
           </span>
           <Button variant="ghost" density="compact"
@@ -144,7 +142,7 @@ export function ConfirmDialog({
             id="confirm-dialog-message"
             style={{
               margin: 0,
-              color: "rgba(255,255,255,0.64)",
+              color: "var(--dl-muted)",
               fontSize: "var(--dl-font-size-sm)",
               lineHeight: 1.7,
               whiteSpace: "pre-line",

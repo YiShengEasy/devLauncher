@@ -37,15 +37,15 @@ function generateId(): string {
 
 const fieldLabelStyle: React.CSSProperties = {
   fontSize: 12,
-  color: "rgba(255,255,255,0.72)",
+  color: "var(--dl-muted)",
 };
 
 const cardStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  background: "rgba(255,255,255,0.05)",
-  border: "1px solid rgba(255,255,255,0.08)",
+  background: "var(--dl-panel)",
+  border: "1px solid var(--dl-border)",
   borderRadius: 10,
   padding: "10px 12px",
 };
@@ -213,20 +213,20 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
   return (
     <div className="rd-stack">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 12, color: "rgba(255,255,255,0.4)" }}>
+        <span style={{ fontSize: 12, color: "var(--dl-muted)" }}>
           {profiles.length} 个 RDP 连接
         </span>
         <Button onClick={startNew} variant="primary">+ 新建</Button>
       </div>
 
       {rdpCaps && !rdpCaps.recommendedClient && (
-        <div style={{ color: "#fbbf24", fontSize: 12, lineHeight: 1.6 }}>
+        <div style={{ color: "var(--dl-warning)", fontSize: 12, lineHeight: 1.6 }}>
           未检测到 RDP 客户端。安装 FreeRDP 后即可从此处连接。
         </div>
       )}
 
       {profiles.length === 0 && (
-        <div style={{ textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 13, padding: "24px 0" }}>
+        <div style={{ textAlign: "center", color: "var(--dl-muted)", fontSize: 13, padding: "24px 0" }}>
           暂无 RDP 连接，点击「新建」添加
         </div>
       )}
@@ -235,13 +235,13 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
         {profiles.map(p => (
         <div key={p.id} style={cardStyle}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>{p.name}</div>
-            <div style={{ fontSize: 11, color: "rgba(255,255,255,0.45)", marginTop: 2 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--dl-text)" }}>{p.name}</div>
+            <div style={{ fontSize: 11, color: "var(--dl-muted)", marginTop: 2 }}>
               {p.username}@{p.host}:{p.port}
-              <span style={{ marginLeft: 6, color: "rgba(255,255,255,0.32)" }}>
+              <span style={{ marginLeft: 6, color: "var(--dl-muted)" }}>
                 {clientLabel(p.client_mode)}
               </span>
-              {p.has_password && <span style={{ marginLeft: 6, color: "#4ade80" }}>🔑</span>}
+              {p.has_password && <span style={{ marginLeft: 6, color: "var(--dl-success)" }}>🔑</span>}
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
@@ -260,7 +260,7 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
       </div>
 
       {msg && (
-        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.5)", textAlign: "center" }}>{msg}</div>
+        <div style={{ fontSize: 11, color: "var(--dl-muted)", textAlign: "center" }}>{msg}</div>
       )}
       {confirmDialog}
     </div>
@@ -358,10 +358,10 @@ function RdpTab({ active }: { active: boolean }) {
       <section className="rd-stack rd-separated">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.88)" }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--dl-text)" }}>
               RDP 当前桌面
             </div>
-            <div style={{ marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.4)" }}>
+            <div style={{ marginTop: 2, fontSize: 11, color: "var(--dl-muted)" }}>
               {desktopLabel(rdpStatus.desktopSession || rdpCaps?.desktopSession || "unknown")}
             </div>
           </div>
@@ -369,8 +369,8 @@ function RdpTab({ active }: { active: boolean }) {
             flexShrink: 0,
             padding: "2px 7px",
             borderRadius: 5,
-            background: rdpStatus.running ? "rgba(74,222,128,0.14)" : "rgba(255,255,255,0.06)",
-            color: rdpStatus.running ? "#4ade80" : "rgba(255,255,255,0.38)",
+            background: rdpStatus.running ? "rgba(74,222,128,0.14)" : "var(--dl-control-bg)",
+            color: rdpStatus.running ? "var(--dl-success)" : "var(--dl-muted)",
             fontSize: 10,
           }}>
             {rdpStatus.running ? "运行中" : backendLabel(rdpCaps?.recommendedHost ?? null)}
@@ -392,10 +392,10 @@ function RdpTab({ active }: { active: boolean }) {
         )}
 
         {!rdpStatus.running && capabilityMessage && (
-          <div style={{ color: "#fbbf24", fontSize: 11, lineHeight: 1.6 }}>{capabilityMessage}</div>
+          <div style={{ color: "var(--dl-warning)", fontSize: 11, lineHeight: 1.6 }}>{capabilityMessage}</div>
         )}
         {runtimeMessage && (
-          <div style={{ color: "#f87171", fontSize: 11, lineHeight: 1.6 }}>{runtimeMessage}</div>
+          <div style={{ color: "var(--dl-danger)", fontSize: 11, lineHeight: 1.6 }}>{runtimeMessage}</div>
         )}
 
         {rdpStatus.running && rdpStatus.address && rdpStatus.port && (

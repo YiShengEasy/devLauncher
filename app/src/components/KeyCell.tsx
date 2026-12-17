@@ -8,13 +8,15 @@ interface KeyFaceProps {
   action?: Action | null;
   labels: boolean;
   iconSize: number;
+  keycap?: boolean;
 }
 
 // The drag image uses the same face and dimensions as the source key.
-export const KeyFace = memo(function KeyFace({ keyId, action, labels, iconSize }: KeyFaceProps) {
+export const KeyFace = memo(function KeyFace({ keyId, action, labels, iconSize, keycap }: KeyFaceProps) {
   return <>
     <span className="key-legend">{keyId}</span>
-    {action && <ActionIcon action={action} size={iconSize} keyboard={labels ? "labeled" : "icons"} />}
+    {action && <ActionIcon action={action} size={iconSize} keyboard={labels ? "labeled" : "icons"}
+      imageSize={keycap && action.type === "app" ? Math.round(iconSize * 1.2) : iconSize} />}
     {action && labels && <span className="key-name">{action.name}</span>}
   </>;
 });
@@ -39,7 +41,7 @@ export const KeyCell = memo(forwardRef<HTMLButtonElement, KeyCellProps>(function
     <Button
       ref={ref}
       variant="plain"
-      className="keyboard-key"
+      className={face.keycap ? "keyboard-key keycap" : "keyboard-key"}
       aria-label={keyId + " " + (action?.name || "绑定动作")}
       data-key={keyId}
       data-bound={!!action}

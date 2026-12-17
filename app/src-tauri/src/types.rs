@@ -358,6 +358,16 @@ pub enum IconSkin {
     Minimal,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyboardSkin {
+    Silver,
+    Graphite,
+    #[default]
+    #[serde(other)]
+    Original,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeConfig {
@@ -375,6 +385,10 @@ pub struct ThemeConfig {
     pub show_key_labels: bool,
     #[serde(default)]
     pub icon_skin: IconSkin,
+    #[serde(default)]
+    pub keyboard_skin: KeyboardSkin,
+    #[serde(default = "default_keycap_opacity")]
+    pub keycap_opacity: u8,
     #[serde(default = "default_keyboard_scale")]
     pub keyboard_scale: u16,
 }
@@ -394,6 +408,9 @@ fn default_border_color() -> String {
 fn default_key_bg_opacity() -> f64 {
     0.04
 }
+fn default_keycap_opacity() -> u8 {
+    88
+}
 fn default_keyboard_scale() -> u16 {
     100
 }
@@ -411,6 +428,8 @@ impl Default for ThemeConfig {
             key_bg_opacity: default_key_bg_opacity(),
             show_key_labels: default_show_key_labels(),
             icon_skin: IconSkin::default(),
+            keyboard_skin: KeyboardSkin::default(),
+            keycap_opacity: default_keycap_opacity(),
             keyboard_scale: default_keyboard_scale(),
         }
     }
@@ -514,7 +533,32 @@ impl ClipboardEntry {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, KeyboardConfig};
+    use super::{Action, IconSkin, KeyboardConfig, KeyboardSkin, ThemeConfig};
+
+    #[test]
+    fn keyboard_skin_preserves_legacy_defaults_and_round_trips_keycap_settings() {
+        for yaml in ["{}", "keyboardSkin: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.keyboard_skin, KeyboardSkin::Original);
+            assert_eq!(theme.keycap_opacity, 88);
+        }
+        for (name, skin) in [
+            ("original", KeyboardSkin::Original),
+            ("silver", KeyboardSkin::Silver),
+            ("graphite", KeyboardSkin::Graphite),
+        ] {
+            let yaml = format!(
+                "keyboardSkin: {name}\nkeycapOpacity: 79\niconSkin: classic\nbgOpacity: 0.7"
+            );
+            let theme: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            let saved = serde_yaml::to_string(&theme).unwrap();
+            let restored: ThemeConfig = serde_yaml::from_str(&saved).unwrap();
+            assert_eq!(restored.keyboard_skin, skin);
+            assert_eq!(restored.keycap_opacity, 79);
+            assert_eq!(restored.icon_skin, IconSkin::Classic);
+            assert_eq!(restored.bg_opacity, 0.7);
+        }
+    }
 
     #[test]
     fn preserves_plugin_actions_in_yaml_config() {

@@ -88,12 +88,15 @@ try {
   const shortcuts = page.locator(".launcher-island-actions .minimal-icon");
   assert.deepEqual(await shortcuts.evaluateAll(nodes => nodes.map(node => node.dataset.glyph)),
     ["search", "clipboard", "screenshot", "screenrecord", "totp", "quickmemory", "operations"]);
-  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "classic" }));
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "classic", keyboardSkin: "graphite" }));
   await shortcuts.first().waitFor({ state: "detached" });
+  const panelColor = () => page.locator(".launcher-island").evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.equal(await panelColor(), "rgb(48, 52, 62)");
   assert.equal(await page.locator(".launcher-island .minimal-icon").count(), 0);
   assert.equal(await page.locator(".launcher-island-actions button > svg").count(), 7);
-  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "minimal" }));
+  await page.evaluate(() => window.send("theme-config-changed", { iconSkin: "minimal", keyboardSkin: "silver" }));
   await shortcuts.first().waitFor();
+  assert.equal(await panelColor(), "rgb(250, 250, 250)");
   assert.equal(await shortcuts.count(), 7);
   await checkBounds();
   await stop.waitFor();

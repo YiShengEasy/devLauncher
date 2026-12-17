@@ -336,6 +336,8 @@ export interface ThemeConfig {
   keyBgOpacity: number;  // unbound key background opacity 0-1
   showKeyLabels: boolean;
   iconSkin: "classic" | "minimal";
+  keyboardSkin: "original" | "silver" | "graphite";
+  keycapOpacity: number; // physical keyboard panel opacity in percent (35-100)
   keyboardScale: number; // preferred size in percent, independent of screen bounds
 }
 
@@ -369,6 +371,8 @@ export const DEFAULT_THEME: ThemeConfig = {
   keyBgOpacity: 0.055,
   showKeyLabels: true,
   iconSkin: "minimal",
+  keyboardSkin: "original",
+  keycapOpacity: 88,
   keyboardScale: 100,
 };
 

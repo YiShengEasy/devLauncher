@@ -555,7 +555,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
             <details>
               <summary>配置文件 · {workflow.configFiles?.length ?? 0}</summary>
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
-                <code style={{ marginRight: "auto", color: "rgba(94,234,212,0.78)", fontSize: "var(--dl-caption)" }}>
+                <code style={{ marginRight: "auto", color: "var(--dl-success)", fontSize: "var(--dl-caption)" }}>
                   {"${config.path}"}
                 </code>
                 <Button type="button" disabled={preview} onClick={() => void openWorkflowConfigDirectory()}>
@@ -577,9 +577,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                           alignItems: "center",
                           gap: 8,
                           padding: "5px 7px 5px 10px",
-                          border: `1px solid ${isDefault ? "rgba(45,212,191,0.34)" : "rgba(255,255,255,0.09)"}`,
+                          border: `1px solid ${isDefault ? "rgba(45,212,191,0.34)" : "var(--dl-border)"}`,
                           borderRadius: 7,
-                          background: isDefault ? "rgba(13,148,136,0.08)" : "rgba(255,255,255,0.025)",
+                          background: isDefault ? "rgba(13,148,136,0.08)" : "var(--dl-panel)",
                         }}
                       >
                         <Input
@@ -594,7 +594,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                           <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "var(--dl-font-size-sm)" }}>
                             {configFile.name}{isDefault ? " · 默认" : ""}
                           </strong>
-                          <span title={configFile.path} style={{ display: "block", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "rgba(255,255,255,0.58)", fontSize: "var(--dl-caption)" }}>
+                          <span title={configFile.path} style={{ display: "block", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                             {configFile.path}
                           </span>
                         </div>
@@ -681,13 +681,13 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       borderRadius: 7,
                       border: "1px solid rgba(34,211,238,0.2)",
                       background: "rgba(8,145,178,0.08)",
-                      color: "rgba(207,250,254,0.74)",
+                      color: "var(--dl-focus)",
                       fontSize: "var(--dl-font-size-sm)",
                       lineHeight: 1.55,
                     }}>
                       {`${(step.action as ProjectTaskAction).provider} · ${(step.action as ProjectTaskAction).file} · ${(step.action as ProjectTaskAction).taskName}`}
                     </div>
-                    <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "var(--dl-font-size-sm)", lineHeight: 1.55 }}>
+                    <div style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", lineHeight: 1.55 }}>
                       执行时从项目目录读取最新任务。
                     </div>
                   </div>
@@ -698,7 +698,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       borderRadius: 7,
                       border: "1px solid rgba(45,212,191,0.22)",
                       background: "rgba(13,148,136,0.08)",
-                      color: "rgba(204,251,241,0.78)",
+                      color: "var(--dl-success)",
                       fontSize: "var(--dl-font-size-sm)",
                       lineHeight: 1.55,
                       overflowWrap: "anywhere",
@@ -717,9 +717,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                     <div style={{
                       padding: "8px 9px",
                       borderRadius: 7,
-                      border: "1px solid rgba(255,255,255,0.09)",
-                      background: "rgba(255,255,255,0.035)",
-                      color: "rgba(226,232,244,0.62)",
+                      border: "1px solid var(--dl-border)",
+                      background: "var(--dl-panel)",
+                      color: "var(--dl-muted)",
                       fontSize: "var(--dl-font-size-sm)",
                       lineHeight: 1.5,
                       overflowWrap: "anywhere",
@@ -922,13 +922,14 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
               flexDirection: "column",
               borderRadius: 12,
               overflow: "hidden",
-              background: "var(--theme-bg, rgba(16,22,34,0.98))",
+              background: "var(--theme-bg-solid)",
+              color: "var(--dl-text)",
             }}
           >
-            <header style={{ minHeight: 56, display: "flex", alignItems: "center", padding: "0 16px", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+            <header style={{ minHeight: 56, display: "flex", alignItems: "center", padding: "0 16px", borderBottom: "1px solid var(--dl-border)" }}>
               <div style={{ minWidth: 0 }}>
                 <strong id="workflow-config-discovery-title" style={{ display: "block", fontSize: "var(--dl-font-size)" }}>选择目录中的配置文件</strong>
-                <span title={configDiscovery.root} style={{ display: "block", maxWidth: 560, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "rgba(255,255,255,0.58)", fontSize: "var(--dl-caption)" }}>
+                <span title={configDiscovery.root} style={{ display: "block", maxWidth: 560, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                   {configDiscovery.root} · {configDiscovery.files.length} 个候选
                 </span>
               </div>
@@ -966,9 +967,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       alignItems: "center",
                       gap: 9,
                       padding: "6px 10px",
-                      border: `1px solid ${selected ? "rgba(96,165,250,0.5)" : "rgba(255,255,255,0.09)"}`,
+                      border: `1px solid ${selected ? "var(--dl-focus)" : "var(--dl-border)"}`,
                       borderRadius: 7,
-                      background: selected ? "rgba(37,99,235,0.12)" : "rgba(255,255,255,0.025)",
+                      background: selected ? "var(--dl-highlight)" : "var(--dl-panel)",
                       cursor: "pointer",
                     }}
                   >
@@ -983,24 +984,24 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "var(--dl-font-size-sm)" }}>
                         {candidate.name}
                       </strong>
-                      <span title={candidate.relativePath} style={{ display: "block", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "rgba(255,255,255,0.58)", fontSize: "var(--dl-caption)" }}>
+                      <span title={candidate.relativePath} style={{ display: "block", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                         {candidate.relativePath}
                       </span>
                     </span>
-                    <span style={{ color: existing ? "#6ee7b7" : "rgba(255,255,255,0.3)", fontSize: "var(--dl-caption)" }}>
+                    <span style={{ color: existing ? "var(--dl-success)" : "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                       {existing ? "已添加" : `.${candidate.extension}`}
                     </span>
                   </label>
                 );
               })}
               {!visibleConfigCandidates.length && (
-                <div style={{ display: "grid", placeItems: "center", minHeight: 160, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
+                <div style={{ display: "grid", placeItems: "center", minHeight: 160, color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                   没有匹配的配置文件
                 </div>
               )}
             </div>
-            <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 14px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-              <span style={{ color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
+            <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--dl-border)" }}>
+              <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                 {configDiscovery.truncated ? "目录较大，仅显示前 512 个配置文件" : `当前显示 ${visibleConfigCandidates.length} 个`}
               </span>
               <div style={{ display: "flex", gap: 8 }}>

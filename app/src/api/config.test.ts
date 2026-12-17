@@ -71,6 +71,8 @@ describe("config normalization", () => {
       bgColor: "#111827",
       showKeyLabels: true,
       iconSkin: "minimal",
+      keyboardSkin: "original",
+      keycapOpacity: 88,
       keyboardScale: 100,
     });
   });
@@ -78,6 +80,20 @@ describe("config normalization", () => {
   it("falls back to minimal for unknown icon skins", () => {
     const config = normalizeConfig({ pages: [], theme: { iconSkin: "unknown" } });
     expect(config.theme?.iconSkin).toBe("minimal");
+  });
+
+  it.each(["original", "silver", "graphite"])("preserves %s independently of icons and glass settings", keyboardSkin => {
+    const theme = { keyboardSkin, keycapOpacity: 75, bgColor: "#152031", bgOpacity: 0.7, iconSkin: "classic" };
+    const config = normalizeConfig({ pages: [], theme });
+    expect(normalizeConfig(toRawConfig(config)).theme).toMatchObject(theme);
+  });
+
+  it("keeps the original keyboard for unknown skins", () => {
+    expect(normalizeConfig({ pages: [], theme: { keyboardSkin: "unknown" } }).theme?.keyboardSkin).toBe("original");
+  });
+
+  it.each([[0, 35], [101, 100], [85.6, 86], [NaN, 88]])("normalizes keycap opacity %s to %s", (value, expected) => {
+    expect(normalizeConfig({ pages: [], theme: { keycapOpacity: value } }).theme?.keycapOpacity).toBe(expected);
   });
 
   it.each(["classic", "minimal"])("preserves keyboard size and %s icons across theme changes and reloading", iconSkin => {

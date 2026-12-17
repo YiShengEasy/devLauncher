@@ -22,12 +22,12 @@ export function KeyboardHeader({ onWorkbench, onSearch, onSettings, onClose, onM
         <span>双击 Ctrl 唤起</span>
       </div>
       <div className="keyboard-actions">
-        <Button className="keyboard-workbench" title="打开项目工作台"
+        <Button className="keyboard-workbench" title="打开项目工作台" aria-label="项目工作台"
           onClick={onWorkbench}>
-          <ThemedIcon kind="operations" size={18} />项目工作台
+          <ThemedIcon kind="operations" size={18} /><span>项目工作台</span>
         </Button>
-        <Button title="搜索工具和动作" onClick={onSearch}>
-          <ThemedIcon kind="search" size={17} />搜索
+        <Button title="搜索工具和动作" aria-label="搜索" onClick={onSearch}>
+          <ThemedIcon kind="search" size={17} /><span>搜索</span>
         </Button>
         <Button title="设置" aria-label="设置" onClick={onSettings}>
           <ThemedIcon kind="system" size={18} classic={<SettingsIcon size={18} decorative />} />

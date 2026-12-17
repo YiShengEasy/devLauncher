@@ -42,8 +42,8 @@ const emptyMessages = {
 };
 
 function ResultIcon({ record }: { record: LauncherActionRecord }) {
-  if (record.runId) return <CircleAlert size={21} color="#ffa99d" aria-hidden />;
-  if (record.projectId) return <ThemedIcon kind="folder" size={21} classic={<Folder size={21} color="#8dcaff" aria-hidden />} />;
+  if (record.runId) return <CircleAlert size={21} color="var(--dl-danger)" aria-hidden />;
+  if (record.projectId) return <ThemedIcon kind="folder" size={21} classic={<Folder size={21} color="var(--dl-focus)" aria-hidden />} />;
   if (record.action) return <ActionIcon action={record.action} size={22} searchResult />;
   const kind = record.source === "clipboard" ? "clipboard"
     : record.source === "memory" ? "quickmemory"

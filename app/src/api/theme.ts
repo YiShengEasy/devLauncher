@@ -13,7 +13,16 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 export function applyTheme(theme: ThemeConfig): void {
-  const r = document.documentElement.style;
+  const root = document.documentElement;
+  root.dataset.keyboardSkin = theme.keyboardSkin;
+  const r = root.style;
+  // Physical skins use opaque reading surfaces. Keep glass preferences for the original skin.
+  if (theme.keyboardSkin !== "original") {
+    for (const name of ["--theme-bg", "--theme-blur", "--theme-border", "--theme-bg-solid"]) {
+      r.removeProperty(name);
+    }
+    return;
+  }
   r.setProperty("--theme-bg", hexToRgba(theme.bgColor, theme.bgOpacity));
   r.setProperty("--theme-blur", `${theme.blurRadius}px`);
   r.setProperty("--theme-border", theme.borderColor);
