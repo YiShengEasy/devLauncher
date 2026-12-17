@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 760" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#aacded"/><stop offset=".67" stop-color="#d6e6ff" stop-opacity=".5"/><stop offset="1" stop-color="#edf5ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cloud">
+      <stop stop-color="white" stop-opacity="0"/><stop offset=".4" stop-color="white" stop-opacity=".9"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff0d4"/><stop offset="1" stop-color="#ffe5df" stop-opacity="0"/></radialGradient>
+    <path id="gull" d="M0 1Q10 0 14 7Q17 1 29 0Q18 3 14 11Q9 3 0 1" fill="#7395bd"/>
+  </defs>
+  <ellipse cx="1350" cy="412" rx="460" ry="267" fill="url(#glow)"/>
+  <ellipse cx="260" cy="435" rx="375" ry="256" fill="url(#glow)" opacity=".64"/>
+  <g fill="url(#cloud)">
+    <path d="M-180 227Q-18 233 100 205T338 203Q383 206 540 181Q334 246 -180 227"/>
+    <path d="M-70 247Q87 251 278 217Q128 258 -70 247"/>
+    <path d="M1050 189Q1185 206 1345 169T1780 150Q1512 154 1367 186T1050 189"/>
+    <path d="M1236 313Q1350 298 1440 289T1690 295Q1534 294 1236 313"/>
+  </g>
+  <g opacity=".85"><use href="#gull" transform="translate(358 152) scale(.62) rotate(-9)"/>
+    <use href="#gull" transform="translate(384 135) scale(.85) rotate(-12)"/>
+    <use href="#gull" transform="translate(417 141) scale(.44)"/>
+    <use href="#gull" transform="translate(1280 241) scale(.56) rotate(15)"/>
+    <use href="#gull" transform="translate(1305 230) scale(.72)"/>
+  </g>
+  <path fill="url(#mist)" opacity=".57" d="M0 358L64 394 125 373 212 416 260 392 380 430 882 495 1266 430 1385 401 1432 408 1514 367 1540 372 1600 345V750H0Z"/>
+  <path fill="url(#mist)" d="M0 412L86 461 134 450 215 480 331 501 671 605 1258 510 1402 471 1442 467 1519 437 1600 416V750H0Z"/>
+  <path fill="url(#mist)" opacity=".78" d="M0 487Q164 508 263 570T805 642L1237 580Q1422 562 1600 464V760H0Z"/>
+</svg>
