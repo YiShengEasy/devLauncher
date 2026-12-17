@@ -90,7 +90,14 @@ small,footer {font-size:13px;color:var(--gray)}
   background:url(../public/horizon.svg) 50% 70% / max(100%,1140px) 86% no-repeat;
   mask-image:linear-gradient(#000 63%,transparent 98%)
 }
-.hero .intro,.showcase>.caption {
+:root[data-theme=graphite] .hero {
+  background:linear-gradient(var(--paper),#202733 32%,#324157 62%,var(--paper) 98%)
+}
+:root[data-theme=graphite] .hero::before {
+  opacity:.24;
+  mask-image:linear-gradient(transparent 20%,#000 58%,transparent 96%)
+}
+:root:not([data-theme=graphite]) :is(.hero .intro,.showcase>.caption) {
   --ink:#19202b;--gray:#43536d;--accent:#35383e;--on-accent:#fff;--panel:#fff;--line:#d5d5d5;
 }
 h1,h2 {font-weight:650;color:var(--ink);letter-spacing:-.03em;line-height:1.4;text-wrap:balance}

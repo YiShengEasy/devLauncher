@@ -131,6 +131,13 @@ async function demo(touch) {
   await click('[data-action="mobile"]');
   assert.match(await content('#pair-status'),/请用/);
   await click('#scan');
+  for (const key of ['files','buddy']) {
+    assert.equal(await p.getAttribute('#grant-' + key,'aria-checked'),'true');
+    assert(await p.isVisible('#phone-nav [data-channel="' + key + '"]'));
+  }
+  assert.match(await content('#phone-body'),/上线方案.pdf/);
+  await click('#grant-files');
+  await click('[data-action="mobile"]');
   assert.match(await content('#phone-body'),/实时共享/);
   assert(await p.isHidden('#phone-nav [data-channel="files"]'));
   await click('#file-permission');
@@ -216,6 +223,8 @@ async function demo(touch) {
   await click('#grant-files');
   assert(await p.isHidden('#phone-list'));
   assert(await p.isHidden('#phone-nav [data-channel="files"]'));
+  await click('#grant-buddy');
+  assert(await p.isHidden('#phone-nav [data-channel="buddy"]'));
   await click('#grant-buddy');
   assert.match(await content('#phone-body'),/发布文案/);
 
