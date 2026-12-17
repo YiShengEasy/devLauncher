@@ -10,6 +10,7 @@
     "dev:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/status-dev.ps1",
     "dev:tail": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tail-log.ps1",
     "build": "node scripts/build.mjs",
+    "test:demos": "node scripts/test-demos.mjs",
     "preview": "node server.mjs dist 4173"
   }
 }
