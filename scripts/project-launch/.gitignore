@@ -1,0 +1,6 @@
+profiles.local.json
+__pycache__/
+
+# Project-specific INI adapters stay local.
+/*_ini.py
+!/go_ini.py

@@ -37,10 +37,12 @@ fn action_name(action: &Action) -> &str {
         | Action::Url { name, .. }
         | Action::Ssh { name, .. }
         | Action::Script { name, .. }
+        | Action::ProjectTask { name, .. }
         | Action::System { name, .. }
         | Action::Builtin { name, .. }
         | Action::Plugin { name, .. }
-        | Action::Workflow { name, .. } => name,
+        | Action::Workflow { name, .. }
+        | Action::Capability { name, .. } => name,
     }
 }
 
@@ -50,11 +52,15 @@ fn builtin_symbol(feature: &str) -> &'static str {
         "json" => "curlybraces.square.fill",
         "totp" => "key.fill",
         "remotedesk" => "display.2",
+        crate::builtins::codexremote::LABEL => "qrcode.viewfinder",
         "terminal" => "terminal.fill",
         "screenshot" | "screenshotai" => "camera.viewfinder",
+        "screenrecord" => "record.circle",
         "webaccounts" => "person.badge.key.fill",
+        "filehub" => "folder.fill",
         "quickmemory" => "brain.head.profile",
         "projecttasks" => "checklist",
+        "operations" => "square.grid.2x2.fill",
         _ => "bolt.fill",
     }
 }
@@ -67,15 +73,27 @@ fn action_appearance(action: &Action) -> (&'static str, &'static str) {
         Action::Url { .. } => ("globe", "#34D399"),
         Action::Ssh { .. } => ("network", "#C084FC"),
         Action::Script { .. } => ("terminal.fill", "#F87171"),
+        Action::ProjectTask { .. } => ("checklist", "#22D3EE"),
         Action::System { .. } => ("gearshape.fill", "#94A3B8"),
         Action::Builtin { feature, .. } => (builtin_symbol(feature), "#38BDF8"),
         Action::Plugin { .. } => ("puzzlepiece.extension.fill", "#6EE7B7"),
         Action::Workflow { .. } => ("point.3.connected.trianglepath.dotted", "#FB7185"),
+        Action::Capability { .. } => ("wand.and.stars", "#2DD4BF"),
     }
 }
 
 #[cfg(target_os = "macos")]
 pub fn sync_widget_snapshot(app: &tauri::AppHandle, config: &KeyboardConfig) -> Result<(), String> {
+    // Builds without the WidgetKit extension must not overwrite the installed widget's data.
+    if !app
+        .config()
+        .bundle
+        .macos
+        .files
+        .contains_key(std::path::Path::new("PlugIns/DevLauncherWidget.appex"))
+    {
+        return Ok(());
+    }
     let shortcuts = config
         .widget
         .shortcuts

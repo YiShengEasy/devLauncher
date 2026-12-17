@@ -1,195 +1,142 @@
-import { useState, useCallback, useRef } from "react";
-import { KEY_ROWS } from "@/types/actions";
-import type { KeyId, KeyMap } from "@/types/actions";
-import { ACTION_TYPE_META } from "@/types/actions";
-import { KeyCell } from "./KeyCell";
-import { ActionIcon } from "./ActionIcon";
+import { useState, useCallback, useRef, useLayoutEffect, type CSSProperties } from "react";
+import "./keyboard.css";
+import { createPortal } from "react-dom";
+import { ACTION_TYPE_META, KEY_ROWS, type KeyId, type KeyMap } from "@/types/actions";
+import { KeyCell, KeyFace } from "./KeyCell";
 import { nextKeyboardHoverKey } from "./keyboardHoverState";
-import { useKeyboardStore } from "@/store/useKeyboardStore";
-import { saveConfig } from "@/api/config";
+import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
+import { bindingModifier } from "@/platform/shortcuts";
 
 interface KeyboardPanelProps {
   keys: KeyMap;
   onKeyClick?: (keyId: KeyId) => void;
+  onSaveError: (error: string) => void;
   onKeyBind?: (keyId: KeyId) => void;
 }
 
-const ROW_PADDING = [0, 18, 45, 90];
+const allKeys = KEY_ROWS.flat();
+type Drag = { key: KeyId; x: number; y: number; target: KeyId | null };
 
-const KEY_WIDTH = 72;
-const KEY_HEIGHT = 68;
-const KEY_GAP = 8;
-const KEY_ICON_SIZE = 32;
-
-export function KeyboardPanel({ keys, onKeyClick, onKeyBind }: KeyboardPanelProps) {
-  const [dragKey, setDragKey] = useState<KeyId | null>(null);
-  const [dropTarget, setDropTarget] = useState<KeyId | null>(null);
-  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: KeyboardPanelProps) {
+  const [drag, setDrag] = useState<Drag | null>(null);
   const [hoverKey, setHoverKey] = useState<KeyId | null>(null);
-  const isDragging = useRef(false);
-  const dragStartPos = useRef<{ x: number; y: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cellRefs = useRef<Map<KeyId, HTMLDivElement>>(new Map());
+  const firstKey = useRef<HTMLButtonElement>(null);
+  const [size, setSize] = useState({ width: 96, height: 98 });
+  const grid = useRef<HTMLDivElement>(null);
+  const dragged = useRef(false);
+  const cancel = useRef<(() => void) | null>(null);
+  const { swapKeys, activePageIndex, theme, config } = useKeyboardStore();
+  const modifier = bindingModifier(navigator.platform, config?.macCtrlShortcuts);
+  const labels = theme.showKeyLabels;
+  // Follow the rendered key dimensions, including when the screen caps a large preference.
+  const iconSize = Math.max(16, Math.min(
+    Math.round(Math.min(size.width, size.height) * (labels ? 0.375 : 0.46)),
+    size.height - (labels ? 39 : 22),
+  ));
+  const face = { iconSize, labels };
 
-  const { swapKeys, activePageIndex } = useKeyboardStore();
-
-  const handleSwap = useCallback((from: KeyId, to: KeyId) => {
-    swapKeys(activePageIndex, from, to);
-    setTimeout(async () => {
-      const cfg = useKeyboardStore.getState().config;
-      if (cfg) await saveConfig(cfg);
-    }, 0);
-  }, [swapKeys, activePageIndex]);
+  // All rows share a key size. A single observer covers DPI, display and permission banner changes.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const key = entry.target as HTMLButtonElement;
+      setSize({ width: key.offsetWidth, height: key.offsetHeight });
+    });
+    if (firstKey.current) observer.observe(firstKey.current);
+    return () => {
+      observer.disconnect();
+      cancel.current?.();
+    };
+  }, []);
 
   const handleHoverChange = useCallback((keyId: KeyId, hovered: boolean) => {
-    setHoverKey((current) => (
-      nextKeyboardHoverKey(current, keyId, hovered, isDragging.current)
-    ));
-  }, []);
+    setHoverKey(current => nextKeyboardHoverKey(current, keyId, hovered, !!drag));
+  }, [drag]);
 
-  // Register cell ref
-  const registerCell = useCallback((keyId: KeyId, el: HTMLDivElement | null) => {
-    if (el) {
-      cellRefs.current.set(keyId, el);
-    } else {
-      cellRefs.current.delete(keyId);
+  function start(key: KeyId, event: React.MouseEvent) {
+    if (event.button !== 0) return;
+    cancel.current?.();
+    dragged.current = false;
+    const { clientX, clientY } = event;
+    function targetAt(e: MouseEvent) {
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-key]");
+      if (!el || !grid.current?.contains(el) || el.dataset.key === key) return null;
+      return el.dataset.key as KeyId;
     }
-  }, []);
-
-  // Find which key the cursor is over
-  const getKeyAtPoint = useCallback((x: number, y: number): KeyId | null => {
-    for (const [keyId, el] of cellRefs.current) {
-      const rect = el.getBoundingClientRect();
-      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-        return keyId;
-      }
-    }
-    return null;
-  }, []);
-
-  const handleMouseDown = useCallback((keyId: KeyId, e: React.MouseEvent) => {
-    // Only left button
-    if (e.button !== 0) return;
-    dragStartPos.current = { x: e.clientX, y: e.clientY };
-    isDragging.current = false;
-
-    const onMouseMove = (ev: MouseEvent) => {
-      const dx = ev.clientX - dragStartPos.current!.x;
-      const dy = ev.clientY - dragStartPos.current!.y;
-      // Start drag after moving 4px (distinguish from click)
-      if (!isDragging.current && Math.sqrt(dx * dx + dy * dy) > 4) {
-        isDragging.current = true;
-        setHoverKey(null);
-        setDragKey(keyId);
-      }
-      if (isDragging.current) {
-        setDragPos({ x: ev.clientX, y: ev.clientY });
-        const hoveredKey = getKeyAtPoint(ev.clientX, ev.clientY);
-        setDropTarget(hoveredKey && hoveredKey !== keyId ? hoveredKey : null);
-      }
-    };
-
-    const onMouseUp = (ev: MouseEvent) => {
-      if (isDragging.current) {
-        const hoveredKey = getKeyAtPoint(ev.clientX, ev.clientY);
-        if (hoveredKey && hoveredKey !== keyId) {
-          handleSwap(keyId, hoveredKey);
-        }
-      }
-      isDragging.current = false;
-      setDragKey(null);
-      setDropTarget(null);
-      setDragPos(null);
+    function move(e: MouseEvent) {
+      if (!dragged.current && Math.hypot(e.clientX - clientX, e.clientY - clientY) < 5) return;
+      dragged.current = true;
       setHoverKey(null);
-      dragStartPos.current = null;
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
-    };
+      setDrag({ key, x: e.clientX, y: e.clientY, target: targetAt(e) });
+    }
+    function stop() {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", end);
+      window.removeEventListener("blur", stop);
+      cancel.current = null;
+      setDrag(null);
+    }
+    function end(e: MouseEvent) {
+      stop();
+      if (!dragged.current) return;
+      const target = targetAt(e);
+      const base = useKeyboardStore.getState().config;
+      if (!target || !base) return;
+      swapKeys(activePageIndex, key, target);
+      const next = useKeyboardStore.getState().config;
+      if (next) void persistKeyboardEdit(base, next).catch(error => onSaveError(String(error)));
+    }
+    cancel.current = stop;
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", end);
+    window.addEventListener("blur", stop);
+  }
 
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-  }, [getKeyAtPoint, handleSwap]);
-
-  // Check if a click should be ignored (was a drag)
-  const wasDrag = useCallback(() => isDragging.current, []);
-
-  // Drag ghost: floating clone of the dragged key.
-  const renderDragGhost = () => {
-    if (!dragKey || !dragPos) return null;
-    const binding = keys[dragKey];
-    const action = binding?.action ?? null;
-    return (
-      <div style={{
-        position: "fixed",
-        left: dragPos.x - KEY_WIDTH / 2,
-        top: dragPos.y - KEY_HEIGHT / 2,
-        width: KEY_WIDTH, height: KEY_HEIGHT,
-        borderRadius: 8,
-        border: "1px solid rgba(96,165,250,0.72)",
-        background: action
-          ? [
-              `radial-gradient(circle at 50% 38%, ${ACTION_TYPE_META[action.type]?.color ?? "#60a5fa"}24, transparent 46%)`,
-              "radial-gradient(circle at 70% 82%, rgba(255,255,255,0.035), transparent 36%)",
-              "linear-gradient(145deg, rgba(255,255,255,0.13), rgba(255,255,255,0.045))",
-            ].join(", ")
-          : "linear-gradient(145deg, rgba(255,255,255,0.13), rgba(255,255,255,0.045))",
-        display: "flex", flexDirection: "column",
-        alignItems: "center", justifyContent: "center",
-        pointerEvents: "none",
-        zIndex: 9999,
-        opacity: 0.85,
-        transform: "scale(1.08)",
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.085), 0 8px 24px rgba(0,0,0,0.5), 0 0 11px rgba(59,130,246,0.22)",
-        transition: "none",
-      }}>
-        <span style={{
-          position: "absolute", top: 3, left: 5,
-          fontSize: 8, fontWeight: 600,
-          color: "rgba(255,255,255,0.5)", lineHeight: 1,
-        }}>
-          {dragKey}
-        </span>
-        {action && <ActionIcon action={action} size={KEY_ICON_SIZE} />}
-      </div>
-    );
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: KEY_GAP,
-        userSelect: "none",
-      }}
-    >
-      {KEY_ROWS.map((row, rowIndex) => (
-        <div
-          key={rowIndex}
-          style={{ display: "flex", gap: KEY_GAP, paddingLeft: ROW_PADDING[rowIndex] }}
-        >
-          {row.map((keyId) => (
+  const current = drag?.key ?? hoverKey;
+  const action = current && keys[current]?.action;
+  return <>
+    <div ref={grid} className="keyboard-grid" style={{ "--empty-key-opacity": theme.keyBgOpacity } as CSSProperties}>
+      {KEY_ROWS.map((row, index) => (
+        <div className="keyboard-row" key={index}>
+          {row.map(id => (
             <KeyCell
-              key={keyId}
-              keyId={keyId}
-              binding={keys[keyId]}
+              key={id}
+              ref={id === allKeys[0] ? firstKey : undefined}
+              keyId={id}
+              action={keys[id]?.action}
+              {...face}
               onClick={onKeyClick}
               onBind={onKeyBind}
-              isDragSource={dragKey === keyId}
-              isDropTarget={dropTarget === keyId}
-              isDragging={dragKey !== null}
-              isHovered={hoverKey === keyId}
+              isDragSource={drag?.key === id}
+              isDropTarget={drag?.target === id}
+              isHovered={hoverKey === id && !drag}
               onHoverChange={handleHoverChange}
-              onMouseDown={(e) => handleMouseDown(keyId, e)}
-              wasDrag={wasDrag}
-              ref={(el) => registerCell(keyId, el)}
+              onMouseDown={event => start(id, event)}
+              wasDrag={() => dragged.current}
             />
           ))}
         </div>
       ))}
-      {renderDragGhost()}
     </div>
-  );
+    <footer className="keyboard-status">
+      <div className="keyboard-readout">
+        {current ? <>
+          <kbd>{current}</kbd>
+          <strong>{action?.name || "未绑定"}</strong>
+          {action && <span>{ACTION_TYPE_META[action.type].label}</span>}
+        </> : <span>已绑定 {allKeys.filter(id => keys[id]?.action).length} / {allKeys.length}</span>}
+      </div>
+      {drag ? <span>{drag.target ? `松开与 ${drag.target} 换位` : "拖到目标键位"}</span>
+        : current && !action ? <span>单击绑定动作</span>
+        : <div className="keyboard-hints">
+          <span>单击执行</span>
+          <span><kbd>{modifier} + {current ?? "按键"}</kbd>后台执行</span>
+          <span>右键编辑</span><span>拖动换位</span>
+        </div>}
+    </footer>
+    {drag && createPortal(
+      <div aria-hidden="true" className="keyboard-key keyboard-ghost"
+        style={{ ...size, left: drag.x, top: drag.y }}>
+        <KeyFace {...face} keyId={drag.key} action={keys[drag.key]?.action}/>
+      </div>, document.body)}
+  </>;
 }

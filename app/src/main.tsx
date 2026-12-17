@@ -1,49 +1,43 @@
 import ReactDOM from "react-dom/client";
-import { Suspense } from "react";
-import App from "./App";
+import { lazy, Suspense } from "react";
 import { BUILTIN_REGISTRY } from "./builtins/_registry";
-import { SearchEntryApp } from "./entry/SearchEntryApp";
-import { PetEntryApp } from "./entry/PetEntryApp";
-import { BrowserPreviewApp } from "./entry/BrowserPreviewApp";
-import { UiAuditPreviewApp } from "./entry/UiAuditPreviewApp";
-import { WorkflowPreviewApp } from "./entry/WorkflowPreviewApp";
-import { WorkflowWindowApp } from "./entry/WorkflowWindowApp";
-import { PluginHostApp } from "./plugins/PluginHostApp";
-import { PinnedScreenshotApp } from "./builtins/screenshot/PinnedScreenshotApp";
 import { ThemeRuntime } from "./components/ThemeRuntime";
 import "./index.css";
+import "./components/ui/controls.css";
+
+const SearchEntryApp = lazy(() => import("./entry/SearchEntryApp").then(m => ({ default: m.SearchEntryApp })));
+const PluginHostApp = lazy(() => import("./plugins/PluginHostApp").then(m => ({ default: m.PluginHostApp })));
+const PinnedScreenshotApp = lazy(() => import("./builtins/screenshot/PinnedScreenshotApp").then(m => ({ default: m.PinnedScreenshotApp })));
+const App = lazy(() => import("./App"));
+const IslandEntryApp = lazy(() => import("./entry/IslandEntryApp"));
+const PetEntryApp = lazy(() => import("./entry/PetEntryApp").then(m => ({ default: m.PetEntryApp })));
+const UiAuditPreviewApp = lazy(() => import("./entry/UiAuditPreviewApp").then(m => ({ default: m.UiAuditPreviewApp })));
+const BrowserPreviewApp = lazy(() => import("./entry/BrowserPreviewApp").then(m => ({ default: m.BrowserPreviewApp })));
 
 const params = new URLSearchParams(window.location.search);
 const entry = params.get("entry");
-const view = params.get("view");
 const preview = params.get("preview");
+const view = entry === "operations" || preview === "operations" ? "operations" : params.get("view");
 const plugin = view ? BUILTIN_REGISTRY.find((item) => item.manifest.id === view) : null;
 const isTauriRuntime = Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
 
 function RoutedApp() {
   if (preview === "ui-audit") return <UiAuditPreviewApp />;
-  if (preview === "workflow") return <WorkflowPreviewApp />;
   if (preview === "pet-motion" || (!isTauriRuntime && !entry && !view)) return <BrowserPreviewApp />;
   if (entry === "search") return <SearchEntryApp />;
+  if (entry === "island") return <IslandEntryApp />;
   if (entry === "pet") return <PetEntryApp />;
-  if (entry === "workflow-window") return <WorkflowWindowApp />;
   if (entry === "plugin-host") return <PluginHostApp />;
   if (entry === "screenshot-pin") return <PinnedScreenshotApp />;
 
-  if (plugin) {
-    return (
-      <Suspense fallback={null}>
-        <plugin.App />
-      </Suspense>
-    );
-  }
+  if (plugin) return <plugin.App />;
 
   return <App />;
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <>
-    <ThemeRuntime />
-    <RoutedApp />
+    {entry !== "island" && <ThemeRuntime load={Boolean(entry || view || preview)} />}
+    <Suspense fallback={null}><RoutedApp /></Suspense>
   </>,
 );

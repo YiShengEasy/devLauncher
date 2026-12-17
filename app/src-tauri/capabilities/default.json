@@ -2,11 +2,12 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for all windows",
-  "windows": ["main", "clipboard", "json-helper", "totp", "remotedesk", "terminal", "screenshotai", "screenshot", "screenshot-pin-*", "webaccounts", "quickmemory", "projecttasks", "workflow", "plugin-host", "search", "pet"],
+  "windows": ["main", "operations", "clipboard", "json-helper", "totp", "remotedesk", "terminal", "screenshotai", "screenshot", "screenrecord", "screenshot-pin-*", "quickmemory", "plugin-host", "search", "pet"],
   "permissions": [
     "core:default",
     "opener:default",
     "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:window:allow-hide",

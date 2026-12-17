@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DevLauncher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.yisheng.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -15,8 +15,8 @@
       {
         "label": "main",
         "title": "DevLauncher",
-        "width": 920,
-        "height": 540,
+        "width": 1160,
+        "height": 648,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -45,6 +45,7 @@
       },
       {
         "label": "json-helper",
+        "create": false,
         "url": "index.html?view=json",
         "title": "DevLauncher JSON Helper",
         "width": 700,
@@ -61,6 +62,7 @@
       },
       {
         "label": "totp",
+        "create": false,
         "url": "index.html?view=totp",
         "title": "DevLauncher TOTP",
         "width": 400,
@@ -76,6 +78,7 @@
       },
       {
         "label": "remotedesk",
+        "create": false,
         "url": "index.html?view=remotedesk",
         "title": "DevLauncher 远程桌面",
         "width": 580,
@@ -91,6 +94,7 @@
       },
       {
         "label": "terminal",
+        "create": false,
         "url": "index.html?view=terminal",
         "title": "DevLauncher 终端",
         "width": 860,
@@ -106,6 +110,7 @@
       },
       {
         "label": "screenshotai",
+        "create": false,
         "url": "index.html?view=screenshotai",
         "title": "DevLauncher AI Screenshot Annotator",
         "width": 1180,
@@ -136,24 +141,10 @@
         "visible": false
       },
       {
-        "label": "webaccounts",
-        "url": "index.html?view=webaccounts",
-        "title": "DevLauncher Web Accounts",
-        "width": 560,
-        "height": 620,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": false,
-        "center": true,
-        "skipTaskbar": true,
-        "visible": false
-      },
-      {
         "label": "quickmemory",
+        "create": false,
         "url": "index.html?view=quickmemory",
-        "title": "DevLauncher 快捷记忆",
+        "title": "DevLauncher 命令速查",
         "width": 1040,
         "height": 720,
         "resizable": true,
@@ -166,22 +157,21 @@
         "visible": false
       },
       {
-        "label": "projecttasks",
-        "url": "index.html?view=projecttasks",
-        "title": "DevLauncher 项目任务",
-        "width": 1180,
-        "height": 720,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": false,
+        "label": "codexremote",
+        "url": "index.html?view=codexremote",
+        "title": "Codex 远程访问",
+        "create": false,
+        "visible": false,
         "center": true,
-        "skipTaskbar": true,
-        "visible": false
+        "width": 800,
+        "height": 680,
+        "minWidth": 620,
+        "minHeight": 560,
+        "resizable": true
       },
       {
         "label": "plugin-host",
+        "create": false,
         "url": "index.html?entry=plugin-host",
         "title": "DevLauncher Plugin",
         "width": 860,
@@ -212,6 +202,7 @@
       },
       {
         "label": "pet",
+        "create": false,
         "url": "index.html?entry=pet",
         "title": "DevLauncher Pet",
         "width": 152,
@@ -241,6 +232,17 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../node_modules/@roamhq/": "codex-remote/node_modules/@roamhq/",
+      "../node_modules/ws/": "codex-remote/node_modules/ws/",
+      "../node_modules/react/": "codex-remote/node_modules/react/",
+      "../node_modules/react-dom/": "codex-remote/node_modules/react-dom/",
+      "../node_modules/qrcode.react/": "codex-remote/node_modules/qrcode.react/",
+      "../codex-remote/*.mjs": "codex-remote/",
+      "../codex-remote/登录 WorkBuddy.command": "codex-remote/登录 WorkBuddy.command",
+      "../codex-remote/server/*.mjs": "codex-remote/server/",
+      "../codex-remote/dist": "codex-remote/dist/"
+    },
     "macOS": {
       "files": {
         "PlugIns/DevLauncherWidget.appex": "target/widget-derived/Build/Products/Release/DevLauncherWidget.appex",

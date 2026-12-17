@@ -320,14 +320,17 @@ fn collect_config_files(
             break;
         }
         let entry = entry.map_err(|error| error.to_string())?;
+        // DirEntry::file_type does not follow symlinks. Only descend into
+        // real directories and collect regular files from the project.
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if path.is_dir() {
+        if kind.is_dir() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if is_ignored_directory(&name) {
                 continue;
             }
             collect_config_files(root, &path, files, depth + 1)?;
-        } else if is_config_candidate(root, &path) {
+        } else if kind.is_file() && is_config_candidate(root, &path) {
             files.push(path);
         }
     }
@@ -356,6 +359,12 @@ fn is_config_candidate(root: &Path, path: &Path) -> bool {
     let Some(format) = config_format(path) else {
         return false;
     };
+    if path
+        .strip_prefix(root)
+        .is_ok_and(|relative| relative == Path::new("custom/app.ini"))
+    {
+        return true;
+    }
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -461,7 +470,10 @@ fn infer_environment(root: &Path, path: &Path) -> EnvironmentMatch {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if let Some(id) = filename_environment(&name) {
+    // A deployment filename identifies the app, even if its name contains
+    // a word such as "dev". The enclosing directory selects its environment.
+    if let Some(id) = filename_environment(&name).filter(|_| !is_custom_deployment_ini(root, path))
+    {
         return environment_match(&id, "filename");
     }
     if let Some(id) = parent_environment(root, path) {
@@ -506,6 +518,18 @@ fn filename_environment(name: &str) -> Option<String> {
     None
 }
 
+fn is_custom_deployment_ini(root: &Path, path: &Path) -> bool {
+    let Some(relative) = path.strip_prefix(root).ok() else {
+        return false;
+    };
+    relative.parent().and_then(Path::parent) == Some(Path::new("custom"))
+        && relative
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix("-app-docker-setting.ini"))
+            .is_some_and(|prefix| !prefix.is_empty())
+}
+
 fn parent_environment(root: &Path, path: &Path) -> Option<String> {
     let parent_path = path.parent()?;
     if parent_path == root {
@@ -520,7 +544,9 @@ fn parent_environment(root: &Path, path: &Path) -> Option<String> {
         .file_name()?
         .to_str()?
         .to_ascii_lowercase();
-    if is_config_directory(&grandparent) && !is_config_directory(&parent) {
+    if is_custom_deployment_ini(root, path)
+        || (is_config_directory(&grandparent) && !is_config_directory(&parent))
+    {
         return Some(normalize_environment_id(&parent));
     }
     None
@@ -918,6 +944,117 @@ mod tests {
             .expect("custom file");
         assert_eq!(custom.environment, "blue");
         assert_eq!(custom.environment_source, "parent");
+    }
+
+    #[test]
+    fn discovers_and_reads_only_the_root_custom_app_ini_without_modifying_it() {
+        let root = tempdir().expect("tempdir");
+        let root_text = root.path().to_string_lossy();
+        fs::create_dir_all(root.path().join("custom")).expect("custom directory");
+        fs::create_dir_all(root.path().join("nested/custom")).expect("nested directory");
+        let path = root.path().join("custom/app.ini");
+        let content = "[service]\nport=8080\npassword=fixture\n";
+        fs::write(&path, content).expect("write fixture");
+        for other in [
+            "app.ini",
+            "custom/other.ini",
+            "custom/app.yaml",
+            "nested/custom/app.ini",
+        ] {
+            fs::write(root.path().join(other), "").expect("write unrelated file");
+        }
+
+        let discovery = discover_project_configs_blocking(&root_text).expect("discover");
+        assert_eq!(discovery.files.len(), 1);
+        let file = &discovery.files[0];
+        assert_eq!(file.path, "custom/app.ini");
+        assert_eq!(file.format, "ini");
+        assert_eq!(file.sensitive_count, 1);
+
+        let loaded = read_project_config_blocking(&root_text, &file.path).expect("read");
+        assert_eq!(loaded.content, content);
+        assert!(loaded.masked_content.contains("port=8080"));
+        assert!(!loaded.masked_content.contains("fixture"));
+        assert_eq!(fs::read_to_string(path).expect("unchanged file"), content);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_custom_app_ini_redirected_outside_the_project() {
+        let root = tempdir().expect("tempdir");
+        let outside = tempdir().expect("outside tempdir");
+        fs::write(outside.path().join("app.ini"), "[service]\nport=8080\n").expect("fixture");
+        std::os::unix::fs::symlink(outside.path(), root.path().join("custom")).expect("link");
+        let root_text = root.path().to_string_lossy();
+        let discovery = discover_project_configs_blocking(&root_text).expect("discover");
+        assert!(discovery.files.is_empty());
+        assert!(read_project_config_blocking(&root_text, "custom/app.ini").is_err());
+    }
+
+    #[test]
+    fn groups_root_custom_deployment_inis_like_etc_without_expanding_the_directory() {
+        let root = tempdir().expect("tempdir");
+        let root_text = root.path().to_string_lossy();
+        let ini = "custom/sl.example.test/demo-app-docker-setting.ini";
+        let named = "custom/sl.example.test/dev-app-docker-setting.ini";
+        let yaml = "etc/sl.example.test/example.yaml";
+        for relative in [
+            ini,
+            named,
+            yaml,
+            "custom/sl.example.test/notes.ini",
+            "custom/sl.example.test/demo-app-docker-setting.yaml",
+            "custom/sl.example.test/sub/demo-app-docker-setting.ini",
+            "custom/demo-app-docker-setting.ini",
+            "nested/custom/sl.example.test/demo-app-docker-setting.ini",
+        ] {
+            let path = root.path().join(relative);
+            fs::create_dir_all(path.parent().unwrap()).expect("fixture directory");
+            fs::write(path, "enabled=true\n").expect("fixture");
+        }
+
+        let discovery = discover_project_configs_blocking(&root_text).expect("discover");
+        assert_eq!(discovery.files.len(), 3);
+        for relative in [ini, named, yaml] {
+            let file = discovery
+                .files
+                .iter()
+                .find(|file| file.path == relative)
+                .expect(relative);
+            assert_eq!(file.environment, "sl-example-test");
+            assert_eq!(file.environment_source, "parent");
+        }
+        let loaded = read_project_config_blocking(&root_text, ini).expect("read");
+        assert_eq!(loaded.format, "ini");
+        assert_eq!(loaded.environment, "sl-example-test");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_skips_file_and_directory_symlinks_inside_and_outside_the_project() {
+        use std::os::unix::fs::symlink;
+        let root = tempdir().expect("tempdir");
+        let outside = tempdir().expect("outside tempdir");
+        let root_text = root.path().to_string_lossy();
+        let custom = root.path().join("custom/sl.example.test");
+        fs::create_dir_all(&custom).expect("fixture directory");
+        fs::write(root.path().join("custom/app.ini"), "port=8080\n").expect("fixture");
+        let external = outside.path().join("config.ini");
+        fs::write(&external, [0xff]).expect("non-utf8 fixture");
+        symlink(&external, custom.join("demo-app-docker-setting.ini")).expect("external link");
+        symlink(
+            root.path().join("custom/app.ini"),
+            custom.join("config.ini"),
+        )
+        .expect("internal link");
+        symlink(outside.path(), root.path().join("etc")).expect("external directory link");
+        symlink(root.path(), root.path().join("loop")).expect("internal directory link");
+
+        let discovery = discover_project_configs_blocking(&root_text).expect("discover");
+        assert!(discovery.warnings.is_empty());
+        assert_eq!(discovery.files.len(), 1);
+        assert_eq!(discovery.files[0].path, "custom/app.ini");
+        assert!(read_project_config_blocking(&root_text, "etc/config.ini").is_err());
     }
 
     #[test]

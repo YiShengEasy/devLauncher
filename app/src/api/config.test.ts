@@ -70,7 +70,25 @@ describe("config normalization", () => {
       ...DEFAULT_THEME,
       bgColor: "#111827",
       showKeyLabels: true,
+      keyboardScale: 100,
     });
+  });
+
+  it("preserves a custom keyboard size across theme changes and reloading", () => {
+    const config = normalizeConfig({
+      pages: [{ name: "开发", keys: { Q: clipboardAction } }],
+      theme: { keyboardScale: 107, showKeyLabels: false },
+    });
+    const raw = toRawConfig({ ...config, theme: { ...config.theme!, bgColor: "#17130f" } });
+    const reloaded = normalizeConfig(raw);
+    expect(reloaded.theme).toMatchObject({ keyboardScale: 107, showKeyLabels: false, bgColor: "#17130f" });
+    expect(reloaded.pages).toEqual(config.pages);
+  });
+
+  it("defaults to Ctrl and preserves the legacy shortcut preference on save", () => {
+    const config = normalizeConfig({ pages: [] });
+    expect(config.macCtrlShortcuts).toBe(true);
+    expect(normalizeConfig(toRawConfig({ ...config, macCtrlShortcuts: false })).macCtrlShortcuts).toBe(false);
   });
 
   it("adds an empty pet menu for old configs", () => {

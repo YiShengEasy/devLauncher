@@ -82,14 +82,16 @@ function IdentityIcon({
   action,
   Icon,
   size,
+  keyboard,
 }: {
   action: Action;
   Icon: IconComponent;
+  keyboard?: boolean;
   size: number;
 }) {
   const accent = actionIconAccent(action);
   const monogram = actionIconMonogram(action);
-  const showTypeMark = size >= 24;
+  const showTypeMark = !keyboard && size >= 24;
 
   return (
     <IconTile size={size} accent={accent} label={action.name}>
@@ -195,9 +197,10 @@ function UrlFavicon({ action, size, fallback }: { action: UrlAction; size: numbe
 interface ActionIconProps {
   action: Action;
   size?: number;
+  keyboard?: "labeled" | "icons";
 }
 
-export function ActionIcon({ action, size = 36 }: ActionIconProps) {
+export function ActionIcon({ action, size = 36, keyboard }: ActionIconProps) {
   const Icon = TYPE_ICONS[action.type];
   const appIcons = useKeyboardStore(state => state.appIcons);
   const pluginIcons = useKeyboardStore(state => state.pluginIcons);
@@ -234,10 +237,13 @@ export function ActionIcon({ action, size = 36 }: ActionIconProps) {
     }
   }
 
-  if (action.type === "system") {
-    return (
-      <IdentityIcon action={action} Icon={Icon} size={size} />
-    );
+  // The keyboard already displays the action type on hover. Keep the small
+  // fallback tile legible without putting a second icon over its initials.
+  if (keyboard === "labeled" && !["builtin", "url", "app", "plugin"].includes(action.type)) {
+    const accent = actionIconAccent(action);
+    return <SemanticIcon action={action} size={size} accent={accent}>
+      <Icon size={size * 0.66} color={accent} decorative />
+    </SemanticIcon>;
   }
 
   if (action.type === "builtin") {
@@ -259,9 +265,9 @@ export function ActionIcon({ action, size = 36 }: ActionIconProps) {
   }
 
   if (action.type === "url") {
-    const fallback = <IdentityIcon action={action} Icon={Icon} size={size} />;
+    const fallback = <IdentityIcon action={action} Icon={Icon} size={size} keyboard={!!keyboard} />;
     return <UrlFavicon action={action as UrlAction} size={size} fallback={fallback} />;
   }
 
-  return <IdentityIcon action={action} Icon={Icon} size={size} />;
+  return <IdentityIcon action={action} Icon={Icon} size={size} keyboard={!!keyboard} />;
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="DevLauncher 通过可绑定的虚拟键盘、截图与 OCR、工作流编排、桌面宠物入口和插件生态，把开发者的高频桌面动作沉淀成本地优先的工作流。"
+      content="DevLauncher 用虚拟键盘、工作流和项目工作台连接桌面动作、项目启动、服务状态与运行日志。"
     />
     <meta name="theme-color" content="#030712" />
     <title>DevLauncher - 可绑定的桌面虚拟键盘</title>
@@ -37,6 +37,7 @@
           <a href="#keyboard">虚拟键盘</a>
           <a href="#screenshot">截图</a>
           <a href="#workflow">工作流</a>
+          <a href="#operations">项目工作台</a>
           <a href="#ecosystem">插件</a>
           <a href="./docs/DevLauncher产品说明书-v0.2.0.docx" download>产品说明书</a>
           <a href="https://github.com/YiShengEasy/devLauncher">GitHub</a>
@@ -242,7 +243,7 @@
           <div class="product-showcase-visual workflow-demo" id="workflowDemo" data-reveal>
             <div class="showcase-window">
               <div class="showcase-window-bar">
-                <div class="showcase-window-title"><span class="window-product-icon workflow-icon">⌘</span><strong>工作流编排器</strong><small>Release Pipeline</small></div>
+                <div class="showcase-window-title"><span class="window-product-icon workflow-icon">⌘</span><strong>启动步骤</strong><small>Release Pipeline</small></div>
                 <div class="showcase-window-status workflow-run-status"><i></i><span id="workflowStatus">准备执行</span></div>
               </div>
               <div class="workflow-workspace">
@@ -279,7 +280,7 @@
                     <p data-console-line="2"><b>✓</b> DevLauncher_0.2.0_aarch64.dmg</p>
                     <p data-console-line="3"><b>?</b> 等待人工确认</p>
                   </div>
-                  <div class="console-health"><i></i><span>本地执行 · 凭据留在系统钥匙串</span></div>
+                  <div class="console-health"><i></i><span>本地执行 · 查看每一步状态与输出</span></div>
                 </aside>
               </div>
               <div class="showcase-progress workflow-progress" aria-hidden="true"><span></span></div>
@@ -287,16 +288,72 @@
           </div>
 
           <div class="product-showcase-copy" data-reveal>
-            <div class="showcase-kicker workflow-kicker"><span>FLOW</span> 工作流编排</div>
+            <div class="showcase-kicker workflow-kicker"><span>FLOW</span> 启动步骤</div>
             <h2>把重复操作变成<br /><strong>可观察的执行流程</strong></h2>
             <p>
-              串联脚本、应用、内置工具和人工确认。每一步都有状态、输出与失败策略，发布和巡检不再依赖临时记忆。
+              组合脚本、应用和人工确认步骤。在项目内修改执行条件、单步调试，再从运行历史查看每一步的结果。
             </p>
             <div class="workflow-benefits" aria-label="工作流能力">
-              <div><span>01</span><p><strong>多类型动作</strong><small>脚本、系统、内置工具与插件</small></p></div>
-              <div><span>02</span><p><strong>失败策略</strong><small>停止、继续或等待人工处理</small></p></div>
-              <div><span>03</span><p><strong>实时状态</strong><small>逐步骤日志与桌面宠物联动</small></p></div>
+              <div><span>01</span><p><strong>步骤编排</strong><small>保存、复制与调整执行步骤</small></p></div>
+              <div><span>02</span><p><strong>完成条件</strong><small>等待进程、服务或人工确认</small></p></div>
+              <div><span>03</span><p><strong>运行终端</strong><small>逐步骤输出与失败详情</small></p></div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="operations" class="operations-section">
+        <div class="operations-inner">
+          <div class="operations-heading" data-reveal>
+            <div class="showcase-kicker operations-kicker"><span>OPS</span> 项目工作台</div>
+            <h2>项目、服务和日志，<br /><strong>放在同一张桌面上</strong></h2>
+            <p>搜索项目并准备环境。在服务行检查端口和健康状态，打开对应终端，再按原方案复验。</p>
+            <small class="operations-availability">源码功能持续完善中，当前下载页的安装包尚未包含本轮运维工具。</small>
+          </div>
+          <div class="operations-preview" aria-label="DevLauncher 项目工作台界面示意" data-reveal>
+            <div class="operations-preview-top">
+              <span class="ops-preview-brand"><img src="./public/devlauncher-icon.png?v=2026071601" alt="" />DevLauncher</span>
+              <span class="ops-preview-tab">项目工作台</span><span>端口</span><span>容器</span>
+            </div>
+            <div class="operations-preview-toolbar">
+              <span class="ops-preview-search">⌕ &nbsp;搜索项目或工作流</span>
+              <span class="ops-preview-filter active">本地</span><span class="ops-preview-filter">测试</span><span class="ops-preview-filter">生产</span>
+              <span class="ops-preview-status">● &nbsp;运行中 3</span><span class="ops-preview-status muted">● &nbsp;已停止 2</span>
+            </div>
+            <div class="operations-preview-main">
+              <div class="operations-preview-grid">
+                <h3>收藏项目</h3>
+                <div class="ops-preview-tiles">
+                  <div class="ops-preview-tile selected"><span class="ops-preview-icon cyan">▰</span><strong>前端服务</strong><small class="running">● 运行中</small></div>
+                  <div class="ops-preview-tile"><span class="ops-preview-icon green">⌘</span><strong>API 网关</strong><small class="running">● 运行中</small></div>
+                  <div class="ops-preview-tile"><span class="ops-preview-icon amber">▤</span><strong>数据库</strong><small>● 已停止</small></div>
+                </div>
+                <h3>开发服务</h3>
+                <div class="ops-preview-tiles">
+                  <div class="ops-preview-tile"><span class="ops-preview-icon rose">◈</span><strong>消息队列</strong><small class="running">● 运行中</small></div>
+                  <div class="ops-preview-tile"><span class="ops-preview-icon blue">▣</span><strong>管理后台</strong><small>● 已停止</small></div>
+                </div>
+              </div>
+              <aside class="operations-preview-detail">
+                <h3>前端服务</h3><p class="running">● 运行中 &nbsp;·&nbsp; 本地</p>
+                <div class="ops-preview-actions"><span>↻ 重启当前</span><span>■ 停止</span></div>
+                <div class="ops-preview-detail-tabs"><strong>服务</strong><span>项目任务</span><span>文件与配置</span><span>启动步骤</span></div>
+                <div class="ops-preview-service"><span>● &nbsp;Web</span><strong>:5173</strong></div>
+                <div class="ops-preview-service"><span>● &nbsp;API</span><strong>:8888</strong></div>
+                <div class="ops-preview-detail-note">启动步骤<br /><strong>启动本地项目</strong></div>
+              </aside>
+            </div>
+            <div class="operations-preview-terminal">
+              <div class="ops-preview-terminal-header"><span>›_ &nbsp;运行终端</span><span>全部 &nbsp;&nbsp; 前端 &nbsp;&nbsp; 后端</span></div>
+              <pre>[17:32:08] [前端] VITE ready
+[17:32:09] [后端] Server listening :8888
+[17:32:10] [服务] health check passed</pre>
+            </div>
+          </div>
+          <div class="operations-points" data-reveal>
+            <div><strong>01 · 项目启动</strong><span>选择环境、配置启动步骤与复用健康服务</span></div>
+            <div><strong>02 · 服务检查</strong><span>端口、HTTP 健康状态和失败原因</span></div>
+            <div><strong>03 · 运维工具</strong><span>本机 Docker、按地址添加 MySQL、文件和 SSH/SFTP</span></div>
           </div>
         </div>
       </section>
@@ -344,7 +401,8 @@
           <article><span>♟</span><h3>桌面宠物入口</h3><p>支持点击展开、固定层级、自定义菜单，以及 Codex 状态联动。</p></article>
           <article><span>▤</span><h3>剪切板历史</h3><p>打开历史记录窗口，搜索复制内容并一键粘贴。</p></article>
           <article><span>⌗</span><h3>截图与 OCR</h3><p>区域截图、重点标注、取色、保存与固定，并用系统 OCR 拖选、复制或翻译文字。</p></article>
-          <article><span>⌘</span><h3>工作流编排器</h3><p>串联脚本、应用与人工确认，查看逐步骤状态、输出和失败原因。</p></article>
+          <article><span>⌘</span><h3>启动步骤</h3><p>串联脚本、应用与人工确认，查看逐步骤状态、输出和失败原因。</p></article>
+          <article><span>▦</span><h3>项目工作台</h3><p>按项目集中管理工作流、服务健康和终端，接入本机 Docker 与 MySQL 地址连接。安装包待更新。</p></article>
           <article><span>{ }</span><h3>JSON 助手</h3><p>格式化、转义/去转义 JSON，并生成 OpenAI 文档片段。</p></article>
           <article><span>MEM</span><h3>快捷记忆</h3><p>沉淀开发常用命令与快捷键，作为本地速查面板使用。</p></article>
           <article><span>▰</span><h3>终端与 SSH</h3><p>内置终端窗口，支持命令执行与 SSH 会话。</p></article>
@@ -380,7 +438,7 @@
           <div></div>
         </div>
         <div class="local-grid">
-          <article><span>▥</span><h3>数据存留本机</h3><p>keyboard.yaml、插件包、截图记录与工具状态优先保存在本地应用目录，敏感凭据交给系统 Keychain/Keyring。</p></article>
+          <article><span>▥</span><h3>数据存留本机</h3><p>keyboard.yaml、插件包、截图记录与工具状态优先保存在本地应用目录。运维连接密码不写入项目配置。</p></article>
           <article><span>◈</span><h3>桌面原生响应</h3><p>基于 Tauri 调用本地能力，工具窗口可置顶、可独立打开，适合高频小任务。</p></article>
           <article><span>⬟</span><h3>完全掌控</h3><p>配置、插件与文档都在仓库里可追溯，适合按自己的桌面习惯持续打磨。</p></article>
         </div>

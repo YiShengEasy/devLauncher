@@ -1,7 +1,10 @@
+#[cfg(target_os = "macos")]
+use crate::main_window_control::{ns_window, run_on_main_thread_sync};
 use crate::{config, window_pinning};
 use std::fs;
 use std::path::PathBuf;
-use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize};
+use std::sync::atomic::{AtomicU16, Ordering};
+use tauri::{Emitter, Manager};
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub struct EntryWindowPosition {
@@ -45,50 +48,19 @@ fn normalize_pet_codex_payload(payload: PetCodexStatusPayload) -> Option<PetCode
     })
 }
 
-#[cfg(target_os = "macos")]
-fn ns_window(win: &tauri::WebviewWindow) -> Result<&objc2_app_kit::NSWindow, String> {
-    use objc2_app_kit::NSWindow;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    (unsafe { ns_window.as_ref() }).ok_or_else(|| "entry ns_window is null".to_string())
-}
-
-#[cfg(target_os = "macos")]
-fn prepare_entry_window_for_current_space(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindowCollectionBehavior;
-
-    win.set_visible_on_all_workspaces(true)
-        .map_err(|e| e.to_string())?;
-
-    let ns_window = ns_window(win)?;
-    let behavior = ns_window.collectionBehavior()
-        | NSWindowCollectionBehavior::CanJoinAllSpaces
-        | NSWindowCollectionBehavior::FullScreenAuxiliary
-        | NSWindowCollectionBehavior::Stationary;
-    ns_window.setCollectionBehavior(behavior);
-
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn prepare_entry_window_for_current_space(_win: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn focus_entry_window(_win: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(target_os = "macos"))]
 fn focus_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
+    if cfg!(target_os = "macos") && win.label() == "pet" {
+        return Ok(());
+    }
     win.set_focus().map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "macos")]
 fn show_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
-    ns_window(win)?.orderFrontRegardless();
-    Ok(())
+    run_on_main_thread_sync(win, |win| {
+        ns_window(win)?.orderFrontRegardless();
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -101,33 +73,154 @@ fn show_window(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
         .get_webview_window(label)
         .ok_or_else(|| format!("window not found: {}", label))?;
     let _ = window_pinning::apply_window_pin_state(app, label);
-    prepare_entry_window_for_current_space(&win)?;
+    window_pinning::prepare_window_for_current_space(&win)?;
     show_entry_window(&win)?;
     win.unminimize().map_err(|e| e.to_string())?;
     focus_entry_window(&win)?;
     Ok(())
 }
 
-fn is_window_center_on_screen(
-    app: &tauri::AppHandle,
-    position: PhysicalPosition<i32>,
-    size: PhysicalSize<u32>,
-) -> bool {
-    let center_x = position.x + (size.width / 2) as i32;
-    let center_y = position.y + (size.height / 2) as i32;
-
-    let Ok(monitors) = app.available_monitors() else {
-        return true;
+// Use points on macOS and monitor-scaled physical pixels elsewhere. Keep the
+// user's chosen center where possible, even after switching to a smaller screen.
+fn keyboard_axis(
+    origin: f64,
+    span: f64,
+    current_origin: f64,
+    current_span: f64,
+    preferred: f64,
+    scale: f64,
+) -> (f64, f64) {
+    let margin = (12.0 * scale).round().min((span / 4.0).floor());
+    let size = (preferred * scale).round().min(span - 2.0 * margin);
+    let center = current_origin + current_span / 2.0;
+    let offset = if center < origin || center > origin + span {
+        (span - size) / 2.0
+    } else {
+        center - origin - size / 2.0
     };
+    (
+        origin + offset.round().clamp(margin, span - margin - size),
+        size,
+    )
+}
 
-    monitors.iter().any(|monitor| {
-        let area = monitor.work_area();
-        let x1 = area.position.x;
-        let y1 = area.position.y;
-        let x2 = x1 + area.size.width as i32;
-        let y2 = y1 + area.size.height as i32;
-        center_x >= x1 && center_x <= x2 && center_y >= y1 && center_y <= y2
-    })
+// The preferred scale is independent of the current display's available size.
+// Keep it in memory so repeatedly opening the keyboard never reads the YAML file.
+static KEYBOARD_SCALE: AtomicU16 = AtomicU16::new(100);
+
+pub(crate) fn remember_keyboard_scale(scale: u16) {
+    KEYBOARD_SCALE.store(scale.clamp(80, 130), Ordering::Relaxed);
+}
+
+fn scaled_size(width: f64, height: f64, percent: u16) -> (f64, f64) {
+    let factor = f64::from(percent) / 100.0;
+    ((width * factor).round(), (height * factor).round())
+}
+
+fn apply_keyboard_size(win: &tauri::WebviewWindow) -> Result<(), String> {
+    let main = win
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .ok_or("Missing keyboard window configuration")?;
+    let (width, height) = scaled_size(
+        main.width,
+        main.height,
+        KEYBOARD_SCALE.load(Ordering::Relaxed),
+    );
+    place_keyboard(win, width, height)
+}
+
+#[tauri::command]
+pub fn set_keyboard_scale(window: tauri::WebviewWindow, scale: u16) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Only the main window can resize the keyboard".into());
+    }
+    remember_keyboard_scale(scale);
+    apply_keyboard_size(&window)
+}
+
+pub(crate) fn fit_keyboard_window(win: &tauri::WebviewWindow) {
+    // A temporary display query failure should never prevent opening the launcher.
+    if let Err(error) = apply_keyboard_size(win) {
+        eprintln!("Could not fit keyboard to display: {error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn place_keyboard(win: &tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    use objc2_app_kit::NSScreen;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let mtm = objc2::MainThreadMarker::new().ok_or("Keyboard placement requires main thread")?;
+    let window = ns_window(win)?;
+    // Avoid converting origins between screens with different Retina scales.
+    let area = window
+        .screen()
+        .or_else(|| NSScreen::mainScreen(mtm))
+        .ok_or("No display available")?
+        .visibleFrame();
+    let frame = window.frame();
+    let (x, w) = keyboard_axis(
+        area.origin.x,
+        area.size.width,
+        frame.origin.x,
+        frame.size.width,
+        width,
+        1.0,
+    );
+    let (y, h) = keyboard_axis(
+        area.origin.y,
+        area.size.height,
+        frame.origin.y,
+        frame.size.height,
+        height,
+        1.0,
+    );
+    let target = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+    if target != frame {
+        window.setFrame_display(target, true);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place_keyboard(win: &tauri::WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+    let monitor = win
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .ok_or("No display available")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let pos = win.outer_position().map_err(|e| e.to_string())?;
+    let size = win.outer_size().map_err(|e| e.to_string())?;
+    let (x, w) = keyboard_axis(
+        area.position.x.into(),
+        area.size.width.into(),
+        pos.x.into(),
+        size.width.into(),
+        width,
+        scale,
+    );
+    let (y, h) = keyboard_axis(
+        area.position.y.into(),
+        area.size.height.into(),
+        pos.y.into(),
+        size.height.into(),
+        height,
+        scale,
+    );
+    let target_size = tauri::PhysicalSize::new(w as u32, h as u32);
+    let target_pos = tauri::PhysicalPosition::new(x as i32, y as i32);
+    if target_size != size {
+        win.set_size(target_size).map_err(|e| e.to_string())?;
+    }
+    if target_pos != pos {
+        win.set_position(target_pos).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
@@ -136,17 +229,10 @@ pub fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .ok_or_else(|| "window not found: main".to_string())?;
 
     let _ = window_pinning::apply_window_pin_state(app, "main");
-    prepare_entry_window_for_current_space(&win)?;
+    window_pinning::prepare_window_for_current_space(&win)?;
+    fit_keyboard_window(&win);
     show_entry_window(&win)?;
     win.unminimize().map_err(|e| e.to_string())?;
-
-    let should_center = match (win.outer_position(), win.outer_size()) {
-        (Ok(position), Ok(size)) => !is_window_center_on_screen(app, position, size),
-        _ => true,
-    };
-    if should_center {
-        win.center().map_err(|e| e.to_string())?;
-    }
 
     win.set_focus().map_err(|e| e.to_string())?;
     Ok(())
@@ -169,6 +255,10 @@ fn set_position_if_present(
 
 fn hide_window_if_present(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(label) {
+        if label == "pet" {
+            // Stop the sprite timers and Codex polling along with this optional window.
+            return win.destroy().map_err(|e| e.to_string());
+        }
         win.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -229,22 +319,12 @@ pub fn take_pet_mcp_events(app: tauri::AppHandle) -> Result<Vec<PetCodexStatusPa
         .collect())
 }
 
-fn show_entry_mode_window(
-    app: &tauri::AppHandle,
-    label: &str,
-    hidden_label: &str,
-    position: Option<EntryWindowPosition>,
-) -> Result<(), String> {
-    hide_window_if_present(app, hidden_label)?;
-    set_position_if_present(app, label, position)?;
-    if label == "main" {
-        return restore_main_window(app);
+pub(crate) fn set_pet_visible(app: &tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if visible {
+        show_pet_window(app.clone(), None)
+    } else {
+        hide_window_if_present(app, "pet")
     }
-    show_window(app, label)
-}
-
-pub(crate) fn show_pet_for_keyboard(app: &tauri::AppHandle) -> Result<(), String> {
-    show_window(app, "pet")
 }
 
 fn toggle_window(app: tauri::AppHandle, label: &str) -> Result<(), String> {
@@ -253,7 +333,7 @@ fn toggle_window(app: tauri::AppHandle, label: &str) -> Result<(), String> {
             win.hide().map_err(|e| e.to_string())?;
         } else {
             let _ = window_pinning::apply_window_pin_state(&app, label);
-            prepare_entry_window_for_current_space(&win)?;
+            window_pinning::prepare_window_for_current_space(&win)?;
             show_entry_window(&win)?;
             focus_entry_window(&win)?;
         }
@@ -271,11 +351,24 @@ pub fn show_search_window(app: tauri::AppHandle) -> Result<(), String> {
     show_window(&app, "search")
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_pet_window(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
+    if app.get_webview_window("pet").is_none() {
+        let config = app
+            .config()
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == "pet")
+            .ok_or("找不到桌宠窗口配置")?;
+        tauri::WebviewWindowBuilder::from_config(&app, config)
+            .and_then(|builder| builder.build())
+            .map_err(|error| error.to_string())?;
+    }
     set_position_if_present(&app, "pet", position)?;
     show_window(&app, "pet")
 }
@@ -285,22 +378,18 @@ pub fn show_keyboard_window(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
-    if let Some(position) = position {
-        set_position_if_present(&app, "main", Some(position))?;
-        restore_main_window(&app)?;
-        return show_pet_for_keyboard(&app);
-    }
-
-    restore_main_window(&app)?;
-    show_pet_for_keyboard(&app)
+    set_position_if_present(&app, "main", position)?;
+    restore_main_window(&app)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn switch_to_pet_mode(
     app: tauri::AppHandle,
     position: Option<EntryWindowPosition>,
 ) -> Result<(), String> {
-    show_entry_mode_window(&app, "pet", "main", position)
+    show_pet_window(app.clone(), position)?;
+    hide_window_if_present(&app, "main")
 }
 
 #[tauri::command]
@@ -311,11 +400,12 @@ pub fn switch_to_keyboard_mode(
     show_keyboard_window(app, position)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_pet_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("pet") {
         if win.is_visible().unwrap_or(false) {
-            return win.hide().map_err(|e| e.to_string());
+            return set_pet_visible(&app, false);
         }
     }
     set_pet_action(&app, "cozy");
@@ -324,4 +414,72 @@ pub fn toggle_pet_window(app: tauri::AppHandle) -> Result<(), String> {
 
 pub fn toggle_keyboard_window(app: tauri::AppHandle) -> Result<(), String> {
     crate::main_window_control::dispatch(&app, crate::main_window_control::MainWindowAction::Toggle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{keyboard_axis, scaled_size};
+    use crate::types::ThemeConfig;
+
+    #[test]
+    fn legacy_keyboard_theme_defaults_to_standard_and_custom_scale_survives_roundtrip() {
+        let mut theme: ThemeConfig = serde_yaml::from_str("showKeyLabels: false").unwrap();
+        assert_eq!(theme.keyboard_scale, 100);
+        theme.keyboard_scale = 107;
+        let yaml = serde_yaml::to_string(&theme).unwrap();
+        assert!(yaml.contains("keyboardScale: 107"));
+        let restored: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(restored.keyboard_scale, 107);
+        assert!(!restored.show_key_labels);
+    }
+
+    #[test]
+    fn keyboard_scale_changes_preserve_the_center_and_fit_small_work_areas() {
+        assert_eq!(scaled_size(1160., 648., 100), (1160., 648.));
+        assert_eq!(scaled_size(1160., 648., 85), (986., 551.));
+        let (width, height) = scaled_size(1160., 648., 115);
+        assert_eq!((width, height), (1334., 745.));
+        assert_eq!(
+            keyboard_axis(0., 1800., 320., 1160., width, 1.),
+            (233., 1334.)
+        );
+        assert_eq!(keyboard_axis(0., 720., 36., 648., height, 1.), (12., 696.));
+        assert_eq!(scaled_size(1160., 648., 107), (1241., 693.));
+    }
+
+    #[test]
+    fn keyboard_preserves_dragged_position_and_fits_a_short_work_area() {
+        assert_eq!(
+            keyboard_axis(0., 1800., 70., 1160., 1160., 1.),
+            (70., 1160.)
+        );
+        assert_eq!(keyboard_axis(32., 620., 0., 648., 648., 1.), (44., 596.));
+        assert_eq!(keyboard_axis(0., 1024., 0., 1160., 1160., 1.), (12., 1000.));
+    }
+
+    #[test]
+    fn keyboard_clamps_edges_and_recovers_after_monitor_changes() {
+        assert_eq!(
+            keyboard_axis(-1440., 1440., -1080., 1160., 1160., 1.),
+            (-1172., 1160.)
+        );
+        assert_eq!(
+            keyboard_axis(0., 1800., -1400., 1160., 1160., 1.),
+            (320., 1160.)
+        );
+        assert_eq!(
+            keyboard_axis(0., 1800., 400., 1000., 1160., 1.),
+            (320., 1160.)
+        );
+    }
+
+    #[test]
+    fn keyboard_scales_margin_and_size_once_per_display() {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let span = 1280. * scale;
+            let (x, width) = keyboard_axis(0., span, 0., 1160., 1160., scale);
+            assert_eq!((x, width), (12. * scale, 1160. * scale));
+            assert_eq!(keyboard_axis(0., span, x, width, 1160., scale), (x, width));
+        }
+    }
 }

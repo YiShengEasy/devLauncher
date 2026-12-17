@@ -1,12 +1,14 @@
+import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import type {
   Action, ActionType,
-  AppAction, FolderAction, FileAction, UrlAction, SshAction, ScriptAction, SystemAction, BuiltinAction, BuiltinFeature, SshTerminal, FolderOpenWith, SystemCommand, PluginAction, WorkflowAction, WorkflowDefinition
+  AppAction, FolderAction, FileAction, UrlAction, SshAction, ScriptAction, SystemAction, BuiltinAction, BuiltinFeature, SshTerminal, FolderOpenWith, SystemCommand, PluginAction, WorkflowAction, WorkflowDefinition, WorkflowCapabilityAction, WorkflowCapabilityDescriptor, CapabilityValue
 } from "@/types/actions";
 import { ACTION_TYPE_META, SYSTEM_PRESETS, BUILTIN_FEATURES } from "@/types/actions";
-import { BuiltinIcon } from "@/components/BuiltinIcon";
+import { isBuiltinFeature } from "@/builtins/catalog";
+import { BuiltinPicker } from "@/components/BuiltinPicker";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CloseIcon, WorkflowIcon } from "@/icons";
 import { animateDialogEnter, animateListEnter } from "@/motion/presets";
@@ -23,6 +25,8 @@ interface BindingModalProps {
   bindingLabel?: string;
   initialAction?: Action | null;
   workflows?: WorkflowDefinition[];
+  capabilities?: WorkflowCapabilityDescriptor[];
+  capabilityReferences?: Array<{ label: string; value: string }>;
   onClose: () => void;
   onSave: (action: Action) => void;
   onClear?: () => void;
@@ -31,33 +35,15 @@ interface BindingModalProps {
 const BASE_TABS: ActionType[] = ["app", "folder", "file", "url", "ssh", "script", "builtin"];
 const MAC_UNSUPPORTED_SYSTEM_COMMANDS = new Set<SystemCommand>(["taskmanager", "shutdown", "restart"]);
 
-const INPUT_STYLE: React.CSSProperties = {
-  width: "100%", padding: "7px 10px",
-  background: "rgba(255,255,255,0.07)",
-  border: "1px solid rgba(255,255,255,0.14)",
-  borderRadius: 7, color: "#e8eaf0",
-  fontSize: 13, outline: "none",
-};
-
 const LABEL_STYLE: React.CSSProperties = {
-  fontSize: 11, color: "rgba(255,255,255,0.45)",
+  fontSize: "var(--dl-font-size-sm)", color: "rgba(255,255,255,0.68)",
   marginBottom: 4, display: "block",
-};
-
-const BROWSE_BTN_STYLE: React.CSSProperties = {
-  padding: "7px 12px",
-  background: "rgba(255,255,255,0.09)",
-  border: "1px solid rgba(255,255,255,0.16)",
-  borderRadius: 7, color: "rgba(255,255,255,0.75)",
-  fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
-  outline: "none", flexShrink: 0,
-  transition: "background 0.12s",
 };
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 12 }}>
-      <label style={LABEL_STYLE}>{label}</label>
+      <span style={LABEL_STYLE}>{label}</span>
       {children}
     </div>
   );
@@ -78,7 +64,17 @@ interface ConfirmRequest {
   onConfirm: () => void | Promise<void>;
 }
 
-export function BindingModal({ keyId, bindingLabel, initialAction, workflows, onClose, onSave, onClear }: BindingModalProps) {
+export function BindingModal({
+  keyId,
+  bindingLabel,
+  initialAction,
+  workflows,
+  capabilities,
+  capabilityReferences = [],
+  onClose,
+  onSave,
+  onClear,
+}: BindingModalProps) {
   const displayLabel = bindingLabel ?? keyId;
   const title = bindingLabel ? "绑定" : "绑定按键";
   const isMac = isMacPlatform();
@@ -89,15 +85,22 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
   const listRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const tabs = useMemo<ActionType[]>(
-    () => workflows
-      ? [...BASE_TABS, "workflow", "system", "plugin"]
-      : [...BASE_TABS, "system", "plugin"],
-    [workflows],
+    () => {
+      const items: ActionType[] = [...BASE_TABS];
+      if (capabilities?.length) items.push("capability");
+      if (workflows) items.push("workflow");
+      items.push("system", "plugin");
+      return items;
+    },
+    [capabilities, workflows],
   );
 
   // Form state for each type
   const [name, setName]       = useState(initialAction?.name ?? "");
   const [target, setTarget]   = useState((initialAction as AppAction | FolderAction | FileAction | UrlAction)?.target ?? "");
+  const [appArgsText, setAppArgsText] = useState(
+    initialAction?.type === "app" ? (initialAction.args ?? []).join("\n") : "",
+  );
   const initialUrlAction = initialAction?.type === "url" ? initialAction as UrlAction : null;
   const [webUsername, setWebUsername] = useState(initialUrlAction?.username ?? "");
   const [webPassword, setWebPassword] = useState("");
@@ -130,7 +133,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
     : initialSystemCommand;
   const [sysCmd, setSysCmd] = useState<SystemCommand>(safeInitialSystemCommand);
   const [builtinFeature, setBuiltinFeature] = useState<BuiltinFeature>(
-    (initialAction as BuiltinAction)?.feature ?? "clipboard"
+    initialAction?.type === "builtin" ? initialAction.feature : "operations"
   );
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
   const [pluginLoadError, setPluginLoadError] = useState("");
@@ -153,6 +156,19 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
   const workflowOptions = useMemo(
     () => (workflows ?? []).filter((workflow) => !matchingOfficialTemplateId(workflow)),
     [workflows],
+  );
+  const initialCapabilityAction = initialAction?.type === "capability"
+    ? initialAction as WorkflowCapabilityAction
+    : null;
+  const [capabilitySelection, setCapabilitySelection] = useState(
+    initialCapabilityAction?.capabilityId ?? capabilities?.[0]?.id ?? "",
+  );
+  const [capabilityInputs, setCapabilityInputs] = useState<Record<string, CapabilityValue>>(
+    initialCapabilityAction?.inputs ?? {},
+  );
+  const selectedCapability = useMemo(
+    () => capabilities?.find((capability) => capability.id === capabilitySelection) ?? null,
+    [capabilities, capabilitySelection],
   );
 
   useEffect(() => {
@@ -179,8 +195,13 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
   }, [workflowOptions, workflowSelection]);
 
   useEffect(() => {
+    if (selectedCapability || !capabilities?.length) return;
+    setCapabilitySelection(capabilities[0].id);
+  }, [capabilities, selectedCapability]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || confirmRequest) return;
+      if (event.key !== "Escape" || event.defaultPrevented || isSelectPopupTarget(event.target) || confirmRequest) return;
       event.preventDefault();
       onClose();
     };
@@ -251,7 +272,18 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           setSaveError("请选择或输入程序路径。");
           return;
         }
-        action = { type: "app", name: name || target.split(/[\\/]/).pop() || "App", target: target.trim() };
+        {
+          const args = appArgsText
+            .split("\n")
+            .map((value) => value.trim())
+            .filter(Boolean);
+          action = {
+            type: "app",
+            name: name || target.split(/[\\/]/).pop() || "App",
+            target: target.trim(),
+            ...(args.length ? { args } : {}),
+          };
+        }
         break;
       case "folder":
         if (!target.trim()) {
@@ -336,6 +368,10 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
         break;
       }
       case "builtin": {
+        if (!isBuiltinFeature(builtinFeature)) {
+          setSaveError("请选择新的内置工具。");
+          return;
+        }
         const feat = BUILTIN_FEATURES[builtinFeature];
         action = { type: "builtin", name: feat.name, feature: builtinFeature } as BuiltinAction;
         break;
@@ -359,7 +395,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
       case "workflow": {
         const selected = workflowOptions.find((workflow) => workflow.id === workflowSelection);
         if (!selected) {
-          setSaveError("请先在工作流编排器中保存工作流。");
+          setSaveError("请先在启动步骤中保存工作流。");
           return;
         }
         if (!selected.enabled) {
@@ -371,6 +407,32 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           name: selected.name,
           workflowId: selected.id,
         } as WorkflowAction;
+        break;
+      }
+      case "capability": {
+        if (!selectedCapability) {
+          setSaveError("当前系统没有可用的工作流能力。");
+          return;
+        }
+        const inputs = Object.fromEntries(
+          selectedCapability.inputs
+            .map((field) => [field.key, capabilityInputs[field.key] ?? field.defaultValue])
+            .filter((entry): entry is [string, CapabilityValue] => entry[1] !== undefined),
+        );
+        const missing = selectedCapability.inputs.find((field) => (
+          field.required
+          && inputs[field.key] === undefined
+        ));
+        if (missing) {
+          setSaveError(`请填写“${missing.title}”。`);
+          return;
+        }
+        action = {
+          type: "capability",
+          name: name || selectedCapability.title,
+          capabilityId: selectedCapability.id,
+          inputs,
+        };
         break;
       }
     }
@@ -460,28 +522,17 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           padding: "14px 16px 12px",
           borderBottom: "1px solid rgba(255,255,255,0.08)",
         }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: "#e8eaf0" }}>
-            {title} <span style={{ color: "rgba(255,255,255,0.4)", fontWeight: 400 }}>[{displayLabel}]</span>
+          <span style={{ fontSize: "var(--dl-font-size-lg)", fontWeight: 600, color: "#e8eaf0" }}>
+            {title} <span style={{ color: "rgba(255,255,255,0.60)", fontWeight: 400 }}>[{displayLabel}]</span>
           </span>
-          <button
+          <Button variant="ghost" density="compact"
             type="button"
             aria-label="关闭绑定弹框"
             onClick={onClose}
-            style={{
-              width: 28,
-              height: 28,
-              display: "grid",
-              placeItems: "center",
-              background: "none",
-              border: "none",
-              borderRadius: 7,
-              color: "rgba(255,255,255,0.4)",
-              cursor: "pointer",
-              padding: 0,
-            }}
+            style={{ width: 28, padding: 0 }}
           >
             <CloseIcon size={14} decorative />
-          </button>
+          </Button>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "138px minmax(0, 1fr)", flex: 1, minHeight: 0 }}>
@@ -492,14 +543,14 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
               padding: 10,
               borderRight: "1px solid rgba(255,255,255,0.08)",
               background: "rgba(0,0,0,0.10)",
-              overflow: "hidden",
+              overflowY: "auto",
             }}
           >
             {tabs.map((t) => {
               const meta = ACTION_TYPE_META[t];
               const active = t === activeType;
               return (
-                <button
+                <Button variant="plain" aria-pressed={active}
                   key={t}
                   type="button"
                   onClick={() => {
@@ -512,18 +563,17 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                     marginBottom: 5,
                     padding: "7px 10px",
                     borderRadius: 7,
-                    fontSize: 12,
+                    fontSize: "var(--dl-font-size-sm)",
                     fontWeight: 650,
                     cursor: "pointer",
                     textAlign: "left",
                     border: active ? `1px solid ${meta.color}55` : "1px solid rgba(255,255,255,0.07)",
-                    outline: "none",
                     background: active ? `${meta.color}1f` : "rgba(255,255,255,0.035)",
                     color: active ? meta.color : "rgba(255,255,255,0.48)",
                   }}
                 >
                   {meta.label}
-                </button>
+                </Button>
               );
             })}
           </aside>
@@ -533,8 +583,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           {/* Name field (common) */}
           {activeType !== "system" && activeType !== "builtin" && activeType !== "workflow" && (
             <Field label="名称（可选，自动填充）">
-              <input
-                style={INPUT_STYLE}
+              <Input aria-label="名称（可选，自动填充）" className="w-full"
                 placeholder="显示名称"
                 value={name}
                 onChange={e => setName(e.target.value)}
@@ -544,33 +593,43 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
 
           {/* App */}
           {(activeType === "app") && (
-            <Field label="程序路径 *">
-              <div style={{ display: "flex", gap: 6 }}>
-                <input
-                  style={{ ...INPUT_STYLE, flex: 1 }}
-                  placeholder={isMac ? "/Applications/App.app" : "C:\\Program Files\\...\\app.exe"}
-                  value={target}
-                  onChange={e => setTarget(e.target.value)}
+            <>
+              <Field label="程序路径 *">
+                <div style={{ display: "flex", gap: 6 }}>
+                  <Input aria-label="程序路径"
+                    style={{ flex: 1 }}
+                    placeholder={isMac ? "/Applications/App.app" : "C:\\Program Files\\...\\app.exe"}
+                    value={target}
+                    onChange={e => setTarget(e.target.value)}
+                  />
+                  <Button onClick={handleBrowseApp}>浏览</Button>
+                </div>
+              </Field>
+              <Field label="启动参数（每行一个）">
+                <TextArea aria-label="启动参数（每行一个）" className="w-full"
+                  style={{ minHeight: 76, fontFamily: "var(--dl-mono)" }}
+                  placeholder={"--config\n${config.path}"}
+                  value={appArgsText}
+                  onChange={(event) => setAppArgsText(event.target.value)}
+                  spellCheck={false}
                 />
-                <button style={BROWSE_BTN_STYLE} onClick={handleBrowseApp}>浏览</button>
-              </div>
-            </Field>
+              </Field>
+            </>
           )}
 
           {/* Folder / File */}
           {(activeType === "folder" || activeType === "file") && (
             <Field label={activeType === "folder" ? "目录路径 *" : "文件路径 *"}>
               <div style={{ display: "flex", gap: 6 }}>
-                  <input
-                    style={{ ...INPUT_STYLE, flex: 1 }}
+                  <Input aria-label={activeType === "folder" ? "目录路径" : "文件路径"}
+                    style={{ flex: 1 }}
                     placeholder={activeType === "folder" ? (isMac ? "/Users/me/Project" : "D:\\Project") : (isMac ? "/Users/me/document.pdf" : "D:\\document.pdf")}
                     value={target}
                     onChange={e => setTarget(e.target.value)}
                   />
-                <button
-                  style={BROWSE_BTN_STYLE}
+                <Button
                   onClick={activeType === "folder" ? handleBrowseFolder : handleBrowseFile}
-                >浏览</button>
+                >浏览</Button>
               </div>
             </Field>
           )}
@@ -578,38 +637,36 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           {activeType === "folder" && (
             <>
               <Field label="打开方式">
-                <select
+                <Select aria-label="打开方式" className="w-full"
                   value={folderOpenWith}
-                  onChange={e => setFolderOpenWith(e.target.value as FolderOpenWith)}
-                  style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                  onValueChange={value => setFolderOpenWith(value as FolderOpenWith)}
                 >
-                  <option value="explorer" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>{isMac ? "Finder" : "文件资源管理器"}</option>
-                  <option value="vscode" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>VS Code</option>
-                  <option value="cursor" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>Cursor</option>
-                  <option value="custom" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>其他工具</option>
-                </select>
+                  <option value="explorer">{isMac ? "Finder" : "文件资源管理器"}</option>
+                  <option value="vscode">VS Code</option>
+                  <option value="cursor">Cursor</option>
+                  <option value="custom">其他工具</option>
+                </Select>
               </Field>
               {folderOpenWith === "custom" && (
                 <>
                   <Field label="工具路径 *">
                     <div style={{ display: "flex", gap: 6 }}>
-                        <input
-                          style={{ ...INPUT_STYLE, flex: 1 }}
+                        <Input aria-label="工具路径"
+                          style={{ flex: 1 }}
                           placeholder={isMac ? "/Applications/App.app" : "C:\\Program Files\\...\\app.exe"}
                           value={customOpener}
                           onChange={e => setCustomOpener(e.target.value)}
                         />
-                      <button style={BROWSE_BTN_STYLE} onClick={handleBrowseCustomOpener}>浏览</button>
+                      <Button onClick={handleBrowseCustomOpener}>浏览</Button>
                     </div>
                   </Field>
                   <Field label="启动参数">
-                    <input
-                      style={INPUT_STYLE}
+                    <Input aria-label="启动参数" className="w-full"
                       placeholder="{path}"
                       value={customOpenerArgs}
                       onChange={e => setCustomOpenerArgs(e.target.value)}
                     />
-                    <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3, display: "block" }}>
+                    <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 3, display: "block" }}>
                       使用 {"{path}"} 作为目录占位符；留空时默认只传目录路径。
                     </span>
                   </Field>
@@ -622,8 +679,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           {activeType === "url" && (
             <>
               <Field label="网址 *">
-                <input
-                  style={INPUT_STYLE}
+                <Input aria-label="网址" className="w-full"
                   placeholder="https://example.com"
                   value={target}
                   onChange={e => setTarget(e.target.value)}
@@ -636,23 +692,22 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                 border: "1px solid rgba(52,211,153,0.18)",
                 background: "rgba(5,120,80,0.10)",
               }}>
-                <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.82)", fontSize: 12, fontWeight: 600 }}>
-                  <input
+                <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.82)", fontSize: "var(--dl-font-size-sm)", fontWeight: 600 }}>
+                  <Input
                     type="checkbox"
                     checked={webAutofill}
                     onChange={e => setWebAutofill(e.target.checked)}
                   />
                   Chrome 登录页自动填入
                 </label>
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.38)", marginTop: 5, display: "block", lineHeight: 1.5 }}>
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 5, display: "block", lineHeight: 1.5 }}>
                   密码存入系统凭据库；外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。
                 </span>
               </div>
               {webAutofill && (
                 <>
                   <Field label="账号">
-                    <input
-                      style={INPUT_STYLE}
+                    <Input aria-label="账号" className="w-full"
                       placeholder="name@example.com"
                       value={webUsername}
                       onChange={e => setWebUsername(e.target.value)}
@@ -661,8 +716,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                   </Field>
                   <Field label="密码（可选）">
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <input
-                        style={INPUT_STYLE}
+                      <Input aria-label="密码（可选）" className="w-full"
                         type="password"
                         placeholder={webHasPassword ? "已保存，留空保持不变" : "输入密码存入系统凭据"}
                         value={webPassword}
@@ -670,7 +724,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                         autoComplete="new-password"
                       />
                       {webHasPassword && (
-                        <button
+                        <Button variant="danger"
                           type="button"
                           title="清除已保存的网页密码"
                           onClick={() => {
@@ -695,37 +749,30 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                               },
                             });
                           }}
-                          style={{
-                            flexShrink: 0, padding: "7px 10px", cursor: "pointer",
-                            background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)",
-                            borderRadius: 7, color: "rgba(239,68,68,0.8)", fontSize: 11, whiteSpace: "nowrap",
-                          }}
                         >
                           清除密码
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </Field>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                     <Field label="账号选择器（可选）">
-                      <input
-                        style={INPUT_STYLE}
+                      <Input aria-label="账号选择器（可选）" className="w-full"
                         placeholder="input[name=email]"
                         value={webUsernameSelector}
                         onChange={e => setWebUsernameSelector(e.target.value)}
                       />
                     </Field>
                     <Field label="密码选择器（可选）">
-                      <input
-                        style={INPUT_STYLE}
+                      <Input aria-label="密码选择器（可选）" className="w-full"
                         placeholder="input[type=password]"
                         value={webPasswordSelector}
                         onChange={e => setWebPasswordSelector(e.target.value)}
                       />
                     </Field>
                   </div>
-                  <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.68)", fontSize: 12, marginBottom: 12 }}>
-                    <input
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer", color: "rgba(255,255,255,0.68)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>
+                    <Input
                       type="checkbox"
                       checked={webAutoSubmit}
                       onChange={e => setWebAutoSubmit(e.target.checked)}
@@ -743,22 +790,21 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
               <div style={{ display: "flex", gap: 8 }}>
                 <div style={{ flex: 1 }}>
                   <Field label="主机地址 *">
-                    <input style={INPUT_STYLE} placeholder="192.168.1.100" value={host} onChange={e => setHost(e.target.value)} />
+                    <Input aria-label="主机地址" className="w-full" placeholder="192.168.1.100" value={host} onChange={e => setHost(e.target.value)} />
                   </Field>
                 </div>
                 <div style={{ width: 72 }}>
                   <Field label="端口">
-                    <input style={INPUT_STYLE} placeholder="22" value={port} onChange={e => setPort(e.target.value)} />
+                    <Input aria-label="端口" className="w-full" placeholder="22" value={port} onChange={e => setPort(e.target.value)} />
                   </Field>
                 </div>
               </div>
               <Field label="用户名 *">
-                <input style={INPUT_STYLE} placeholder="root" value={user} onChange={e => setUser(e.target.value)} />
+                <Input aria-label="用户名" className="w-full" placeholder="root" value={user} onChange={e => setUser(e.target.value)} />
               </Field>
               <Field label="密码（可选）">
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input
-                    style={INPUT_STYLE}
+                  <Input aria-label="密码（可选）" className="w-full"
                     type="password"
                     placeholder={sshHasPassword ? "••••••••（已保存，留空保持不变）" : "输入密码存入系统凭据"}
                     value={sshPassword}
@@ -766,7 +812,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                     autoComplete="new-password"
                   />
                   {sshHasPassword && (
-                    <button
+                    <Button variant="danger"
                       type="button"
                       title="清除已保存的密码"
                       onClick={() => {
@@ -789,35 +835,29 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                           },
                         });
                       }}
-                      style={{
-                        flexShrink: 0, padding: "7px 10px", cursor: "pointer",
-                        background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)",
-                        borderRadius: 7, color: "rgba(239,68,68,0.8)", fontSize: 11, whiteSpace: "nowrap",
-                      }}
                     >
                       清除密码
-                    </button>
+                    </Button>
                   )}
                 </div>
-                <span style={{ fontSize: 10, color: "rgba(255,255,255,0.3)", marginTop: 3, display: "block" }}>
+                <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", marginTop: 3, display: "block" }}>
                   密码存储于系统凭据管理器，不写入配置文件
                 </span>
               </Field>
               <Field label="终端">
-                <select
+                <Select aria-label="终端" className="w-full"
                   value={sshTerminal}
-                  onChange={e => setSshTerminal(e.target.value as SshTerminal)}
-                  style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                  onValueChange={value => setSshTerminal(value as SshTerminal)}
                 >
-                  {!isMac && <option value="auto" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>自动（优先 Windows Terminal）</option>}
-                  {!isMac && <option value="wt" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>Windows Terminal (wt.exe)</option>}
-                  {!isMac && <option value="cmd" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>CMD</option>}
-                  {!isMac && <option value="powershell" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>PowerShell</option>}
-                  {!isMac && <option value="gitbash" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>Git Bash（支持 expect 自动密码）</option>}
-                  <option value="terminal" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>内置终端</option>
-                </select>
+                  {!isMac && <option value="auto">自动（优先 Windows Terminal）</option>}
+                  {!isMac && <option value="wt">Windows Terminal (wt.exe)</option>}
+                  {!isMac && <option value="cmd">CMD</option>}
+                  {!isMac && <option value="powershell">PowerShell</option>}
+                  {!isMac && <option value="gitbash">Git Bash（支持 expect 自动密码）</option>}
+                  <option value="terminal">内置终端</option>
+                </Select>
                 {!isMac && sshTerminal === "gitbash" && (
-                  <span style={{ fontSize: 10, color: "rgba(255,195,0,0.7)", marginTop: 3, display: "block" }}>
+                  <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,195,0,0.7)", marginTop: 3, display: "block" }}>
                     需安装 Git for Windows，路径 C:\Program Files\Git\bin\bash.exe
                   </span>
                 )}
@@ -829,21 +869,20 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           {activeType === "script" && (
             <>
               <Field label="Shell">
-                <select
+                <Select aria-label="Shell" className="w-full"
                   value={shell}
-                  onChange={e => setShell(e.target.value as typeof shell)}
-                  style={{ ...INPUT_STYLE, cursor: "pointer" }}
+                  onValueChange={value => setShell(value as typeof shell)}
                 >
-                  {!isMac && <option value="powershell" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>PowerShell</option>}
-                  {!isMac && <option value="cmd" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>CMD</option>}
-                  {!isMac && <option value="bat" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>Bat 文件</option>}
-                  {!isMac && <option value="wsl" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>WSL (Ubuntu)</option>}
-                  <option value="terminal" style={{ background: "#1a1c2e", color: "#e8eaf0" }}>内置终端</option>
-                </select>
+                  {!isMac && <option value="powershell">PowerShell</option>}
+                  {!isMac && <option value="cmd">CMD</option>}
+                  {!isMac && <option value="bat">Bat 文件</option>}
+                  {!isMac && <option value="wsl">WSL (Ubuntu)</option>}
+                  <option value="terminal">内置终端</option>
+                </Select>
               </Field>
               <Field label="脚本内容 *">
-                <textarea
-                  style={{ ...INPUT_STYLE, minHeight: 72, resize: "vertical", fontFamily: "monospace", fontSize: 12 }}
+                <TextArea aria-label="脚本内容" className="w-full"
+                  style={{ minHeight: 72, fontFamily: "var(--dl-mono)" }}
                   placeholder={
                     shell === "powershell" ? "Get-Process | Out-GridView" :
                     shell === "wsl" ? "内联命令: ls -la && echo hello\n.sh 脚本: /home/user/test.sh" :
@@ -860,54 +899,35 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
           {activeType === "system" && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
               {systemPresets.map(p => (
-                <button
+                <Button variant="plain" aria-pressed={sysCmd === p.command}
                   key={p.command}
                   onClick={() => setSysCmd(p.command)}
                   style={{
                     padding: "10px 6px", borderRadius: 9, cursor: "pointer",
                     border: `1px solid ${sysCmd === p.command ? "rgba(148,163,184,0.5)" : "rgba(255,255,255,0.08)"}`,
                     background: sysCmd === p.command ? "rgba(148,163,184,0.15)" : "rgba(255,255,255,0.04)",
-                    color: "#e8eaf0", fontSize: 11, fontWeight: 500,
+                    color: "#e8eaf0", fontSize: "var(--dl-caption)", fontWeight: 500,
                     display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
-                    transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease", outline: "none",
+                    transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease",
                   }}
                 >
                   <span style={{ fontSize: 20 }}>{p.emoji}</span>
                   {p.name}
-                </button>
+                </Button>
               ))}
             </div>
           )}
 
           {/* Builtin */}
           {activeType === "builtin" && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
-              {(Object.entries(BUILTIN_FEATURES) as [BuiltinFeature, typeof BUILTIN_FEATURES[BuiltinFeature]][]).map(([feat, meta]) => (
-                <button
-                  key={feat}
-                  onClick={() => setBuiltinFeature(feat)}
-                  style={{
-                    padding: "16px 10px", borderRadius: 10, cursor: "pointer",
-                    border: `1px solid ${builtinFeature === feat ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.08)"}`,
-                    background: builtinFeature === feat ? "rgba(56,189,248,0.14)" : "rgba(255,255,255,0.04)",
-                    color: "#e8eaf0", fontSize: 12, fontWeight: 500,
-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 7,
-                    transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease", outline: "none",
-                  }}
-                >
-                  <BuiltinIcon feature={feat} size={30} />
-                  <span style={{ fontWeight: 600 }}>{meta.name}</span>
-                  <span style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", textAlign: "center", lineHeight: 1.4 }}>{meta.description}</span>
-                </button>
-              ))}
-            </div>
+            <BuiltinPicker value={builtinFeature} onChange={setBuiltinFeature} />
           )}
 
           {/* Plugin */}
           {activeType === "plugin" && (
             <div style={{ display: "grid", gap: 8 }}>
               {pluginLoadError && (
-                <div style={{ fontSize: 12, color: "rgba(248,113,113,0.9)", lineHeight: 1.5 }}>
+                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "rgba(248,113,113,0.9)", lineHeight: 1.5 }}>
                   {pluginLoadError}
                 </div>
               )}
@@ -918,13 +938,13 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                   border: "1px solid rgba(255,255,255,0.08)",
                   background: "rgba(255,255,255,0.04)",
                   color: "rgba(255,255,255,0.5)",
-                  fontSize: 12,
+                  fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.6,
                 }}>
                   暂无可绑定插件。请先在设置的“插件中心”安装并启用插件。
                 </div>
               ) : pluginOptions.map(({ plugin, action: pluginAction, key }) => (
-                <button
+                <Button variant="plain" aria-pressed={pluginSelection === key}
                   key={key}
                   onClick={() => {
                     setPluginSelection(key);
@@ -941,14 +961,13 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                     textAlign: "left",
                     display: "grid",
                     gap: 5,
-                    outline: "none",
                   }}
                 >
-                  <span style={{ fontSize: 12, fontWeight: 800 }}>{pluginAction.title}</span>
-                  <span style={{ fontSize: 10, color: "rgba(255,255,255,0.42)", lineHeight: 1.4 }}>
+                  <span style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>{pluginAction.title}</span>
+                  <span style={{ fontSize: "var(--dl-caption)", color: "rgba(255,255,255,0.60)", lineHeight: 1.4 }}>
                     {plugin.manifest.name} / {plugin.id} / {plugin.version}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -962,15 +981,16 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                   border: "1px solid rgba(255,255,255,0.08)",
                   background: "rgba(255,255,255,0.04)",
                   color: "rgba(255,255,255,0.5)",
-                  fontSize: 12,
+                  fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.7,
                 }}>
-                  暂无已保存工作流。请先在工作流编排器中创建并保存。
+                  暂无已保存工作流。
+                  <Button variant="ghost" density="compact" type="button" onClick={() => void invoke("show_operations_window", { section: "workflows" }).catch(error => setSaveError(String(error)))}>打开启动步骤</Button>
                 </div>
               ) : workflowOptions.map((workflow) => {
                 const selected = workflowSelection === workflow.id;
                 return (
-                  <button
+                  <Button variant="plain" aria-pressed={selected}
                     key={workflow.id}
                     type="button"
                     disabled={!workflow.enabled}
@@ -993,7 +1013,6 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                       alignItems: "center",
                       gap: 10,
                       opacity: workflow.enabled ? 1 : 0.48,
-                      outline: "none",
                     }}
                   >
                     <span style={{
@@ -1008,16 +1027,118 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                       <WorkflowIcon size={17} decorative />
                     </span>
                     <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12 }}>
+                      <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "var(--dl-font-size-sm)" }}>
                         {workflow.name}
                       </strong>
                       {!workflow.enabled && (
-                        <span style={{ display: "block", marginTop: 4, color: "rgba(255,255,255,0.4)", fontSize: 10 }}>
+                        <span style={{ display: "block", marginTop: 4, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
                           已停用
                         </span>
                       )}
                     </span>
-                  </button>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+
+          {activeType === "capability" && (
+            <div style={{ display: "grid", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+                {(capabilities ?? []).map((capability) => {
+                  const selected = capability.id === capabilitySelection;
+                  return (
+                    <Button variant="plain" aria-pressed={selected}
+                      key={capability.id}
+                      type="button"
+                      onClick={() => {
+                        setCapabilitySelection(capability.id);
+                        setName(capability.title);
+                        setCapabilityInputs(Object.fromEntries(
+                          capability.inputs
+                            .filter((field) => field.defaultValue !== undefined)
+                            .map((field) => [field.key, field.defaultValue as CapabilityValue]),
+                        ));
+                      }}
+                      style={{
+                        padding: "10px 11px",
+                        borderRadius: 8,
+                        border: selected
+                          ? "1px solid rgba(45,212,191,0.55)"
+                          : "1px solid rgba(255,255,255,0.08)",
+                        background: selected
+                          ? "rgba(13,148,136,0.15)"
+                          : "rgba(255,255,255,0.04)",
+                        color: "#e8eaf0",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <strong style={{ display: "block", fontSize: "var(--dl-font-size-sm)" }}>{capability.title}</strong>
+                      <span style={{ display: "block", marginTop: 4, fontSize: "var(--dl-caption)", lineHeight: 1.45, color: "rgba(255,255,255,0.60)" }}>
+                        {capability.description}
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+
+              {selectedCapability?.inputs.map((field) => {
+                const value = capabilityInputs[field.key] ?? field.defaultValue
+                  ?? (field.fieldType === "boolean" ? false : field.fieldType === "number" ? 0 : field.fieldType === "string_array" ? [] : "");
+                const setValue = (next: CapabilityValue) => {
+                  setCapabilityInputs((current) => ({ ...current, [field.key]: next }));
+                };
+                return (
+                  <Field key={field.key} label={`${field.title}${field.required ? " *" : ""}`}>
+                    {field.fieldType === "boolean" ? (
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, color: "rgba(255,255,255,0.72)", fontSize: "var(--dl-font-size-sm)" }}>
+                        <Input aria-label={field.title} type="checkbox" checked={Boolean(value)} onChange={(event) => setValue(event.target.checked)} />
+                        启用
+                      </label>
+                    ) : field.fieldType === "number" ? (
+                      <Input aria-label={field.title} className="w-full"
+                        type="number"
+                        value={Number(value)}
+                        onChange={(event) => setValue(Number(event.target.value))}
+                      />
+                    ) : (
+                      <>
+                        <TextArea aria-label={field.title} className="w-full"
+                          style={{ minHeight: 62 }}
+                          value={Array.isArray(value) ? value.join("\n") : String(value)}
+                          onChange={(event) => setValue(
+                            field.fieldType === "string_array"
+                              ? event.target.value.split("\n").filter(Boolean)
+                              : event.target.value,
+                          )}
+                          placeholder={field.description}
+                        />
+                        {field.fieldType === "string" && capabilityReferences.length > 0 && (
+                          <Select className="w-full"
+                            aria-label={`${field.title}引用`}
+                            style={{ marginTop: 6 }}
+                            value=""
+                            onValueChange={value => {
+                              if (value) setValue(value);
+                            }}
+                          >
+                            <option value="">插入前面步骤的输出...</option>
+                            {capabilityReferences.map((reference) => (
+                              <option key={reference.value} value={reference.value}>
+                                {reference.label}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </>
+                    )}
+                    {field.description && (
+                      <span style={{ display: "block", marginTop: 4, color: "rgba(255,255,255,0.60)", fontSize: "var(--dl-caption)" }}>
+                        {field.description}
+                      </span>
+                    )}
+                  </Field>
                 );
               })}
             </div>
@@ -1033,7 +1154,7 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
         }}>
           <div>
             {onClear && initialAction && (
-              <button
+              <Button variant="danger"
                 onClick={() => {
                   setConfirmRequest({
                     title: "清除按键绑定",
@@ -1073,42 +1194,29 @@ export function BindingModal({ keyId, bindingLabel, initialAction, workflows, on
                     },
                   });
                 }}
-                style={{
-                  padding: "6px 12px", borderRadius: 7, cursor: "pointer",
-                  border: "1px solid rgba(239,68,68,0.3)", background: "rgba(239,68,68,0.10)",
-                  color: "rgba(239,68,68,0.8)", fontSize: 12, fontWeight: 500,
-                }}
               >
                 清除绑定
-              </button>
+              </Button>
             )}
             {saveError && (
-              <span style={{ marginLeft: 10, color: "rgba(248,113,113,0.88)", fontSize: 11 }}>
+              <span style={{ marginLeft: 10, color: "rgba(248,113,113,0.88)", fontSize: "var(--dl-caption)" }}>
                 {saveError}
               </span>
             )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button
+            <Button
               onClick={onClose}
-              style={{
-                padding: "6px 16px", borderRadius: 7, cursor: "pointer",
-                border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)",
-                color: "rgba(255,255,255,0.6)", fontSize: 12, fontWeight: 500,
-              }}
+              style={{ minWidth: 70 }}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button variant="primary"
               onClick={handleSave}
-              style={{
-                padding: "6px 20px", borderRadius: 7, cursor: "pointer",
-                border: "none", background: "rgba(37,99,235,0.80)",
-                color: "#fff", fontSize: 12, fontWeight: 600,
-              }}
+              style={{ minWidth: 86 }}
             >
               保存
-            </button>
+            </Button>
           </div>
         </div>
       </div>

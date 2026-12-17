@@ -52,6 +52,39 @@ export function clampRectToBounds(rect: Rect, bounds: Rect): Rect {
   };
 }
 
+// Handles run from top left to bottom right, omitting the centre.
+// Clamp the dragged edge, not the whole rectangle, to keep its anchor fixed.
+export function resizeSelection(base: Rect, handle: number, start: Pt, point: Pt, bounds: Rect): Rect {
+  let { x, y, w, h } = normRect(base);
+  const right = x + w;
+  const bottom = y + h;
+  const dx = point.x - start.x;
+  const dy = point.y - start.y;
+  if ([0, 3, 5].includes(handle)) {
+    x = clamp(x + dx, bounds.x, right - 5);
+    w = right - x;
+  }
+  if ([2, 4, 7].includes(handle)) w = clamp(w + dx, 5, bounds.x + bounds.w - x);
+  if ([0, 1, 2].includes(handle)) {
+    y = clamp(y + dy, bounds.y, bottom - 5);
+    h = bottom - y;
+  }
+  if ([5, 6, 7].includes(handle)) h = clamp(h + dy, 5, bounds.y + bounds.h - y);
+  return { x, y, w, h };
+}
+
+export function nudgeSelection(rect: Rect, bounds: Rect, delta: Pt, scale: Pt): Rect {
+  return clampRectToBounds({
+    ...rect,
+    x: rect.x + delta.x / scale.x,
+    y: rect.y + delta.y / scale.y,
+  }, bounds);
+}
+
+export function pixelDimensions(rect: Rect, scale: Pt): string {
+  return `${Math.round(Math.abs(rect.w) * scale.x)} × ${Math.round(Math.abs(rect.h) * scale.y)} px`;
+}
+
 export function fitImageInViewport(
   image: Size,
   viewport: Size,

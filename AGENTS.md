@@ -1,6 +1,6 @@
 # Repository Agent Instructions
 
-For coding, debugging, refactoring, deletion, implementation, documentation, and multi-step project work, use the `strict-plan-executor` skill before acting. Treat the user's latest instruction and explicit scope boundaries as controlling, audit partial prior work after corrections, and verify claims with repository evidence or command output.
+Treat the user's latest instruction and explicit scope boundaries as controlling, audit partial prior work after corrections, and verify claims with repository evidence or command output.
 
 ## Encoding Rules
 

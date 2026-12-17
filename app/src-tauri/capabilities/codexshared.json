@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "codexshared",
+  "description": "Local confirmation dialogs for shared Codex chats",
+  "windows": ["codexshared"],
+  "permissions": ["dialog:allow-message"]
+}

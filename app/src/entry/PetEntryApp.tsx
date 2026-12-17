@@ -150,7 +150,7 @@ const shellStyle: CSSProperties = {
   justifyContent: "center",
   background: "transparent",
   color: "rgba(255,255,255,0.92)",
-  fontFamily: "Inter, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+  fontFamily: "var(--dl-font)",
   overflow: "visible",
   pointerEvents: "none",
 };

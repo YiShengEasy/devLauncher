@@ -2,16 +2,13 @@ import { useEffect, useState, useCallback } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { save as dialogSave } from "@tauri-apps/plugin-dialog";
 import { ClipboardPanel } from "@/components/ClipboardPanel";
-import { applyThemeFromConfig } from "@/api/theme";
-import type { ClipboardEntry } from "@/types/actions";
+import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 
 export function ClipboardApp() {
   const [items, setItems] = useState<ClipboardEntry[]>([]);
-  const [favorites, setFavorites] = useState<ClipboardEntry[]>([]);
-
-  // Apply theme on mount
-  useEffect(() => { applyThemeFromConfig(); }, []);
+  const [favorites, setFavorites] = useState<ClipboardFavorite[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -24,7 +21,7 @@ export function ClipboardApp() {
 
   const refreshFavorites = useCallback(async () => {
     try {
-      const favs = await invoke<ClipboardEntry[]>("get_clipboard_favorites");
+      const favs = await invoke<ClipboardFavorite[]>("get_clipboard_favorites");
       setFavorites(favs);
     } catch {
       setFavorites([]);
@@ -87,11 +84,7 @@ export function ClipboardApp() {
   };
 
   const handleToggleFavorite = async (entry: ClipboardEntry) => {
-    const isFav = favorites.some(f => {
-      if (f.kind === "text" && entry.kind === "text") return f.id === entry.id;
-      if (f.kind === "image" && entry.kind === "image") return f.id === entry.id;
-      return false;
-    });
+    const isFav = favorites.some(f => f.id === entry.id);
     if (isFav) {
       await invoke("remove_favorite", { id: entry.id });
     } else {
@@ -110,6 +103,25 @@ export function ClipboardApp() {
     setFavorites([]);
   };
 
+  const saveFavoriteNote = async (id: string, note: string) => {
+    await invoke("set_clipboard_favorite_note", { id, note });
+    setFavorites(current => current.map(entry =>
+      entry.id === id ? { ...entry, note: note || undefined } : entry));
+  };
+
+  const handleSaveMarkdown = async (
+    content: string,
+    defaultFilename: string,
+  ): Promise<"saved" | "cancelled"> => {
+    const path = await dialogSave({
+      filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+      defaultPath: defaultFilename,
+    });
+    if (!path) return "cancelled";
+    await invoke("save_clipboard_markdown", { path, content });
+    return "saved";
+  };
+
   return (
     <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "flex-end", justifyContent: "center", background: "transparent", boxSizing: "border-box" }}>
       <ClipboardPanel
@@ -122,6 +134,8 @@ export function ClipboardApp() {
         onToggleFavorite={handleToggleFavorite}
         onRemoveFavorite={handleRemoveFavorite}
         onClearFavorites={handleClearFavorites}
+        onSaveFavoriteNote={saveFavoriteNote}
+        onSaveMarkdown={handleSaveMarkdown}
       />
     </div>
   );
