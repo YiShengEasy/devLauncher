@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { emit } from "@tauri-apps/api/event";
@@ -90,7 +91,7 @@ export function PluginCenter() {
   async function loadMarket() {
     const url = marketUrl.trim();
     if (!url) {
-      setStatus("请输入市场地址。");
+      setStatus(t("请输入市场地址。", "Enter a marketplace URL."));
       return;
     }
 
@@ -100,7 +101,7 @@ export function PluginCenter() {
       setTemplatePackages(index.workflowTemplatePackages ?? []);
       await refreshInstalled();
       await notifyPluginsChanged();
-      setStatus("市场已刷新。");
+      setStatus(t("市场已刷新。", "Marketplace refreshed."));
     } catch (error) {
       setStatus(String(error));
     }
@@ -118,7 +119,7 @@ export function PluginCenter() {
       await installPluginFromZip(result);
       await refreshInstalled();
       await notifyPluginsChanged();
-      setStatus("插件已安装。");
+      setStatus(t("插件已安装。", "Plugin installed."));
     } catch (error) {
       setStatus(String(error));
     }
@@ -129,7 +130,7 @@ export function PluginCenter() {
       await installPluginFromMarket(entry);
       await refreshInstalled();
       await notifyPluginsChanged();
-      setStatus("插件已安装。");
+      setStatus(t("插件已安装。", "Plugin installed."));
     } catch (error) {
       setStatus(String(error));
     }
@@ -145,7 +146,7 @@ export function PluginCenter() {
         revision: (config.revision ?? 0) + 1,
         workflows: [...(config.workflows ?? []), ...workflows],
       });
-      setStatus(`已导入 ${workflows.length} 个工作流模板。`);
+      setStatus(t(`已导入 ${workflows.length} 个工作流模板。`, `Imported ${workflows.length} workflow templates.`));
     } catch (error) {
       setStatus(String(error));
     }
@@ -155,7 +156,7 @@ export function PluginCenter() {
     try {
       setPlugins(await setPluginEnabled(plugin.id, !plugin.enabled));
       await notifyPluginsChanged();
-      setStatus(plugin.enabled ? "插件已禁用。" : "插件已启用。");
+      setStatus(plugin.enabled ? t("插件已禁用。", "Plugin disabled.") : t("插件已启用。", "Plugin enabled."));
     } catch (error) {
       setStatus(String(error));
     }
@@ -163,15 +164,15 @@ export function PluginCenter() {
 
   async function remove(plugin: InstalledPlugin) {
     const confirmed = await confirmAction({
-      title: "卸载插件",
-      message: `将卸载“${plugin.manifest.name}”。插件产生的外部数据可能不会一并删除。`,
-      confirmLabel: "卸载插件",
+      title: t("卸载插件", "Uninstall plugin"),
+      message: t(`将卸载“${plugin.manifest.name}”。插件产生的外部数据可能不会一并删除。`, `Uninstall “${plugin.manifest.name}”? External data created by this plugin may remain.`),
+      confirmLabel: t("卸载插件", "Uninstall plugin"),
     });
     if (!confirmed) return;
     try {
       setPlugins(await uninstallPlugin(plugin.id));
       await notifyPluginsChanged();
-      setStatus("插件已卸载。");
+      setStatus(t("插件已卸载。", "Plugin uninstalled."));
     } catch (error) {
       setStatus(String(error));
     }
@@ -180,20 +181,20 @@ export function PluginCenter() {
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <section style={panelStyle}>
-        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>插件市场</div>
+        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>{t("插件市场", "Plugin marketplace")}</div>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 8 }}>
-          <Input aria-label="插件市场地址" className="w-full"
+          <Input aria-label={t("插件市场地址", "Marketplace URL")} className="w-full"
             value={marketUrl}
             onChange={(event) => setMarketUrl(event.target.value)}
             placeholder={DEFAULT_MARKET_URL}
           />
-          <Button type="button" onClick={loadMarket}>刷新</Button>
-          <Button type="button" onClick={installLocalZip}>本地安装</Button>
+          <Button type="button" onClick={loadMarket}>{t("刷新", "Refresh")}</Button>
+          <Button type="button" onClick={installLocalZip}>{t("本地安装", "Install locally")}</Button>
         </div>
 
         <div style={{ marginTop: 10 }}>
           {market.length === 0 ? (
-            <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>暂无市场插件。</div>
+            <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>{t("暂无市场插件。", "No marketplace plugins.")}</div>
           ) : market.map((entry) => (
             <div
               key={`${entry.id}:${entry.version}`}
@@ -214,16 +215,16 @@ export function PluginCenter() {
                   </div>
                 </div>
               </div>
-              <Button variant="primary" type="button" onClick={() => installMarket(entry)}>安装</Button>
+              <Button variant="primary" type="button" onClick={() => installMarket(entry)}>{t("安装", "Install")}</Button>
             </div>
           ))}
         </div>
       </section>
 
       <section style={panelStyle}>
-        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>工作流模板包</div>
+        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>{t("工作流模板包", "Workflow template packs")}</div>
         {templatePackages.length === 0 ? (
-          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>刷新市场后显示可导入的模板包。</div>
+          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>{t("刷新市场后显示可导入的模板包。", "Refresh the marketplace to see available packs.")}</div>
         ) : templatePackages.map((pkg) => (
           <div
             key={`${pkg.id}:${pkg.version}`}
@@ -238,18 +239,18 @@ export function PluginCenter() {
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{pkg.name}</div>
               <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>
-                {pkg.description ?? pkg.id} / {pkg.version} / {pkg.templates.length} 个模板
+                {pkg.description ?? pkg.id} / {pkg.version} / {pkg.templates.length} {t("个模板", "templates")}
               </div>
             </div>
-            <Button variant="primary" type="button" onClick={() => installTemplatePackage(pkg)}>导入</Button>
+            <Button variant="primary" type="button" onClick={() => installTemplatePackage(pkg)}>{t("导入", "Import")}</Button>
           </div>
         ))}
       </section>
 
       <section style={panelStyle}>
-        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>已安装</div>
+        <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, marginBottom: 8 }}>{t("已安装", "Installed")}</div>
         {plugins.length === 0 ? (
-          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>暂无插件。</div>
+          <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>{t("暂无插件。", "No plugins.")}</div>
         ) : plugins.map((plugin) => (
           <div
             key={plugin.id}
@@ -269,15 +270,15 @@ export function PluginCenter() {
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{plugin.manifest.name}</div>
                 <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>
-                  {plugin.id} / {plugin.version} / {plugin.enabled ? "已启用" : "已禁用"}
+                  {plugin.id} / {plugin.version} / {plugin.enabled ? t("已启用", "Enabled") : t("已禁用", "Disabled")}
                 </div>
               </div>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <Button type="button" onClick={() => toggle(plugin)}>
-                {plugin.enabled ? "禁用" : "启用"}
+                {plugin.enabled ? t("禁用", "Disable") : t("启用", "Enable")}
               </Button>
-              <Button variant="danger" type="button" onClick={() => remove(plugin)}>卸载</Button>
+              <Button variant="danger" type="button" onClick={() => remove(plugin)}>{t("卸载", "Uninstall")}</Button>
             </div>
           </div>
         ))}

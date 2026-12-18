@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Combobox } from "@base-ui/react/combobox";
 import { Select as BaseSelect } from "@base-ui/react/select";
@@ -54,7 +55,7 @@ const placement = { align: "start", sideOffset: 5, collisionPadding: 8, position
 
 export function Select({
   children, options, value, defaultValue, onValueChange, density = "regular",
-  name, required, disabled, searchable, placeholder = "请选择", className, title, ...rest
+  name, required, disabled, searchable, placeholder = t("请选择", "Select"), className, title, ...rest
 }: SelectProps) {
   const all = useMemo(() => options ?? readOptions(children), [options, children]);
   // A disabled, empty prompt labels the trigger. Keep selectable "all" filters in the menu.
@@ -96,12 +97,12 @@ export function Select({
       <Combobox.Trigger {...control}>{content}</Combobox.Trigger>
       <Combobox.Portal container={container} className="dl-select-portal">
         <Combobox.Positioner {...placement}>
-          <Combobox.Popup className="dl-popup" aria-label={rest["aria-label"] ?? "选择选项"}>
+          <Combobox.Popup className="dl-popup" aria-label={rest["aria-label"] ?? t("选择选项", "Select option")}>
             <div className="dl-filter">
               <ThemedIcon kind="search" size={14} classic={<Search size={14} aria-hidden />} />
-              <Combobox.Input placeholder="搜索选项" aria-label="搜索选项" />
+              <Combobox.Input placeholder={t("搜索选项", "Search options")} aria-label={t("搜索选项", "Search options")} />
             </div>
-            <Combobox.Empty className="dl-no-matches">没有匹配的选项</Combobox.Empty>
+            <Combobox.Empty className="dl-no-matches">{t("没有匹配的选项", "No matching options")}</Combobox.Empty>
             <Combobox.List className="dl-options">
               {(item: SelectOption) => (
                 <Combobox.Item key={item.value} value={item.value} disabled={item.disabled} title={item.title} className="dl-option">

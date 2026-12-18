@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Button, isSelectPopupTarget } from "@/components/ui/controls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CloseIcon } from "@/icons";
@@ -55,7 +56,7 @@ export function useConfirmDialog() {
 export function ConfirmDialog({
   title,
   message,
-  confirmLabel = "确认",
+  confirmLabel = t("确认", "Confirm"),
   tone = "danger",
   onConfirm,
   onCancel,
@@ -129,7 +130,7 @@ export function ConfirmDialog({
           </span>
           <Button variant="ghost" density="compact"
             type="button"
-            aria-label="关闭确认框"
+            aria-label={t("关闭确认框", "Close confirmation")}
             onClick={onCancel}
             disabled={busy}
             style={{ width: 28, padding: 0 }}
@@ -158,7 +159,7 @@ export function ConfirmDialog({
               disabled={busy}
               style={{ minWidth: 70 }}
             >
-              取消
+              {t("取消", "Cancel")}
             </Button>
             <Button variant={tone}
               type="button"
@@ -166,7 +167,7 @@ export function ConfirmDialog({
               disabled={busy}
               style={{ minWidth: 86 }}
             >
-              {busy ? "处理中…" : confirmLabel}
+              {busy ? t("处理中…", "Working…") : confirmLabel}
             </Button>
           </div>
         </div>

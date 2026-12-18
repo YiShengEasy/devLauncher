@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { DependencyHelp } from "@/components/DependencyHelp";
 import { useEffect, useState } from "react";
@@ -96,16 +97,16 @@ export function CopyButton({ value, label, primary }: { value: string; label: st
   async function copy() {
     try {
       await invoke("set_clipboard_text", { text: value, suppressHistory: true });
-      setNotice("已复制");
+      setNotice(trUi("已复制", "Copied"));
     } catch {
-      setNotice("复制失败");
+      setNotice(trUi("复制失败", "Copy failed"));
     }
   }
 
   return (
     <Button onClick={copy} aria-label={label} title={notice || label}
       density={primary ? "large" : "compact"} variant={primary ? "primary" : "ghost"}>
-      {notice === "已复制" ? <Check size={15} /> : primary ? <Link2 size={16} /> : <Copy size={14} />}
+      {notice === trUi("已复制", "Copied") ? <Check size={15} /> : primary ? <Link2 size={16} /> : <Copy size={14} />}
       <span aria-live="polite">{notice || (primary && label)}</span>
     </Button>
   );
@@ -132,33 +133,33 @@ function FrpSettings({ host, frp, change, busy }: BrowserState) {
 
   return (
     <details className="rd-details">
-      <summary><ChevronRight size={15} />自建 frp {frp && "· 运行中"}</summary>
+      <summary><ChevronRight size={15} />{trUi("自建 frp", "Self-hosted frp")} {frp && trUi("· 运行中", "· Running")}</summary>
       <form className="rd-stack" onSubmit={e => { e.preventDefault(); start(); }}>
-        <p className="rd-warning">frp 使用明文 HTTP，仅适用于受信任的专用网络。使用下方地址和本机 PIN 连接。</p>
-        <label>frpc 路径
+        <p className="rd-warning">{trUi("frp 使用明文 HTTP，仅适用于受信任的专用网络。使用下方地址和本机 PIN 连接。", "frp uses unencrypted HTTP. Use only on trusted private networks. Connect with the address below and this computer’s PIN.")}</p>
+        <label>{trUi("frpc 路径", "frpc path")}
           <Input value={path} onChange={e => setPath(e.target.value)} required disabled={disabled} />
         </label>
         <div className="rd-server">
-          <label>服务器地址
+          <label>{trUi("服务器地址", "Server address")}
             <Input value={server} onChange={e => setServer(e.target.value)}
-              placeholder="IP 或域名" pattern="[a-zA-Z0-9.\-]+" required disabled={disabled} />
+              placeholder={trUi("IP 或域名", "IP or domain")} pattern="[a-zA-Z0-9.\-]+" required disabled={disabled} />
           </label>
-          <label>frps 端口
+          <label>{trUi("frps 端口", "frps port")}
             <Input type="number" value={port} onChange={e => setPort(e.target.value)}
               min={1} max={65535} required disabled={disabled} />
           </label>
-          <label>映射端口
+          <label>{trUi("映射端口", "Mapped port")}
             <Input type="number" value={remote} onChange={e => setRemote(e.target.value)}
               min={1} max={65535} required disabled={disabled} />
           </label>
         </div>
         {frp ? <>
           {address && <div className="rd-value">
-            <code>{address.origin}</code><CopyButton value={address.origin} label="复制 frp 地址" />
+            <code>{address.origin}</code><CopyButton value={address.origin} label={trUi("复制 frp 地址", "Copy frp URL")} />
           </div>}
-          <Button disabled={!!busy} onClick={() => change("stop_frp")}>停止 frp</Button>
+          <Button disabled={!!busy} onClick={() => change("stop_frp")}>{trUi("停止 frp", "Stop frp")}</Button>
         </> : (
-          <Button disabled={disabled || !address || !path.trim()} type="submit">启动 frp</Button>
+          <Button disabled={disabled || !address || !path.trim()} type="submit">{trUi("启动 frp", "Start frp")}</Button>
         )}
       </form>
     </details>
@@ -176,35 +177,35 @@ function Invitation({ host, ngrok }: { host: HostStatus; ngrok: string | null })
     <>
       {link ? (
         <div className="rd-invitation">
-          <QRCodeSVG role="img" title="远程桌面连接二维码" value={link} marginSize={4} level="M" size={204} />
+          <QRCodeSVG role="img" title={trUi("远程桌面连接二维码", "Remote desktop QR code")} value={link} marginSize={4} level="M" size={204} />
           <div className="rd-stack">
-            <h2>手机扫码连接</h2>
-            <p className="rd-muted">{isPublic ? "使用浏览器打开公网链接。" : "让手机和本机连接同一局域网。"}</p>
-            {choices.length > 1 && <Select aria-label="分享地址" options={choices} value={origin} onValueChange={setSelected} />}
-            <CopyButton key={origin} primary value={link} label="复制一键链接" />
-            <p className="rd-muted">电脑浏览器打开链接即可控制本机。</p>
+            <h2>{trUi("手机扫码连接", "Scan to connect")}</h2>
+            <p className="rd-muted">{isPublic ? trUi("使用浏览器打开公网链接。", "Open the public URL in a browser.") : trUi("让手机和本机连接同一局域网。", "Connect your phone to the same local network.")}</p>
+            {choices.length > 1 && <Select aria-label={trUi("分享地址", "Share URL")} options={choices} value={origin} onValueChange={setSelected} />}
+            <CopyButton key={origin} primary value={link} label={trUi("复制一键链接", "Copy direct link")} />
+            <p className="rd-muted">{trUi("电脑浏览器打开链接即可控制本机。", "Open this link in a desktop browser to control this computer.")}</p>
           </div>
         </div>
       ) : (
-        <p className="rd-warning">未找到局域网地址。请连接 Wi-Fi 或切换网络后，停止并重新开启共享。</p>
+        <p className="rd-warning">{trUi("未找到局域网地址。请连接 Wi-Fi 或切换网络后，停止并重新开启共享。", "No LAN address. Connect to Wi-Fi or switch networks, then restart sharing.")}</p>
       )}
       <section className="rd-manual rd-separated">
         {origin && <div>
-          <h3>浏览器地址</h3>
+          <h3>{trUi("浏览器地址", "Browser URL")}</h3>
           <div className="rd-value">
-            <code>{origin}</code><CopyButton key={origin} value={origin} label="复制浏览器地址" />
+            <code>{origin}</code><CopyButton key={origin} value={origin} label={trUi("复制浏览器地址", "Copy URL")} />
           </div>
         </div>}
         {host.pin && <div>
-          <h3>手动连接 PIN</h3>
+          <h3>{trUi("手动连接 PIN", "Manual PIN")}</h3>
           <div className="rd-value rd-pin">
-            <code>{host.pin}</code><CopyButton value={host.pin} label="复制 PIN" />
+            <code>{host.pin}</code><CopyButton value={host.pin} label={trUi("复制 PIN", "Copy PIN")} />
           </div>
         </div>}
       </section>
       <p className="rd-muted">
-        {isPublic ? "公网流量经 ngrok 转发。" : "局域网使用明文传输，仅限可信网络。"}
-        持有二维码或链接的人可直接操作本机。关闭窗口后仍会共享，停止共享后链接失效。
+        {isPublic ? trUi("公网流量经 ngrok 转发。", "Public traffic is routed via ngrok.") : trUi("局域网使用明文传输，仅限可信网络。", "LAN traffic is unencrypted. Use trusted networks only.")}
+        {trUi("持有二维码或链接的人可直接操作本机。关闭窗口后仍会共享，停止共享后链接失效。", "Anyone with this code or link can control this computer. Sharing continues after closing. Stop sharing to revoke access.")}
       </p>
     </>
   );
@@ -219,37 +220,37 @@ function ActiveShare(props: BrowserState & { host: HostStatus }) {
   return (
     <div className="rd-page">
       <div className="rd-row">
-        <h2>{host.connections ? "远程设备已连接" : "等待设备连接"}</h2>
-        {showInvite && <Button className="rd-hide" variant="ghost" onClick={() => setShowInvite(false)}>隐藏连接信息</Button>}
+        <h2>{host.connections ? trUi("远程设备已连接", "Device connected") : trUi("等待设备连接", "Waiting for device")}</h2>
+        {showInvite && <Button className="rd-hide" variant="ghost" onClick={() => setShowInvite(false)}>{trUi("隐藏连接信息", "Hide connection details")}</Button>}
         <Button variant="danger" disabled={!!busy} onClick={() => change("stop_remotedesk_host")}>
-          <Square size={13} fill="currentColor" />{busy === "stop_remotedesk_host" ? "正在停止…" : "停止共享"}
+          <Square size={13} fill="currentColor" />{busy === "stop_remotedesk_host" ? trUi("正在停止…", "Stopping…") : trUi("停止共享", "Stop sharing")}
         </Button>
       </div>
-      {error && <p role="alert">{error} {error.startsWith("未找到 ngrok") && <DependencyHelp id="ngrok" />}</p>}
+      {error && <p role="alert">{error} {error.startsWith(trUi("未找到 ngrok", "ngrok missing")) && <DependencyHelp id="ngrok" />}</p>}
       {host.connections > 0 && !showInvite ? (
         <div className="rd-centered">
           <ThemedIcon kind="remotedesk" size={48} classic={<MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />} />
-          <h2>{host.connections} 台设备正在控制本机</h2>
-          <p className="rd-muted">关闭窗口后仍会共享。停止共享将断开所有设备，链接和 PIN 同时失效。</p>
-          <Button onClick={() => setShowInvite(true)}><QrCode size={16} />显示连接信息</Button>
+          <h2>{host.connections} {trUi("台设备正在控制本机", " devices controlling this computer")}</h2>
+          <p className="rd-muted">{trUi("关闭窗口后仍会共享。停止共享将断开所有设备，链接和 PIN 同时失效。", "Sharing continues after closing. Stop to disconnect all devices and invalidate the URL and PIN.")}</p>
+          <Button onClick={() => setShowInvite(true)}><QrCode size={16} />{trUi("显示连接信息", "Show connection details")}</Button>
         </div>
       ) : (
         <Invitation key={tunnel} host={host} ngrok={tunnel} />
       )}
       <details className="rd-details rd-separated">
         <summary>
-          <ChevronRight size={15} /><Globe size={15} />外网连接
-          <span className="rd-muted">{ngrok?.running ? "ngrok 运行中" : frp ? "frp 运行中" : "ngrok / frp"}</span>
+          <ChevronRight size={15} /><Globe size={15} />{trUi("外网连接", "Internet access")}
+          <span className="rd-muted">{ngrok?.running ? trUi("ngrok 运行中", "ngrok running") : frp ? trUi("frp 运行中", "frp running") : "ngrok / frp"}</span>
         </summary>
         <div className="rd-stack">
           <div className="rd-row">
             <div>
               <h3>ngrok HTTPS</h3>
-              <p className="rd-muted">{tunnel ? "公网地址已加入分享地址列表。" : ngrok?.error ? "公网连接不可用。" : ngrok?.running ? "正在获取公网地址…" : "需已安装并配置 ngrok。开启后可从公网访问本机。"}</p>
+              <p className="rd-muted">{tunnel ? trUi("公网地址已加入分享地址列表。", "Public URL added to share links.") : ngrok?.error ? trUi("公网连接不可用。", "Internet access unavailable.") : ngrok?.running ? trUi("正在获取公网地址…", "Getting public URL…") : trUi("需已安装并配置 ngrok。开启后可从公网访问本机。", "Requires configured ngrok. Enabling allows public access.")}</p>
             </div>
             <Button disabled={!!busy} onClick={() => ngrok?.running
               ? change("stop_ngrok") : change("start_ngrok", { localPort: host.port })}>
-              {ngrok?.running ? "停止 ngrok" : "开启公网连接"}
+              {ngrok?.running ? trUi("停止 ngrok", "Stop ngrok") : trUi("开启公网连接", "Enable Internet access")}
             </Button>
           </div>
           {ngrok?.error && <p role="alert">{ngrok.error}</p>}
@@ -269,20 +270,20 @@ export function BrowserHost(props: BrowserState) {
         <div className="rd-devices" aria-hidden>
           <Smartphone size={36} strokeWidth={1.45} /><Wifi size={24} strokeWidth={1.7} /><Laptop size={56} strokeWidth={1.35} />
         </div>
-        <h2>用手机或电脑控制本机</h2>
-        <p className="rd-muted">手机扫码，或在另一台电脑的浏览器中打开链接。</p>
+        <h2>{trUi("用手机或电脑控制本机", "Control this computer remotely")}</h2>
+        <p className="rd-muted">{trUi("手机扫码，或在另一台电脑的浏览器中打开链接。", "Scan with your phone or open the URL on another computer.")}</p>
         <Button variant="primary" density="large" disabled={!!busy || !host}
           onClick={() => change("start_remotedesk_host")}>
-          <QrCode size={17} />{busy ? "正在开启…" : "开启共享"}
+          <QrCode size={17} />{busy ? trUi("正在开启…", "Starting…") : trUi("开启共享", "Start sharing")}
         </Button>
         {error && <p role="alert">{error}</p>}
       </div>
       <section className="rd-safety rd-separated">
         <ShieldCheck size={18} aria-hidden />
         <div className="rd-stack">
-          <h3>仅在可信网络中共享</h3>
-          <p className="rd-muted">局域网使用明文传输。持有链接的人可以查看屏幕并操作鼠标、键盘。需要跨网连接时，开启共享后可配置 ngrok。</p>
-          {/Mac/.test(navigator.platform) && <p className="rd-muted">首次使用请在系统设置的「隐私与安全性」中允许 DevLauncher 录制屏幕并使用辅助功能。</p>}
+          <h3>{trUi("仅在可信网络中共享", "Only share on trusted networks")}</h3>
+          <p className="rd-muted">{trUi("局域网使用明文传输。持有链接的人可以查看屏幕并操作鼠标、键盘。需要跨网连接时，开启共享后可配置 ngrok。", "LAN traffic is unencrypted. Anyone with the link can see your screen and control your mouse and keyboard. Configure ngrok after sharing for Internet access.")}</p>
+          {/Mac/.test(navigator.platform) && <p className="rd-muted">{trUi("首次使用请在系统设置的「隐私与安全性」中允许 DevLauncher 录制屏幕并使用辅助功能。", "Allow Screen Recording and Accessibility for DevLauncher in System Settings → Privacy & Security.")}</p>}
         </div>
       </section>
     </div>
@@ -296,14 +297,14 @@ export function ConnectTab() {
   async function connect() {
     const url = viewerUrl(input);
     if (!url) {
-      setError("请输入有效的共享链接，或填写主机地址和端口。");
+      setError(trUi("请输入有效的共享链接，或填写主机地址和端口。", "Enter a valid link or a host and port."));
       return;
     }
     try {
       await openUrl(url.href);
       setInput("");
     } catch {
-      setError("无法启动浏览器，请手动将链接粘贴到浏览器打开。");
+      setError(trUi("无法启动浏览器，请手动将链接粘贴到浏览器打开。", "Could not launch browser. Open the URL manually."));
     }
   }
 
@@ -311,17 +312,17 @@ export function ConnectTab() {
     <form className="rd-page" onSubmit={e => { e.preventDefault(); void connect(); }}>
       <div className="rd-centered">
         <ThemedIcon kind="remotedesk" size={48} classic={<MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />} />
-        <h2>连接另一台电脑</h2>
-        <p className="rd-muted">在对方电脑上开启「共享本机」，将链接粘贴到下方。</p>
+        <h2>{trUi("连接另一台电脑", "Connect to another PC")}</h2>
+        <p className="rd-muted">{trUi("在对方电脑上开启「共享本机」，将链接粘贴到下方。", "Enable sharing on the other computer and paste its URL below.")}</p>
       </div>
-      <label htmlFor="remote-host">共享链接或主机地址
+      <label htmlFor="remote-host">{trUi("共享链接或主机地址", "Share link or host")}
         <Input id="remote-host" value={input} autoComplete="off" spellCheck={false}
           onChange={e => { setInput(e.target.value); setError(""); }}
-          placeholder="示例 192.168.1.8:19090" required />
+          placeholder={trUi("示例 192.168.1.8:19090", "e.g. 192.168.1.8:19090")} required />
       </label>
-      <p className="rd-muted">如果只填写地址，浏览器会提示你输入对方的 PIN。</p>
+      <p className="rd-muted">{trUi("如果只填写地址，浏览器会提示你输入对方的 PIN。", "If you enter only an address, the browser will ask for the host PIN.")}</p>
       <Button type="submit" variant="primary" density="large" disabled={!input.trim()}>
-        <ExternalLink size={16} />在浏览器中连接
+        <ExternalLink size={16} />{trUi("在浏览器中连接", "Open in browser")}
       </Button>
       {error && <p role="alert">{error}</p>}
     </form>

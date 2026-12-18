@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
@@ -13,13 +14,13 @@ import { RecordingControl, useIslandRecording } from "./IslandEntryApp.recording
 import "./island.css";
 
 export const islandShortcuts = [
-  { label: "搜索", kind: "search", command: "show_search_window" },
-  { label: "剪贴板", kind: "clipboard", command: builtinToggleCommand("clipboard") },
-  { label: "截图", kind: "screenshot", command: "show_screenshot_window" },
-  { label: "录屏", kind: "screenrecord", command: builtinToggleCommand("screenrecord") },
-  { label: "令牌", kind: "totp", command: builtinToggleCommand("totp") },
-  { label: "命令速查", kind: "quickmemory", command: "show_quickmemory_window" },
-  { label: "工作台", kind: "operations", command: builtinToggleCommand("operations") },
+  { label: tr("搜索", "Search"), kind: "search", command: "show_search_window" },
+  { label: tr("剪贴板", "Clipboard"), kind: "clipboard", command: builtinToggleCommand("clipboard") },
+  { label: tr("截图", "Screenshot"), kind: "screenshot", command: "show_screenshot_window" },
+  { label: tr("录屏", "Recording"), kind: "screenrecord", command: builtinToggleCommand("screenrecord") },
+  { label: tr("令牌", "Tokens"), kind: "totp", command: builtinToggleCommand("totp") },
+  { label: tr("命令速查", "Commands"), kind: "quickmemory", command: "show_quickmemory_window" },
+  { label: tr("工作台", "Workspace"), kind: "operations", command: builtinToggleCommand("operations") },
 ] as const;
 
 export function createIslandControls(
@@ -57,7 +58,7 @@ export function createIslandControls(
         if (!disposed) setExpanded(expanded);
       } catch (error) {
         desired = actual;
-        fail(expanded ? "展开失败" : "收起失败", error);
+        fail(expanded ? tr("展开失败", "Could not expand") : tr("收起失败", "Could not collapse"), error);
       }
     });
     return pending;
@@ -99,8 +100,8 @@ export function createIslandControls(
           if (!disposed) await invoke(shortcut.command);
         }
       } catch (error) {
-        const label = shortcut ? "command" in shortcut ? shortcut.label : "项目" : "键盘";
-        fail(`${label}打开失败`, error);
+        const label = shortcut ? "command" in shortcut ? shortcut.label : tr("项目", "Projects") : tr("键盘", "Keyboard");
+        fail(tr(`${label}打开失败`, `Could not open ${label}`), error);
       }
     },
     dispose() {
@@ -131,7 +132,7 @@ export default function IslandEntryApp() {
       const onHover = new Channel<boolean>();
       onHover.onmessage = inside => controls.hover(inside, "native");
       void invoke("watch_island_hover", { onHover }).catch(error => {
-        console.warn("灵动岛使用网页悬停检测", error);
+        console.warn(tr("灵动岛使用网页悬停检测", "Island uses web hover detection"), error);
       });
       listener = Promise.resolve().then(() => getCurrentWebview().onDragDropEvent(({ payload }) => {
         void transfers.handle(payload, window.innerWidth);
@@ -156,7 +157,7 @@ export default function IslandEntryApp() {
   return (
     <nav
       className="launcher-island"
-      aria-label="灵动岛"
+      aria-label={tr("灵动岛", "Island")}
       data-expanded={expanded}
       onMouseEnter={() => controls.hover(true)}
       onMouseMove={() => controls.hover(true)}
@@ -173,7 +174,7 @@ export default function IslandEntryApp() {
           <Button variant="plain"
             type="button"
             className="launcher-island-keyboard"
-            aria-label="打开虚拟键盘"
+            aria-label={tr("打开虚拟键盘", "Open keyboard")}
             aria-keyshortcuts="Alt+J"
             aria-expanded={expanded}
             onFocus={(event) => {
@@ -187,9 +188,9 @@ export default function IslandEntryApp() {
             {error ? <span role="alert">{error}</span> : (
               <>
                 {!expanded && recording.sample && <span className="island-recording-dot" role="status"
-                  aria-label={recording.sample.phase === "stopping" ? "正在保存录屏" : "正在录屏"} />}
+                  aria-label={recording.sample.phase === "stopping" ? tr("正在保存录屏", "Saving recording") : tr("正在录屏", "Recording")} />}
                 <ThemedIcon kind="keyboard" size={19} classic={<KeyboardIcon size={20} color="currentColor" />} />
-                {expanded && <span>虚拟键盘</span>}
+                {expanded && <span>{tr("虚拟键盘", "Keyboard")}</span>}
               </>
             )}
           </Button>
@@ -198,9 +199,9 @@ export default function IslandEntryApp() {
           {expanded && <Button variant="plain"
             className="island-open-hub"
             type="button"
-            title="打开文件库，或将文件拖入灵动岛"
+            title={tr("打开文件库，或将文件拖入灵动岛", "Open library or drop files on the island")}
             onClick={() => openHub()}
-          ><ThemedIcon kind="filehub" size={16} classic={<FolderOpen size={14} />} />文件库</Button>}
+          ><ThemedIcon kind="filehub" size={16} classic={<FolderOpen size={14} />} />{tr("文件库", "Library")}</Button>}
           {expanded && (
             <div className="launcher-island-actions">
               {islandShortcuts.map(shortcut => (

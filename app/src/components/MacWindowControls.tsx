@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import { CloseIcon, MinimizeIcon } from "@/icons";
@@ -35,8 +36,8 @@ function symbolStyle(visible: boolean, color: string): CSSProperties {
 export function MacWindowControls({
   onClose,
   onMinimize,
-  closeTitle = "关闭",
-  minimizeTitle = "最小化",
+  closeTitle = t("关闭", "Close"),
+  minimizeTitle = t("最小化", "Minimize"),
   showPin = true,
   style,
 }: MacWindowControlsProps) {

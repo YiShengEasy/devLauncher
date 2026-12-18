@@ -41,6 +41,14 @@ try {
       transformCallback: callback => { callbacks.set(++sequence, callback); return sequence; },
       async invoke(cmd, args) {
         switch (cmd) {
+          case "get_clipboard_history": {
+            window.previewRequest = args.previews;
+            const data = document.createElement("canvas").toDataURL("image/jpeg").split(",")[1];
+            return [{ kind: "image", id: "original", width: 1920, height: 1080, data }];
+          }
+          case "get_clipboard_favorites": return [];
+          case "add_favorite": window.favoriteRequest = args; return;
+          case "copy_clipboard_entry": window.copyRequest = args; return;
           case "load_config": return structuredClone(config);
           case "check_environment": {
             (window.scopes ??= []).push(args.scope);
@@ -493,6 +501,26 @@ try {
   assert.equal(await page.evaluate(() => window.starts[0].codex), "/demo/cli");
   assert.equal(await page.evaluate(() => window.starts[0].frpcConfig), "/demo/custom.toml");
   console.log("PASS first launch, permission refresh, downloads, LAN and advanced remote settings");
+  await page.goto(origin + "/index.html?view=clipboard");
+  const image = page.locator('img[alt="剪贴板图片"]');
+  await image.waitFor();
+  assert.equal(await page.evaluate(() => window.previewRequest), true);
+  await page.getByTitle("加入收藏").click();
+  await page.waitForFunction(() => window.favoriteRequest?.fromHistory);
+  const favorite = await page.evaluate(() => window.favoriteRequest.entry);
+  assert.equal(favorite.id, "original");
+  assert.equal(favorite.data, "");
+  await image.click();
+  await page.waitForFunction(() => window.copyRequest?.id === "original");
+  console.log("PASS clipboard uses thumbnails and requests originals by ID");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(origin + "/index.html?entry=pet&view=pet");
+  await page.waitForFunction(() => document.querySelector(".pet-siamese-frame img")?.naturalWidth > 0);
+  const frame = page.locator(".pet-siamese-frame img");
+  const first = await frame.getAttribute("src");
+  assert.match(first, /\.webp\?/);
+  await page.waitForFunction(src => document.querySelector(".pet-siamese-frame img").getAttribute("src") !== src, first);
+  console.log("PASS pet frame decoding and playback");
   assert.deepEqual(errors, []);
   console.log("PASS size preset, drag-once, reload, token CRUD and refresh after cloud restore");
 } finally {

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Input } from "@/components/ui/controls";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
@@ -22,9 +23,9 @@ export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
   }, []);
 
   return (
-    <div className="builtin-picker" role="radiogroup" aria-label="内置工具">
+    <div className="builtin-picker" role="radiogroup" aria-label={t("内置工具", "Built-in tools")}>
       <p aria-live="polite">
-        {current ? <><strong>{current.name}</strong>{current.description}</> : "请选择新的内置工具"}
+        {current ? <><strong>{current.name}</strong>{current.description}</> : t("请选择新的内置工具", "Select a new built-in tool")}
       </p>
       {groups.map(group => (
         <fieldset key={group.name}>

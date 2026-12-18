@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t as tr } from "../i18n";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -76,56 +77,56 @@ type PendingPetPointerPress = {
 function petFrames(folder: string) {
   return Array.from(
     { length: 8 },
-    (_, index) => `/pet/siamese/${folder}/${String(index + 1).padStart(4, "0")}.png?v=${PET_SPRITE_ASSET_VERSION}`,
+    (_, index) => `/pet/siamese/${folder}/${String(index + 1).padStart(4, "0")}.webp?v=${PET_SPRITE_ASSET_VERSION}`,
   );
 }
 
 const petActionRegistry: Record<PetSpriteActionId, PetSpriteAction> = {
   cozy: {
     id: "cozy",
-    label: "悠闲待机",
+    label: tr("悠闲待机", "Idle"),
     frameMs: 140,
     loop: true,
     frames: petFrames("cozy-tail-ear-wiggle"),
   },
   keyboardJump: {
     id: "keyboardJump",
-    label: "键盘跳跃",
+    label: tr("键盘跳跃", "Keyboard jump"),
     frameMs: 90,
     loop: true,
     frames: petFrames("keyboard-jump"),
   },
   thinking: {
     id: "thinking",
-    label: "思考中",
+    label: tr("思考中", "Thinking"),
     frameMs: 150,
     loop: true,
     frames: petFrames("status-thinking"),
   },
   working: {
     id: "working",
-    label: "执行中",
+    label: tr("执行中", "Working"),
     frameMs: 115,
     loop: true,
     frames: petFrames("status-working"),
   },
   waiting: {
     id: "waiting",
-    label: "等待确认",
+    label: tr("等待确认", "Awaiting approval"),
     frameMs: 160,
     loop: true,
     frames: petFrames("status-waiting"),
   },
   error: {
     id: "error",
-    label: "失败",
+    label: tr("失败", "Failed"),
     frameMs: 135,
     loop: true,
     frames: petFrames("status-error"),
   },
   success: {
     id: "success",
-    label: "已完成",
+    label: tr("已完成", "Done"),
     frameMs: 145,
     loop: true,
     frames: petFrames("status-success"),
@@ -236,18 +237,50 @@ const codexMessageStyle: CSSProperties = {
   boxShadow: "0 6px 16px rgba(0,0,0,0.26)",
 };
 
-function PixelSiamesePet({
-  actionId,
-  frameSrc,
-  actionLabel,
-}: {
-  actionId: PetSpriteActionId;
-  frameSrc: string;
-  actionLabel: string;
+// A frame tick changes only the image. The menu and status badge stay outside
+// the animation loop, even when the pet window is visible all day.
+export function animatePetImage(
+  image: Pick<HTMLImageElement, "getAttribute" | "src">,
+  action: Pick<PetSpriteAction, "frames" | "loop" | "frameMs">,
+  reducedMotion: boolean,
+) {
+  const { frames, loop, frameMs } = action;
+  if (image.getAttribute("src") !== frames[0]) image.src = frames[0];
+  if (reducedMotion || frames.length <= 1) return;
+
+  let index = 0;
+  let timer: number | undefined;
+  const schedule = () => {
+    window.clearTimeout(timer);
+    if (document.hidden || (!loop && index === frames.length - 1)) return;
+    timer = window.setTimeout(() => {
+      if (document.hidden) return;
+      index = (index + 1) % frames.length;
+      image.src = frames[index];
+      schedule();
+    }, frameMs);
+  };
+
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", schedule);
+  };
+}
+
+function PixelSiamesePet({ action, reducedMotion }: {
+  action: PetSpriteAction;
+  reducedMotion: boolean;
 }) {
+  const image = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    if (image.current) return animatePetImage(image.current, action, reducedMotion);
+  }, [action, reducedMotion]);
+
   return (
-    <span className="pet-siamese-frame" data-pet-sprite-action={actionId} aria-hidden="true">
-      <img src={frameSrc} alt="" draggable={false} data-action-label={actionLabel} />
+    <span className="pet-siamese-frame" data-pet-sprite-action={action.id} aria-hidden="true">
+      <img ref={image} src={action.frames[0]} alt="" draggable={false} data-action-label={action.label} />
     </span>
   );
 }
@@ -324,7 +357,6 @@ export function PetEntryApp() {
   const [open, setOpen] = useState(false);
   const [modeTransition, setModeTransition] = useState<"idle" | "to-keyboard">("idle");
   const [spriteActionId, setSpriteActionId] = useState<PetSpriteActionId>("cozy");
-  const [spriteFrameIndex, setSpriteFrameIndex] = useState(0);
   const [codexEnabled, setCodexEnabled] = useState(readPetCodexEnabled);
   const [codexStatus, setCodexStatus] = useState<PetCodexStatusPayload>(DEFAULT_PET_CODEX_STATUS);
   const [dismissedCodexMessageKey, setDismissedCodexMessageKey] = useState<string | null>(null);
@@ -340,7 +372,6 @@ export function PetEntryApp() {
   const closeLayoutTimerRef = useRef<number | null>(null);
   const closedWindowPositionRef = useRef<EntryWindowPosition | null>(null);
   const windowLayoutQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const spriteTimerRef = useRef<number | null>(null);
   const thinkingStatusTimerRef = useRef<number | null>(null);
   const reducedMotion = useReducedMotion();
   const refreshPluginIcons = useCallback(async () => {
@@ -359,7 +390,6 @@ export function PetEntryApp() {
     }
   }, []);
   const spriteAction = petActionRegistry[spriteActionId];
-  const spriteFrameSrc = spriteAction.frames[spriteFrameIndex] ?? spriteAction.frames[0];
   const codexStatusColor = getPetCodexStatusColor(codexStatus.status);
   const codexMessageKey = codexStatus.message ? `${codexStatus.status}:${codexStatus.message}` : "";
   const codexMessageVisible = Boolean(codexStatus.message && codexMessageKey !== dismissedCodexMessageKey);
@@ -404,11 +434,11 @@ export function PetEntryApp() {
 
   useEffect(() => {
     if (!codexEnabled) {
-      playDefaultSpriteAction();
+      setSpriteActionId("cozy");
       return;
     }
-    playSpriteAction(getPetSpriteActionForCodexStatus(codexStatus.status));
-  }, [codexEnabled, codexStatus.status, reducedMotion]);
+    setSpriteActionId(getPetSpriteActionForCodexStatus(codexStatus.status));
+  }, [codexEnabled, codexStatus.status]);
 
   const resetPetVisualState = () => {
     const shell = shellRef.current;
@@ -458,67 +488,13 @@ export function PetEntryApp() {
       }, 0.04);
   };
 
-  const stopSpriteTimer = () => {
-    if (spriteTimerRef.current === null) return;
-    window.clearTimeout(spriteTimerRef.current);
-    spriteTimerRef.current = null;
-  };
-
-  const playSpriteAction = (actionId: PetSpriteActionId) => {
-    const action = petActionRegistry[actionId];
-    stopSpriteTimer();
-    setSpriteActionId(actionId);
-    setSpriteFrameIndex(0);
-
-    if (reducedMotion || action.frames.length <= 1) return;
-
-    let nextFrame = 1;
-    const tick = () => {
-      if (nextFrame >= action.frames.length) {
-        if (!action.loop) {
-          spriteTimerRef.current = null;
-          return;
-        }
-        nextFrame = 0;
-      }
-
-      setSpriteFrameIndex(nextFrame);
-      nextFrame += 1;
-      spriteTimerRef.current = window.setTimeout(tick, action.frameMs);
-    };
-
-    spriteTimerRef.current = window.setTimeout(tick, action.frameMs);
-  };
-
-  const playDefaultSpriteAction = () => {
-    const action = petActionRegistry.cozy;
-    stopSpriteTimer();
-    setSpriteActionId("cozy");
-    setSpriteFrameIndex(0);
-
-    if (reducedMotion) return;
-
-    let nextFrame = 1;
-    const tick = () => {
-      if (nextFrame >= action.frames.length) {
-        nextFrame = 0;
-      }
-
-      setSpriteFrameIndex(nextFrame);
-      nextFrame += 1;
-      spriteTimerRef.current = window.setTimeout(tick, action.frameMs);
-    };
-
-    spriteTimerRef.current = window.setTimeout(tick, action.frameMs);
-  };
-
   const syncPetSpriteActionFromStorage = () => {
     const nextAction = window.localStorage.getItem(PET_ACTION_STATE_KEY);
     if (nextAction === "keyboardJump" || nextAction === "cozy") {
-      playSpriteAction(nextAction);
+      setSpriteActionId(nextAction);
       return;
     }
-    playDefaultSpriteAction();
+    setSpriteActionId("cozy");
   };
 
   const clearCloseLayoutTimer = () => {
@@ -563,31 +539,33 @@ export function PetEntryApp() {
 
   useEffect(() => {
     window.localStorage.setItem(PET_ACTION_STATE_KEY, "cozy");
-    playDefaultSpriteAction();
+    setSpriteActionId("cozy");
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== PET_ACTION_STATE_KEY) return;
       syncPetSpriteActionFromStorage();
     };
+    let disposed = false;
     let unlistenPetAction: (() => void) | null = null;
     listen<string>("pet-action-state", (event) => {
       if (event.payload === "keyboardJump" || event.payload === "cozy") {
         window.localStorage.setItem(PET_ACTION_STATE_KEY, event.payload);
-        playSpriteAction(event.payload);
+        setSpriteActionId(event.payload);
       }
     })
       .then((unlisten) => {
-        unlistenPetAction = unlisten;
+        if (disposed) unlisten();
+        else unlistenPetAction = unlisten;
       })
       .catch(console.error);
 
     window.addEventListener("storage", handleStorage);
     return () => {
+      disposed = true;
       if (unlistenPetAction) unlistenPetAction();
       window.removeEventListener("storage", handleStorage);
-      stopSpriteTimer();
       clearCloseLayoutTimer();
     };
-  }, [reducedMotion]);
+  }, []);
 
   useEffect(() => {
     let unlistenCodexStatus: (() => void) | null = null;
@@ -1023,7 +1001,7 @@ export function PetEntryApp() {
       />
       <button
         ref={centerButtonRef}
-        aria-label="像素猫入口"
+        aria-label={tr("像素猫入口", "Pixel cat")}
         onPointerDown={handleCenterPointerDown}
         onPointerMove={handleCenterPointerMove}
         onPointerUp={handleCenterPointerUp}
@@ -1035,19 +1013,19 @@ export function PetEntryApp() {
           filter: open ? "drop-shadow(0 5px 0 rgba(0,0,0,0.18))" : "none",
         }}
         title={open
-          ? "点击收起；点击扇区执行"
-          : "点击展开；直接拖动可移动"}
+          ? tr("点击收起；点击扇区执行", "Click to collapse or select an action")
+          : tr("点击展开；直接拖动可移动", "Click to expand or drag to move")}
         type="button"
       >
-        <PixelSiamesePet actionId={spriteAction.id} frameSrc={spriteFrameSrc} actionLabel={spriteAction.label} />
+        <PixelSiamesePet action={spriteAction} reducedMotion={reducedMotion} />
         {codexEnabled && (
           <>
             {codexMessageVisible && (
               <span
                 role="button"
                 tabIndex={0}
-                aria-label="关闭宠物提示"
-                title="点击标记为已读"
+                aria-label={tr("关闭宠物提示", "Dismiss")}
+                title={tr("点击标记为已读", "Mark as read")}
                 style={codexMessageStyle}
                 onClick={(event) => {
                   event.stopPropagation();

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { WorkflowStep } from "@/types/actions";
 
 export interface WorkflowStepClipboard {
@@ -28,7 +29,7 @@ export function pasteWorkflowStep(
     ...step,
     id: newStepId,
     name: clipboard.sourceWorkflowId === targetWorkflowId
-      ? `${step.name} 副本`
+      ? t(`${step.name} 副本`, `${step.name} copy`)
       : step.name,
   };
 }

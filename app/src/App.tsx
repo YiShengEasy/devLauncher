@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, Input } from "@/components/ui/controls";
 import { lazy, Suspense, useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
@@ -254,9 +255,9 @@ export default function App() {
         const nextConfig = await loadConfig();
         const current = useKeyboardStore.getState();
         useKeyboardStore.setState({ config: nextConfig, theme: nextConfig.theme ?? current.theme });
-        showNotice("已同步项目任务工作流", "success");
+        showNotice(tr("已同步项目任务工作流", "Project tasks synced"), "success");
       } catch (error) {
-        showNotice(`同步项目任务失败：${String(error)}`);
+        showNotice(tr(`同步项目任务失败：${String(error)}`, `Could not sync project tasks: ${String(error)}`));
       }
     }).then((dispose) => {
       unlisten = dispose;
@@ -273,9 +274,9 @@ export default function App() {
         const nextConfig = await loadConfig();
         const current = useKeyboardStore.getState();
         useKeyboardStore.setState({ config: nextConfig, theme: nextConfig.theme ?? current.theme });
-        showNotice("工作流配置已同步", "success");
+        showNotice(tr("工作流配置已同步", "Workflows synced"), "success");
       } catch (error) {
-        showNotice(`同步工作流失败：${String(error)}`);
+        showNotice(tr(`同步工作流失败：${String(error)}`, `Could not sync workflows: ${String(error)}`));
       }
     }).then((dispose) => {
       unlisten = dispose;
@@ -369,9 +370,9 @@ export default function App() {
       console.error("action execution failed:", e);
       if (capture) {
         void refreshPermissionIssue();
-        showNotice(`${action.feature === "screenrecord" ? "录屏" : "截图"}失败：${String(e)}`);
+        showNotice(tr(`${action.feature === "screenrecord" ? "录屏" : "截图"}失败：${String(e)}`, `${action.feature === "screenrecord" ? "录屏" : "截图"} failed: ${String(e)}`));
       } else {
-        showNotice(`执行失败：${String(e)}`);
+        showNotice(tr(`执行失败：${String(e)}`, `Execution failed: ${String(e)}`));
       }
     }
   }, [config, activePageIndex, refreshPermissionIssue, showNotice]);
@@ -479,7 +480,7 @@ export default function App() {
       });
       if (cancelled) return;
       const issue = unavailableShortcuts.length
-        ? `${unavailableShortcuts.join("、")} 注册失败，可能被系统或其他应用占用。`
+        ? tr(`${unavailableShortcuts.join("、")} 注册失败，可能被系统或其他应用占用。`, `Could not register ${unavailableShortcuts.join("、")}. Another app or the system may be using it.`)
         : "";
       setShortcutIssue(issue);
       if (issue) showNotice(issue);
@@ -487,7 +488,7 @@ export default function App() {
 
     setup().catch((error) => {
       if (cancelled) return;
-      const issue = `快捷键注册失败，${String(error)}`;
+      const issue = tr(`快捷键注册失败，${String(error)}`, `Shortcut registration failed: ${String(error)}`);
       setShortcutIssue(issue);
       showNotice(issue);
     });
@@ -520,7 +521,7 @@ export default function App() {
       if (!bindingBase.current) return;
       const { config: latestConfig, pageIndex } = bindingBase.current;
       const page = latestConfig.pages[pageIndex];
-      if (!page) throw new Error("当前键盘页面不存在");
+      if (!page) throw new Error(tr("当前键盘页面不存在", "Keyboard page missing"));
       const pages = latestConfig.pages.map((item, index) => index === pageIndex
         ? {
             ...item,
@@ -539,7 +540,7 @@ export default function App() {
       useKeyboardStore.setState({ config: saved, theme: saved.theme });
       setBindingKey(null);
     } catch (error) {
-      showNotice(`保存绑定失败：${String(error)}`);
+      showNotice(tr(`保存绑定失败：${String(error)}`, `Could not save binding: ${String(error)}`));
     }
   }, [bindingKey, activePageIndex, showNotice]);
 
@@ -589,7 +590,7 @@ export default function App() {
           }}
         />
         {config && config.pages.length > 0 && (
-          <nav ref={pagesRef} className="keyboard-pages" aria-label="键盘分页">
+          <nav ref={pagesRef} className="keyboard-pages" aria-label={tr("键盘分页", "Keyboard pages")}>
             {config.pages.map((page, i) => {
               const isActive = i === activePageIndex;
               const isEditing = editingTabIndex === i;
@@ -610,7 +611,7 @@ export default function App() {
                         if (e.key === "Escape") { setEditingTabIndex(null); }
                         e.stopPropagation();
                       }}
-                      aria-label="页面名称"
+                      aria-label={tr("页面名称", "Page name")}
                       style={{ width: Math.min(240, Math.max(96, editingName.length * 14 + 30)) }}
                     />
                   ) : (
@@ -627,22 +628,22 @@ export default function App() {
                   )}
                   <ContextMenu.Portal>
                     <ContextMenu.Positioner className="dl-positioner" collisionPadding={8}>
-                      <ContextMenu.Popup className="dl-popup keyboard-page-menu" aria-label="页面操作">
+                      <ContextMenu.Popup className="dl-popup keyboard-page-menu" aria-label={tr("页面操作", "Page actions")}>
                         <ContextMenu.Item onClick={() => { setEditingTabIndex(i); setEditingName(page.name); }}>
-                          <RenameIcon size={15} decorative/>重命名
+                          <RenameIcon size={15} decorative/>{tr("重命名", "Rename")}
                         </ContextMenu.Item>
                         {config.pages.length > 1 && <ContextMenu.Item className="keyboard-remove" onClick={() => setConfirmRequest({
-                          title: "删除页面",
-                          message: `将删除“${page.name}”及其中的全部按键绑定。此操作无法撤销。`,
-                          confirmLabel: "删除页面",
+                          title: tr("删除页面", "Delete page"),
+                          message: tr(`将删除“${page.name}”及其中的全部按键绑定。此操作无法撤销。`, `Permanently delete “${page.name}” and all its key bindings?`),
+                          confirmLabel: tr("删除页面", "Delete page"),
                           onConfirm: () => {
                             void persistPageEdit(() => removePage(i))
-                              .then(() => showNotice("页面已删除。", "success"))
+                              .then(() => showNotice(tr("页面已删除。", "Page deleted."), "success"))
                               .catch((e) => showNotice(String(e)));
                             setConfirmRequest(null);
                           },
                         })}>
-                          <DeleteIcon size={15} decorative/>删除页面
+                          <DeleteIcon size={15} decorative/>{tr("删除页面", "Delete page")}
                         </ContextMenu.Item>}
                       </ContextMenu.Popup>
                     </ContextMenu.Positioner>
@@ -654,12 +655,12 @@ export default function App() {
             {/* Add page button */}
             <Button variant="plain"
               onClick={() => {
-                const name = `页面 ${config.pages.length + 1}`;
+                const name = tr(`页面 ${config.pages.length + 1}`, `Page ${config.pages.length + 1}`);
                 void persistPageEdit(() => addPage(name)).catch((e) => showNotice(String(e)));
               }}
               className="keyboard-add"
-              title="添加页面"
-              aria-label="添加页面"
+              title={tr("添加页面", "Add page")}
+              aria-label={tr("添加页面", "Add page")}
             >
               <AddIcon size={17} decorative />
             </Button>
@@ -704,7 +705,7 @@ export default function App() {
                     cursor: "pointer",
                   }}
                 >
-                  去修复
+                  {tr("去修复", "Fix")}
                 </Button>
                 <Button variant="plain"
                   onClick={() => void refreshPermissionIssue()}
@@ -719,7 +720,7 @@ export default function App() {
                     cursor: "pointer",
                   }}
                 >
-                  重新检测
+                  {tr("重新检测", "Check again")}
                 </Button>
                 <Button variant="plain"
                   onClick={() => {
@@ -737,7 +738,7 @@ export default function App() {
                     cursor: "pointer",
                   }}
                 >
-                  稍后
+                  {tr("稍后", "Later")}
                 </Button>
               </div>
             </div>
@@ -761,17 +762,17 @@ export default function App() {
           ) : config.pages.length === 0 ? (
             <div className="keyboard-welcome">
               <img src="/devlauncher-icon.png" alt="" width={52} height={52} />
-              <h2>创建你的第一个键盘</h2>
-              <p>创建后，点击空键就能绑定应用、文件或常用工具。</p>
+              <h2>{tr("创建你的第一个键盘", "Create your first keyboard")}</h2>
+              <p>{tr("创建后，点击空键就能绑定应用、文件或常用工具。", "Click an empty key to bind an app, file or tool.")}</p>
               <div>
-                <Button variant="primary" onClick={() => void persistPageEdit(() => addPage("常用")).catch(e => showNotice(String(e)))}>
-                  创建键盘
+                <Button variant="primary" onClick={() => void persistPageEdit(() => addPage(tr("常用", "Favorites"))).catch(e => showNotice(String(e)))}>
+                  {tr("创建键盘", "Create keyboard")}
                 </Button>
                 {isMacPlatform() && <Button onClick={() => {
                   setAccountRequest(0);
                   setSetupRequested(true);
                   setShowSettings(true);
-                }}>检查环境与权限</Button>}
+                }}>{tr("检查环境与权限", "Check setup and permissions")}</Button>}
               </div>
             </div>
           ) : (
@@ -814,7 +815,7 @@ export default function App() {
               pointerEvents: "auto",
             }}
           >
-            <Suspense fallback={<span role="status">正在打开设置…</span>}>
+            <Suspense fallback={<span role="status">{tr("正在打开设置…", "Opening settings…")}</span>}>
               <SettingsPanel accountRequest={accountRequest} initialSetup={setupRequested} onClose={() => setShowSettings(false)}
                 shortcutIssue={shortcutIssue} retryShortcuts={() => setShortcutRetry(n => n + 1)} />
             </Suspense>

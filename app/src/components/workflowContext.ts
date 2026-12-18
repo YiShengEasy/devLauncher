@@ -1,9 +1,10 @@
+import { t } from "../i18n";
 import type { KeyboardConfig, WorkflowDefinition, WorkflowRun } from "@/types/actions";
 
 export function stageWorkflow(config: KeyboardConfig, draft: WorkflowDefinition, isNew: boolean): KeyboardConfig {
   const workflows = config.workflows ?? [];
   if (workflows.some(item => item.id === draft.id) === isNew) {
-    throw new Error(isNew ? "工作流标识已存在" : "找不到要修改的工作流，请重新载入");
+    throw new Error(isNew ? t("工作流标识已存在", "Workflow ID already exists") : t("找不到要修改的工作流，请重新载入", "Workflow not found. Reload and try again."));
   }
   // Preserve all keyboard bindings and project references to the original ID.
   return {
@@ -26,12 +27,12 @@ export function isRunActive(run: WorkflowRun | null | undefined): boolean {
 
 export function runStatusLabel(status: WorkflowRun["status"]): string {
   switch (status) {
-    case "pending": return "准备中";
-    case "running": return "执行中";
-    case "waiting": return "等待中";
-    case "succeeded": return "已完成";
-    case "failed": return "失败";
-    case "cancelled": return "已取消";
-    case "interrupted": return "已中断";
+    case "pending": return t("准备中", "Preparing");
+    case "running": return t("执行中", "Running");
+    case "waiting": return t("等待中", "Waiting");
+    case "succeeded": return t("已完成", "Completed");
+    case "failed": return t("失败", "failed");
+    case "cancelled": return t("已取消", "Canceled");
+    case "interrupted": return t("已中断", "Interrupted");
   }
 }

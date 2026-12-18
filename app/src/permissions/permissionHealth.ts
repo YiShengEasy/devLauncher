@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import type { Action, KeyboardConfig } from "@/types/actions";
 
@@ -79,8 +80,8 @@ export async function getPermissionHealthIssue(): Promise<PermissionHealthIssue 
       return {
         feature: "screenshot",
         permission: "screenRecording",
-        title: "截图与录屏需要屏幕录制权限",
-        description: "请在系统设置中允许 DevLauncher 录制屏幕，授权后重新打开应用。",
+        title: t("截图与录屏需要屏幕录制权限", "Screenshots and recording require Screen Recording permission"),
+        description: t("请在系统设置中允许 DevLauncher 录制屏幕，授权后重新打开应用。", "Allow DevLauncher to record the screen in System Settings and reopen the app."),
       };
     }
   }

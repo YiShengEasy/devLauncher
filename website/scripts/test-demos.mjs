@@ -9,9 +9,9 @@ const browser = await chromium.launch({
 });
 const errors = [];
 
-async function load(width, touch = false) {
+async function load(width, touch = false, locale = "zh-CN") {
   const page = await browser.newPage({
-    viewport:{width,height:900}, hasTouch:touch, reducedMotion:'reduce',
+    locale, viewport:{width,height:900}, hasTouch:touch, reducedMotion:'reduce',
   });
   page.setDefaultTimeout(4500);
   page.on('pageerror', error => errors.push(error.message));
@@ -33,15 +33,41 @@ async function load(width, touch = false) {
   return page;
 }
 
+async function checkPickerHover(page) {
+  const background = selector => page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor);
+  await page.hover('#hits li:first-child button');
+  const hover = await background('#hits li:first-child button');
+  const trigger = page.locator('#work-config');
+  await trigger.scrollIntoViewIfNeeded();
+  const box = el => el.evaluate(node=>{
+    const r = node.querySelector('.work-art').getBoundingClientRect();
+    return [r.x,r.y,r.width,r.height,getComputedStyle(node).borderColor];
+  });
+  await page.mouse.move(1,1);
+  const before = await box(trigger);
+  await trigger.hover();
+  assert.deepEqual(await box(trigger),before);
+  assert.equal(await background('#work-config'),hover);
+  await trigger.click();
+  const selected = '.work-picker [aria-selected=true]:visible';
+  const color = await background(selected);
+  const other = page.locator('.work-picker [aria-selected=false]:visible').first();
+  const idle = await box(other);
+  await other.hover();
+  assert.deepEqual(await box(other),idle);
+  assert.equal(await other.evaluate(el=>getComputedStyle(el).backgroundColor),hover);
+  assert.notEqual(color,hover);
+  await page.hover(selected);
+  assert.equal(await background(selected),color);
+  await page.keyboard.press('Escape');
+}
+
 async function checkThemes(page) {
-  await page.click('#send-photo');
-  assert.match(await page.innerText('#transfer-status'),/Mac 已收到/);
-  await page.click('#send-pdf');
-  assert.equal(await page.locator('#transfer .received').count(),2);
   assert(await page.isHidden('#connection'));
   const cap = page.locator('#pad [data-key="W"]');
   const face = () => cap.evaluate(el => getComputedStyle(el).backgroundColor);
   assert.equal(await face(), 'rgb(246, 246, 246)');
+  if (page.viewportSize().width===1024) await checkPickerHover(page);
   await page.click('#pad [data-key="U"]');
   await page.click('[data-skin="graphite"]');
   assert(await page.isVisible('#binding'));
@@ -50,6 +76,7 @@ async function checkThemes(page) {
   await page.reload();
   assert.equal(await face(), 'rgb(52, 56, 66)');
   assert.equal(await page.getAttribute('[data-skin="graphite"]','aria-pressed'), 'true');
+  if (page.viewportSize().width===1024) await checkPickerHover(page);
   await page.click('[data-skin="silver"]');
   assert.equal(await face(), 'rgb(246, 246, 246)');
 }
@@ -89,39 +116,54 @@ async function tourControls() {
   await click('#key-demo-title button:last-child');
   assert.equal(await text('#filters [aria-pressed=true]'),'最近项目');
 
-  await click('[data-view-key="tasks"]');
-  assert.match(await text('#project-view'),/npm test/);
-  await click('[data-view-key="files"]');
-  assert.match(await text('#project-view'),/PORT=8080/);
-  await click('[data-view-key="steps"]');
-  assert.match(await text('#project-view'),/复用已有数据库/);
+  assert.equal(await text('#work-path'),'~/Projects/shop');
+  await click('[data-plan="test"]');
+  assert.equal(await text('#work-filename'),'.env.test');
+  assert.match(await text('#services'),/测试接口/);
   await click('#retry');
-  assert(await page.isVisible('#services'));
-  assert.match(await text('#services'),/已复用/);
-  await page.selectOption('#work-plan','lite');
+  assert.equal(await page.locator('#services [data-state=ok]').count(),2);
+  await click('#work-config');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert(await page.isHidden('#config-options'));
+  assert.equal(await page.getAttribute('[data-plan=lite]','aria-pressed'),'true');
+  assert.equal(await text('#work-filename'),'.env.mock');
+  assert.equal(await page.locator('#work-projects button:visible').count(),3);
+  await click('[data-project="admin"]');
+  assert.equal(await page.getAttribute('[data-project="admin"]','aria-pressed'),'true');
+  assert.equal(await text('#project'),'管理后台');
+  assert.equal(await text('#work-path'),'~/Projects/admin');
   await click('#retry');
-  assert.equal(await page.locator('#services .line').count(),3);
-  await click('#work-stop');
-  assert.match(await text('#log'),/外部数据库继续运行/);
-  await page.selectOption('#work-plan','lite');
+  assert.equal(await page.locator('#services [data-state=ok]').count(),1);
+  assert.match(await text('#log'),/5174/);
   await click('#retry');
-  assert.equal(await page.locator('#services .line').count(),1);
-  await click('#work-history');
-  assert.match(await text('#work-records'),/仅前端/);
-  await click('#cases [data-case="组件库"]');
+  assert.match(await text('#log'),/已停止/);
+  await click('[data-plan="local"]');
+  assert.equal(await text('#work-filename'),'.env.local');
+  await click('#retry');
+  assert.equal(await page.locator('#services [data-state=ok]').count(),3);
+  await click('#retry');
+  assert.match(await text('#log'),/保留外部数据库/);
+  await click('[data-project="ui"]');
   await click('#work-fail');
-  assert.match(await text('#case-title'),/版本不匹配/);
+  assert.match(await text('#log'),/版本不匹配/);
   await click('#retry');
-  assert.match(await text('#case-title'),/就绪/);
-  await click('#cases [data-case="管理后台"]');
-  await click('#work-fail');
-  assert.match(await text('#log'),/依赖/);
+  assert.match(await text('#retry'),/按原方案复验/);
+  await click('#retry');
+  assert.match(await text('#log'),/复验通过/);
   await page.close();
 
   const mobile = await load(390,true);
   await mobile.tap('#menu');
   await mobile.tap('#nav [href="#remote"]');
   assert(await mobile.locator('#pairing').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+  await mobile.tap('[data-project="admin"]');
+  assert.equal(await mobile.innerText('#work-path'),'~/Projects/admin');
+  await mobile.tap('#work-config');
+  await mobile.tap('[data-choice="lite"]');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.mock');
+  await mobile.tap('#retry');
+  assert.match(await mobile.innerText('#log'),/启动完成/);
   await mobile.close();
   console.log('Product preview, navigation and scene controls passed');
 }
@@ -272,7 +314,7 @@ async function demo(touch) {
   await click('summary');
   await click('.send');
   await p.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
-  assert.match(await content('#services'),/8081/);
+  assert.match(await content('#services'),/8080/);
   await click('.send');
   await click('.again');
   assert.match(await content('.thread'),/8080/);
@@ -285,7 +327,10 @@ async function demo(touch) {
   await p.keyboard.press('Enter');
   assert.match(await content('#log'),/端口/);
   await click('#retry');
+  assert.match(await content('#log'),/前端仍在运行/);
+  await click('#retry');
   assert.match(await content('#log'),/复验通过/);
+  assert.match(await content('#services'),/8080/);
   await click('#pad .clip');
   await click('#hits button');
   assert.match(await content('#search-note'),/模拟复制/);
@@ -318,19 +363,23 @@ try {
     await checkThemes(p);
     await p.close();
   }
+  for (const width of [320,390,834,1024,1280]) {
+    const en = await load(width, false, 'en-US');
+    assert.equal(await en.textContent('#nav a[href="#keyboard"]'), 'Launcher');
+    await en.click('#phone-scan');
+    await en.waitForSelector('#history');
+    assert.match(await en.innerText('#connection'), /Phone 1/);
+    await en.click('#language');
+    await en.waitForSelector('html[lang="zh-CN"] #language[lang=en]');
+    await en.reload();
+    assert.equal(await en.textContent('#nav a[href="#keyboard"]'), '快捷启动');
+    await en.close();
+  }
   await tourControls();
   await demo(false);
   await demo(true);
   const motion = await load(1280);
   await motion.emulateMedia({reducedMotion:'no-preference'});
-  await motion.click('#transfer-play');
-  await motion.waitForSelector('#transfer-parcel .paper');
-  await motion.click('#transfer-play');
-  assert.equal(await motion.locator('#transfer-parcel > *').count(),0);
-  await motion.click('#transfer-play');
-  await motion.waitForSelector('#transfer-parcel .photo');
-  await motion.waitForFunction(() => document.querySelectorAll('#transfer .received').length === 2);
-  assert.match(await motion.innerText('#transfer-status'),/互传完成/);
   await motion.click('#phone-scan');
   await motion.waitForSelector('#history');
   assert.match(await motion.innerText('#connection'),/手机 1/);
@@ -341,6 +390,7 @@ try {
   await motion.click('#retry');
   await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('启动完成'));
   await motion.click('#work-fail');
+  await motion.click('#retry');
   await motion.click('#retry');
   await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
   await motion.close();

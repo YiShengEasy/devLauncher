@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -38,7 +39,7 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
   const lock = useRef(false), panel = useRef<HTMLDivElement>(null);
   const { confirm, dialog } = useConfirmDialog();
   const dirty = editing && loaded?.content !== draft;
-  const allowed = async () => !dirty || await confirm({ title: "放弃未保存修改", message: `${project.name}\n${loaded?.path}\n未保存的修改将丢失。`, confirmLabel: "放弃修改" });
+  const allowed = async () => !dirty || await confirm({ title: tr("放弃未保存修改", "Discard changes"), message: tr(`${project.name}\n${loaded?.path}\n未保存的修改将丢失。`, `${project.name}\n${loaded?.path}\nUnsaved changes will be lost.`), confirmLabel: tr("放弃修改", "Discard changes") });
   const close = async () => { if (!busy && await allowed()) onClose(); };
   const request = async (action: () => Promise<unknown>) => {
     if (lock.current) return; lock.current = true; setBusy(true); setError(""); setNotice("");
@@ -52,7 +53,7 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
   const load = async (path: string, expectedRoot?: string) => {
     const content = await invoke<Content>("operations_config_read", { projectId: project.id, file: path });
     if (expectedRoot && (content.root !== expectedRoot || content.path !== path)) {
-      throw new Error("项目目录或配置文件已变化，请重新打开。");
+      throw new Error(tr("项目目录或配置文件已变化，请重新打开。", "Folder or config changed. Reopen it."));
     }
     const versions = await invoke<Backup[]>("operations_config_backups", { projectId: project.id, file: path });
     setLoaded(content); setDraft(content.content); setEditing(false); setBackups(versions);
@@ -66,9 +67,9 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
       }
       const plan = project.launchPlans?.find(item => item.id === initialFile.planId);
       const file = plan && localConfigFile(project, plan, await currentLocalSource(plan));
-      if (!file || file.path !== initialFile.path) throw new Error("配置来源已变化，请返回重新核对。");
+      if (!file || file.path !== initialFile.path) throw new Error(tr("配置来源已变化，请返回重新核对。", "Source changed. Review again."));
       const entries = await list(configDirectory(file));
-      if (!listedConfigFile(file, entries)) throw new Error("配置文件已变更或不可用，请重新核对。");
+      if (!listedConfigFile(file, entries)) throw new Error(tr("配置文件已变更或不可用，请重新核对。", "Config changed or unavailable."));
       await load(file.path, file.root);
     });
   }, [project.id, project.localDirectory, initialFile, preview]);
@@ -84,39 +85,39 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
   const choose = async () => {
     if (!await allowed()) return;
     await request(async () => {
-      const selected = await open({ directory: true, multiple: false, title: "选择项目文件目录" });
+      const selected = await open({ directory: true, multiple: false, title: tr("选择项目文件目录", "Select project folder") });
       if (typeof selected === "string") { await onDirectory(selected); setLoaded(null); setDraft(""); setEditing(false); setBackups([]); setDirectory(""); }
     });
   };
   const save = async (backup?: Backup) => {
     if (!loaded) return;
-    const confirmed = await confirm({ title: backup ? "恢复配置文件" : "保存配置文件", message: `本机 · ${project.environment ?? "local"} · ${project.name}\n${project.localDirectory}/${loaded.path}\n${backup ? `恢复版本：${backup.id}\n` : ""}将覆盖文件内容，当前磁盘版本会先备份。`, confirmLabel: backup ? "备份并恢复" : "备份并保存" });
+    const confirmed = await confirm({ title: backup ? tr("恢复配置文件", "Restore config") : tr("保存配置文件", "Save config"), message: `本机 · ${project.environment ?? "local"} · ${project.name}\n${project.localDirectory}/${loaded.path}\n${backup ? tr(`恢复版本：${backup.id}\n`, `Restore version: ${backup.id}\n`) : ""}将覆盖文件内容，当前磁盘版本会先备份。`, confirmLabel: backup ? tr("备份并恢复", "Back up and restore") : tr("备份并保存", "Back up and save") });
     if (!confirmed) return;
     await request(async () => {
       await invoke(backup ? "operations_config_restore" : "operations_config_save", { projectId: project.id, file: loaded.path, expectedRoot: loaded.root, expectedHash: loaded.contentHash, ...(backup ? { backupId: backup.id } : { content: draft }) });
-      await load(loaded.path); await list(directory); setNotice(backup ? "已恢复，恢复前版本已备份" : "已保存，原版本已备份");
+      await load(loaded.path); await list(directory); setNotice(backup ? tr("已恢复，恢复前版本已备份", "Restored with backup") : tr("已保存，原版本已备份", "Saved with backup"));
     });
   };
-  return <div ref={panel} tabIndex={-1} className="ops-files" role="region" aria-label="项目文件">
+  return <div ref={panel} tabIndex={-1} className="ops-files" role="region" aria-label={tr("项目文件", "Project files")}>
     <header>
-      <ThemedIcon kind="folder" size={20} classic={<FolderOpen size={20} />} /><strong>{project.name} · 文件与配置</strong>
-      <Button title="选择项目目录" aria-label="选择项目目录" disabled={preview || busy} onClick={() => void choose()}><FolderOpen size={18} /></Button>
-      <Button aria-label="返回服务" title="返回服务" disabled={busy} onClick={() => void close()}><X size={19} /></Button>
+      <ThemedIcon kind="folder" size={20} classic={<FolderOpen size={20} />} /><strong>{project.name} {tr("· 文件与配置", "· Files & config")}</strong>
+      <Button title={tr("选择项目目录", "Choose folder")} aria-label={tr("选择项目目录", "Choose folder")} disabled={preview || busy} onClick={() => void choose()}><FolderOpen size={18} /></Button>
+      <Button aria-label={tr("返回服务", "Back to services")} title={tr("返回服务", "Back to services")} disabled={busy} onClick={() => void close()}><X size={19} /></Button>
     </header>
-    <div className="ops-files-path">{project.localDirectory || "未配置项目目录"}{preview && " · 浏览器预览不访问本机文件"}</div>
+    <div className="ops-files-path">{project.localDirectory || tr("未配置项目目录", "No project folder")}{preview && tr(" · 浏览器预览不访问本机文件", " · Local files unavailable in preview")}</div>
     {error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <div className="ops-files-body"><nav aria-label="项目文件目录"><div className="ops-files-toolbar"><Button title="上级目录" aria-label="上级目录" disabled={!directory || busy} onClick={() => void request(() => list(directory.split("/").slice(0, -1).join("/")))}><ArrowUp size={16} /></Button><code>{directory || "/"}</code><Button title="刷新目录" aria-label="刷新目录" disabled={!project.localDirectory || busy || preview} onClick={() => void request(() => list(directory))}><RefreshCw size={16} /></Button></div>
-      {truncated && <p role="status">目录超过 2000 项，仅显示部分结果</p>}
+    <div className="ops-files-body"><nav aria-label={tr("项目文件目录", "Project folder")}><div className="ops-files-toolbar"><Button title={tr("上级目录", "Parent folder")} aria-label={tr("上级目录", "Parent folder")} disabled={!directory || busy} onClick={() => void request(() => list(directory.split("/").slice(0, -1).join("/")))}><ArrowUp size={16} /></Button><code>{directory || "/"}</code><Button title={tr("刷新目录", "Refresh folder")} aria-label={tr("刷新目录", "Refresh folder")} disabled={!project.localDirectory || busy || preview} onClick={() => void request(() => list(directory))}><RefreshCw size={16} /></Button></div>
+      {truncated && <p role="status">{tr("目录超过 2000 项，仅显示部分结果", "Showing first 2000 items")}</p>}
       {entries.map((entry) => <Button variant="plain" key={entry.path} className="ops-file-row" title={entry.path} disabled={busy}
         aria-pressed={!entry.directory && loaded?.path === entry.path}
         onClick={() => void (async () => { if (entry.directory || await allowed()) await request(() => entry.directory ? list(entry.path) : load(entry.path)); })()}>
         {entry.directory ? folderIcon : fileIcon}<span>{entry.name}</span>{!entry.directory && <small>{entry.size} B</small>}
       </Button>)}
-      {!entries.length && !busy && <p className="ops-muted">{project.localDirectory ? "目录为空" : "请选择项目目录"}</p>}
-    </nav><section aria-label="配置内容">{loaded ? <><div className="ops-files-toolbar"><strong>{loaded.path}</strong><Button disabled={busy} onClick={() => void (async () => { if (editing) { if (await allowed()) { setDraft(loaded.content); setEditing(false); } } else setEditing(true); })()}>{editing ? "取消编辑" : "编辑原文"}</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}><Save size={16} />保存</Button><Button title="重新读取文件" aria-label="重新读取文件" disabled={busy} onClick={() => void (async () => { if (await allowed()) await request(() => load(loaded.path)); })()}><RefreshCw size={16} /></Button></div>
-      {loaded.sensitiveCount > 0 && <p className="ops-muted">{editing ? "正在编辑含敏感字段的原文" : `已遮罩 ${loaded.sensitiveCount} 个可能的敏感字段`}</p>}
-      {editing ? <TextArea aria-label="配置文件原文" spellCheck={false} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} /> : <pre>{loaded.maskedContent}</pre>}
-      <details><summary><History size={15} />备份版本（{backups.length}）</summary>{backups.map((backup) => <div className="ops-backup" key={backup.id}><span>{new Date(Number(backup.id.split("-")[0])).toLocaleString()} · {backup.size} B</span><Button disabled={busy} onClick={() => void save(backup)}>恢复</Button></div>)}</details></> : <div className="ops-empty">选择配置文件</div>}</section></div>
+      {!entries.length && !busy && <p className="ops-muted">{project.localDirectory ? tr("目录为空", "Empty folder") : tr("请选择项目目录", "Select project folder")}</p>}
+    </nav><section aria-label={tr("配置内容", "Config content")}>{loaded ? <><div className="ops-files-toolbar"><strong>{loaded.path}</strong><Button disabled={busy} onClick={() => void (async () => { if (editing) { if (await allowed()) { setDraft(loaded.content); setEditing(false); } } else setEditing(true); })()}>{editing ? tr("取消编辑", "Cancel edit") : tr("编辑原文", "Edit original")}</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}><Save size={16} />{tr("保存", "Save")}</Button><Button title={tr("重新读取文件", "Reload file")} aria-label={tr("重新读取文件", "Reload file")} disabled={busy} onClick={() => void (async () => { if (await allowed()) await request(() => load(loaded.path)); })()}><RefreshCw size={16} /></Button></div>
+      {loaded.sensitiveCount > 0 && <p className="ops-muted">{editing ? tr("正在编辑含敏感字段的原文", "Editing sensitive values") : tr(`已遮罩 ${loaded.sensitiveCount} 个可能的敏感字段`, `${loaded.sensitiveCount} sensitive fields masked`)}</p>}
+      {editing ? <TextArea aria-label={tr("配置文件原文", "Original config")} spellCheck={false} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} /> : <pre>{loaded.maskedContent}</pre>}
+      <details><summary><History size={15} />{tr("备份版本（", "Backups (")}{backups.length}）</summary>{backups.map((backup) => <div className="ops-backup" key={backup.id}><span>{new Date(Number(backup.id.split("-")[0])).toLocaleString()} · {backup.size} B</span><Button disabled={busy} onClick={() => void save(backup)}>{tr("恢复", "Restore")}</Button></div>)}</details></> : <div className="ops-empty">{tr("选择配置文件", "Select config")}</div>}</section></div>
     {dialog}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CodexRemoteSettings } from "@/components/CodexRemoteSettings";
@@ -16,7 +17,7 @@ export default function CodexRemoteApp() {
   }, []);
 
   return (
-    <main className="codex-remote-window" aria-label="Codex 远程访问">
+    <main className="codex-remote-window" aria-label={trUi("Codex 远程访问", "Codex Remote")}>
       <CodexRemoteSettings standalone />
     </main>
   );

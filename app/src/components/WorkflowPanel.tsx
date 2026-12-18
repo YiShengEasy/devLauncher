@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -68,8 +69,8 @@ function defaultCompletion(type: CompletionRule["type"]): CompletionRule {
 function scheduleSummary(schedule: WorkflowDefinition["schedule"]): string {
   if (!schedule?.enabled) return "";
   return (schedule.mode ?? "interval") === "daily"
-    ? `每日 ${schedule.dailyTime ?? "09:00"}`
-    : `每 ${schedule.intervalMinutes} 分钟`;
+    ? t(`每日 ${schedule.dailyTime ?? "09:00"}`, `Daily at ${schedule.dailyTime ?? "09:00"}`)
+    : t(`每 ${schedule.intervalMinutes} 分钟`, `Every ${schedule.intervalMinutes} minutes`);
 }
 
 interface ConfirmRequest {
@@ -119,9 +120,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     if (busy || modalOpen) return;
     if (!draft) return proceed();
     setConfirmRequest({
-      title: "放弃未保存的修改？",
-      message: "尚未保存“" + draft.name + "”的修改。",
-      confirmLabel: "放弃修改",
+      title: t("放弃未保存的修改？", "Discard unsaved changes?"),
+      message: t("尚未保存“", "Unsaved changes to “") + draft.name + t("”的修改。", "”."),
+      confirmLabel: t("放弃修改", "Discard"),
       onConfirm: () => { setConfirmRequest(null); proceed(); },
     });
   };
@@ -238,13 +239,13 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
       const selected = await dialogOpen({
         multiple: false,
         directory: true,
-        title: "选择配置目录",
+        title: t("选择配置目录", "Choose configuration folder"),
       });
       if (typeof selected !== "string") return;
-      setStatus("正在扫描配置目录…");
+      setStatus(t("正在扫描配置目录…", "Scanning configuration folder…"));
       const discovery = await discoverWorkflowConfigFiles(selected);
       if (!discovery.files.length) {
-        setStatus("目录中没有发现支持的配置文件");
+        setStatus(t("目录中没有发现支持的配置文件", "No supported configuration files found"));
         return;
       }
       setConfigDiscovery(discovery);
@@ -252,8 +253,8 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
       setConfigDiscoveryQuery("");
       setConfigDiscoveryExtension("all");
       setStatus(discovery.truncated
-        ? `已显示前 ${discovery.files.length} 个配置文件`
-        : `发现 ${discovery.files.length} 个配置文件`);
+        ? t(`已显示前 ${discovery.files.length} 个配置文件`, `Showing the first ${discovery.files.length} configuration files`)
+        : t(`发现 ${discovery.files.length} 个配置文件`, `Found ${discovery.files.length} configuration files`));
     } catch (error) {
       setStatus(String(error));
     } finally {
@@ -265,14 +266,14 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     if (!workflow || !configDiscovery) return;
     const candidate = configDiscovery.files.find((item) => item.path === configDiscoverySelection);
     if (!candidate) {
-      setStatus("请先选择一个配置文件");
+      setStatus(t("请先选择一个配置文件", "Select a configuration file first"));
       return;
     }
     const existing = (workflow.configFiles ?? []).find((item) => item.path === candidate.path);
     if (existing) {
       updateWorkflow({ defaultConfigId: existing.id });
       setConfigDiscovery(null);
-      setStatus(`已将 ${existing.name} 设为默认配置文件`);
+      setStatus(t(`已将 ${existing.name} 设为默认配置文件`, `Set ${existing.name} as default configuration`));
       return;
     }
     const addition: WorkflowConfigFile = {
@@ -286,7 +287,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
       defaultConfigId: workflow.defaultConfigId ?? addition.id,
     });
     setConfigDiscovery(null);
-    setStatus(`已加入工作流配置文件：${candidate.relativePath}`);
+    setStatus(t(`已加入工作流配置文件：${candidate.relativePath}`, `Added configuration file: ${candidate.relativePath}`));
   };
 
   const removeWorkflowConfigFile = (configId: string) => {
@@ -311,7 +312,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
       }
       await onSave(draft, !source);
       setDraft(null);
-      setStatus(report.warnings.join("；") || "步骤已保存");
+      setStatus(report.warnings.join("；") || t("步骤已保存", "Steps saved"));
     } catch (error) {
       setStatus(String(error));
     } finally {
@@ -353,7 +354,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
   const copySelectedStep = () => {
     if (!workflow || !step) return;
     setStepClipboard(copyWorkflowStep(step, workflow.id, workflow.name));
-    setStatus(`已复制步骤“${step.name}”`);
+    setStatus(t(`已复制步骤“${step.name}”`, `Copied step “${step.name}”`));
   };
 
   const pasteCopiedStep = () => {
@@ -362,7 +363,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     const pastedStep = pasteWorkflowStep(stepClipboard, workflow.id, newStepId);
     updateWorkflow({ steps: [...workflow.steps, pastedStep] });
     setSelectedStepId(pastedStep.id);
-    setStatus(`已从“${stepClipboard.sourceWorkflowName}”粘贴步骤“${pastedStep.name}”`);
+    setStatus(t(`已从“${stepClipboard.sourceWorkflowName}”粘贴步骤“${pastedStep.name}”`, `Pasted “${pastedStep.name}” from “${stepClipboard.sourceWorkflowName}”`));
   };
 
   const deleteStep = () => {
@@ -371,9 +372,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     const stepName = step.name;
     const stepNumber = workflow.steps.findIndex((item) => item.id === stepId) + 1;
     setConfirmRequest({
-      title: "删除步骤",
-      message: `删除步骤 ${String(stepNumber).padStart(2, "0")} · “${stepName}”？`,
-      confirmLabel: "删除此步骤",
+      title: t("删除步骤", "Delete step"),
+      message: t(`删除步骤 ${String(stepNumber).padStart(2, "0")} · “${stepName}”？`, `Delete step ${String(stepNumber).padStart(2, "0")} · “${stepName}”?`),
+      confirmLabel: t("删除此步骤", "Delete this step"),
       onConfirm: () => {
         const index = workflow.steps.findIndex((item) => item.id === stepId);
         const steps = workflow.steps.filter((item) => item.id !== stepId);
@@ -404,60 +405,60 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
   const stepIndex = workflow?.steps.findIndex(item => item.id === selectedStepId) ?? -1;
 
   return (
-    <section className="ops-step-editor" aria-label={focused ? "启动步骤" : "管理工作流"} inert={busy}>
+    <section className="ops-step-editor" aria-label={focused ? t("启动步骤", "Launch steps") : t("管理工作流", "Manage workflows")} inert={busy}>
       <header className="ops-step-toolbar">
-        <Button onClick={requestClose}><ArrowLeft size={15} />返回</Button>
+        <Button onClick={requestClose}><ArrowLeft size={15} />{t("返回", "Back")}</Button>
         {focused ? (
-          <strong title={workflow?.name}>启动步骤{workflow ? " · " + workflow.name : ""}</strong>
+          <strong title={workflow?.name}>{t("启动步骤", "Launch steps")}{workflow ? " · " + workflow.name : ""}</strong>
         ) : (
           <>
-            <Select aria-label="选择工作流" value={selectedId ?? ""} onValueChange={value => {
+            <Select aria-label={t("选择工作流", "Select workflow")} value={selectedId ?? ""} onValueChange={value => {
               const next = choices.find(item => item.id === value);
               requestDiscard(() => selectWorkflow(next));
             }}>
-              {!choices.length && !draft && <option value="">暂无工作流</option>}
+              {!choices.length && !draft && <option value="">{t("暂无工作流", "No workflows")}</option>}
               {draft && !source && <option value={draft.id}>{draft.name}</option>}
               {choices.map(item => <option key={item.id} value={item.id}>
                 {item.id === draft?.id ? draft.name : item.name}
               </option>)}
             </Select>
             <Button onClick={() => requestDiscard(() => selectWorkflow(createWorkflow(), true))}>
-              <AddIcon size={13} decorative />新建工作流
+              <AddIcon size={13} decorative />{t("新建工作流", "New workflow")}
             </Button>
           </>
         )}
-        <span className="ops-step-dirty">{draft && "未保存"}</span>
+        <span className="ops-step-dirty">{draft && t("未保存", "Unsaved")}</span>
         <Button variant="primary" onClick={() => void persist()} disabled={preview || !draft || busy}>
-          <CheckIcon size={14} decorative />{saving ? "保存中…" : "保存步骤"}
+          <CheckIcon size={14} decorative />{saving ? t("保存中…", "Saving…") : t("保存步骤", "Save steps")}
         </Button>
       </header>
       {status && <div role="status" className="ops-step-feedback">{status}</div>}
       {debugRun && <div role="status" className="ops-step-feedback">
-        <span>单步调试 · {debugStepResult?.name} · {runStatusLabel(debugRun.status)}
+        <span>{t("单步调试 ·", "Debug step ·")} {debugStepResult?.name} · {runStatusLabel(debugRun.status)}
           {debugStepResult?.message && " · " + debugStepResult.message}</span>
         {manualStep && debugStepResult && (
           <Button onClick={() => void confirmWorkflowStep(debugRun.id, debugStepResult.stepId)
-            .catch(error => setStatus(String(error)))}>确认已完成</Button>
+            .catch(error => setStatus(String(error)))}>{t("确认已完成", "Confirm completion")}</Button>
         )}
       </div>}
 
       {!workflow ? (
         <div className="ops-empty">
-          {focused ? "找不到关联的工作流，请返回检查项目配置。" : "新建工作流，添加第一个步骤。"}
+          {focused ? t("找不到关联的工作流，请返回检查项目配置。", "Linked workflow missing. Check the project settings.") : t("新建工作流，添加第一个步骤。", "Create a workflow to add your first step.")}
         </div>
       ) : (
         <div className="ops-step-body" key={workflow.id}>
           <div className="ops-step-order">
             <div className="ops-step-heading">
-              <strong>执行顺序 · {workflow.steps.length}</strong>
+              <strong>{t("执行顺序 ·", "Run order ·")} {workflow.steps.length}</strong>
               {stepClipboard && <Button onClick={pasteCopiedStep} title={stepClipboard.step.name}>
-                <PasteIcon size={13} decorative />粘贴
+                <PasteIcon size={13} decorative />{t("粘贴", "Paste")}
               </Button>}
               <Button onClick={() => setEditingStep("new")} disabled={preview}>
-                <AddIcon size={13} decorative />添加步骤
+                <AddIcon size={13} decorative />{t("添加步骤", "Add step")}
               </Button>
             </div>
-            {!workflow.steps.length && <p>添加脚本、项目任务或其他动作。</p>}
+            {!workflow.steps.length && <p>{t("添加脚本、项目任务或其他动作。", "Add a script, project task or other action.")}</p>}
             {workflow.steps.map((item, index) => (
               <Button variant="plain"
                 key={item.id} type="button" className="ops-step-row"
@@ -466,39 +467,39 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                 <span>{String(index + 1).padStart(2, "0")}</span>
                 <ActionIcon action={item.action} size={24} />
                 <span>
-                  <strong>{item.name}{!item.enabled && " · 停用"}</strong>
+                  <strong>{item.name}{!item.enabled && t(" · 停用", " · Disabled")}</strong>
                   <small>{ACTION_TYPE_META[item.action.type].label} · {conditionLabel(item.condition)} · {completionLabel(item.completion)}</small>
                 </span>
               </Button>
             ))}
 
             <details open={!source}>
-              <summary>执行设置{!workflow.enabled && " · 已停用"}
+              <summary>{t("执行设置", "Run settings")}{!workflow.enabled && t(" · 已停用", " · Disabled")}
                 {workflow.schedule?.enabled && " · " + scheduleSummary(workflow.schedule)}
               </summary>
-              <Field label="工作流名称">
-                <Input className="w-full" aria-label="工作流名称" value={workflow.name}
+              <Field label={t("工作流名称", "Workflow name")}>
+                <Input className="w-full" aria-label={t("工作流名称", "Workflow name")} value={workflow.name}
                   onChange={event => updateWorkflow({ name: event.target.value })} />
               </Field>
-              <Field label="说明">
-                <TextArea className="w-full" aria-label="工作流说明" style={{ minHeight: 60 }} value={workflow.description}
+              <Field label={t("说明", "Description")}>
+                <TextArea className="w-full" aria-label={t("工作流说明", "Workflow description")} style={{ minHeight: 60 }} value={workflow.description}
                   onChange={event => updateWorkflow({ description: event.target.value })} />
               </Field>
               <div className="ops-step-options">
-                <Field label="失败后">
-                  <Select aria-label="失败后" className="w-full" value={workflow.failurePolicy} onValueChange={value => updateWorkflow({ failurePolicy: value as WorkflowDefinition["failurePolicy"] })}>
-                    <option value="stop">停止执行</option>
-                    <option value="continue">继续执行</option>
+                <Field label={t("失败后", "On failure")}>
+                  <Select aria-label={t("失败后", "On failure")} className="w-full" value={workflow.failurePolicy} onValueChange={value => updateWorkflow({ failurePolicy: value as WorkflowDefinition["failurePolicy"] })}>
+                    <option value="stop">{t("停止执行", "Stop")}</option>
+                    <option value="continue">{t("继续执行", "Continue")}</option>
                   </Select>
                 </Field>
-                <Field label="状态">
-                  <Select aria-label="状态" className="w-full" value={workflow.enabled ? "enabled" : "disabled"} onValueChange={value => updateWorkflow({ enabled: value === "enabled" })}>
-                    <option value="enabled">已启用</option>
-                    <option value="disabled">已停用</option>
+                <Field label={t("状态", "Status")}>
+                  <Select aria-label={t("状态", "Status")} className="w-full" value={workflow.enabled ? "enabled" : "disabled"} onValueChange={value => updateWorkflow({ enabled: value === "enabled" })}>
+                    <option value="enabled">{t("已启用", "Enabled")}</option>
+                    <option value="disabled">{t("已停用", "Disabled")}</option>
                   </Select>
                 </Field>
-                <Field label="定时启动">
-                  <Select aria-label="定时启动" className="w-full"
+                <Field label={t("定时启动", "Schedule")}>
+                  <Select aria-label={t("定时启动", "Schedule")} className="w-full"
                     value={workflow.schedule?.enabled ? (workflow.schedule.mode ?? "interval") : "disabled"}
                     onValueChange={value => updateWorkflow({
                       schedule: {
@@ -511,14 +512,14 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       },
                     })}
                   >
-                    <option value="disabled">关闭</option>
-                    <option value="interval">按间隔启动</option>
-                    <option value="daily">每日固定时间</option>
+                    <option value="disabled">{t("关闭", "Close")}</option>
+                    <option value="interval">{t("按间隔启动", "Interval")}</option>
+                    <option value="daily">{t("每日固定时间", "Daily")}</option>
                   </Select>
                 </Field>
                 {workflow.schedule?.enabled && (workflow.schedule.mode ?? "interval") === "interval" && (
-                  <Field label="启动间隔（分钟）">
-                    <Input aria-label="启动间隔（分钟）" className="w-full"
+                  <Field label={t("启动间隔（分钟）", "Interval (minutes)")}>
+                    <Input aria-label={t("启动间隔（分钟）", "Interval (minutes)")} className="w-full"
                       type="number"
                       min={1}
                       max={10_080}
@@ -535,8 +536,8 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                   </Field>
                 )}
                 {workflow.schedule?.enabled && workflow.schedule.mode === "daily" && (
-                  <Field label="每日启动时间">
-                    <Input aria-label="每日启动时间" className="w-full"
+                  <Field label={t("每日启动时间", "Daily start time")}>
+                    <Input aria-label={t("每日启动时间", "Daily start time")} className="w-full"
                       type="time"
                       value={workflow.schedule.dailyTime ?? "09:00"}
                       onChange={(event) => updateWorkflow({
@@ -553,14 +554,14 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
               </div>
             </details>
             <details>
-              <summary>配置文件 · {workflow.configFiles?.length ?? 0}</summary>
+              <summary>{t("配置文件 ·", "Configuration files ·")} {workflow.configFiles?.length ?? 0}</summary>
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0" }}>
                 <code style={{ marginRight: "auto", color: "var(--dl-success)", fontSize: "var(--dl-caption)" }}>
                   {"${config.path}"}
                 </code>
                 <Button type="button" disabled={preview} onClick={() => void openWorkflowConfigDirectory()}>
                   <AddIcon size={13} decorative />
-                  选择配置目录
+                  {t("选择配置目录", "Choose configuration folder")}
                 </Button>
               </div>
               {(workflow.configFiles ?? []).length > 0 && (
@@ -587,12 +588,12 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                           name={`workflow-default-config-${workflow.id}`}
                           checked={isDefault}
                           onChange={() => updateWorkflow({ defaultConfigId: configFile.id })}
-                          aria-label={`将 ${configFile.name} 设为默认配置文件`}
-                          title="设为默认配置"
+                          aria-label={t(`将 ${configFile.name} 设为默认配置文件`, `Set ${configFile.name} as default configuration`)}
+                          title={t("设为默认配置", "Set as default")}
                         />
                         <div style={{ minWidth: 0 }}>
                           <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "var(--dl-font-size-sm)" }}>
-                            {configFile.name}{isDefault ? " · 默认" : ""}
+                            {configFile.name}{isDefault ? t(" · 默认", " · Default") : ""}
                           </strong>
                           <span title={configFile.path} style={{ display: "block", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
                             {configFile.path}
@@ -602,8 +603,8 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                           type="button"
                           style={{ width: 26, padding: 0 }}
                           onClick={() => removeWorkflowConfigFile(configFile.id)}
-                          title={`移除 ${configFile.name}`}
-                          aria-label={`移除 ${configFile.name}`}
+                          title={t(`移除 ${configFile.name}`, `Remove ${configFile.name}`)}
+                          aria-label={t(`移除 ${configFile.name}`, `Remove ${configFile.name}`)}
                         >
                           <DeleteIcon size={12} decorative />
                         </Button>
@@ -616,42 +617,42 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
           </div>
 
           <aside className="ops-step-properties">
-            {!step ? <p>选择一个步骤来编辑动作和完成条件。</p> : <>
+            {!step ? <p>{t("选择一个步骤来编辑动作和完成条件。", "Select a step to edit its action and completion criteria.")}</p> : <>
               <div className="ops-step-heading">
-                <strong>步骤 {stepIndex + 1}</strong>
-                <Button aria-label="上移步骤" disabled={stepIndex === 0} onClick={() => moveStep(-1)}>
+                <strong>{t("步骤", "Step")} {stepIndex + 1}</strong>
+                <Button aria-label={t("上移步骤", "Move step up")} disabled={stepIndex === 0} onClick={() => moveStep(-1)}>
                   <MoveUpIcon size={14} decorative />
                 </Button>
-                <Button aria-label="下移步骤" disabled={stepIndex === workflow.steps.length - 1} onClick={() => moveStep(1)}>
+                <Button aria-label={t("下移步骤", "Move step down")} disabled={stepIndex === workflow.steps.length - 1} onClick={() => moveStep(1)}>
                   <MoveDownIcon size={14} decorative />
                 </Button>
-                <Button aria-label="复制步骤" title="复制步骤" onClick={copySelectedStep}>
+                <Button aria-label={t("复制步骤", "Copy step")} title={t("复制步骤", "Copy step")} onClick={copySelectedStep}>
                   <CopyIcon size={14} decorative />
                 </Button>
-                <Button variant="danger" aria-label="删除步骤" title="删除步骤" onClick={deleteStep}>
+                <Button variant="danger" aria-label={t("删除步骤", "Delete step")} title={t("删除步骤", "Delete step")} onClick={deleteStep}>
                   <DeleteIcon size={14} decorative />
                 </Button>
               </div>
               <div className="ops-step-heading">
                 <label>
                   <Input type="checkbox" checked={step.enabled} onChange={event => updateStep({ enabled: event.target.checked })} />
-                  启用步骤
+                  {t("启用步骤", "Enable step")}
                 </label>
                 <Button disabled={!workflow.enabled || !step.enabled || !!draft || preview || !!debugRunId}
-                  onClick={() => void debugStep()} title={draft ? "请先保存步骤" : "只执行当前步骤，跳过前置条件与延迟"}>
-                  <Play size={13} />单步调试
+                  onClick={() => void debugStep()} title={draft ? t("请先保存步骤", "Save steps first") : t("只执行当前步骤，跳过前置条件与延迟", "Run this step only, skipping conditions and delay")}>
+                  <Play size={13} />{t("单步调试", "Debug step")}
                 </Button>
               </div>
-              <Field label="步骤名称">
-                <Input className="w-full" aria-label="步骤名称" value={step.name} onChange={(event) => updateStep({ name: event.target.value })} />
+              <Field label={t("步骤名称", "Step name")}>
+                <Input className="w-full" aria-label={t("步骤名称", "Step name")} value={step.name} onChange={(event) => updateStep({ name: event.target.value })} />
               </Field>
-              <Field label="动作内容">
+              <Field label={t("动作内容", "Action")}>
                 {step.action.type === "script" ? (
                   <div style={{ display: "grid", gap: 8 }}>
                     <Select className="w-full"
                       value={step.action.shell}
                       onValueChange={value => updateStepAction({ ...(step.action as ScriptAction), shell: value as ScriptAction["shell"] })}
-                      aria-label="脚本 Shell"
+                      aria-label={t("脚本 Shell", "Shell")}
                     >
                       <option value="terminal">Shell</option>
                       <option value="powershell">PowerShell</option>
@@ -662,15 +663,15 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                     <Input className="w-full"
                       value={step.action.file ?? ""}
                       onChange={(event) => updateStepAction({ ...(step.action as ScriptAction), file: event.target.value })}
-                      placeholder="脚本文件路径，可选"
-                      aria-label="脚本文件路径"
+                      placeholder={t("脚本文件路径，可选", "Optional script path")}
+                      aria-label={t("脚本文件路径", "Script path")}
                     />
                     <TextArea className="w-full"
                       style={{ height: 138, fontFamily: "var(--dl-mono)" }}
                       value={step.action.content}
                       onChange={(event) => updateStepAction({ ...(step.action as ScriptAction), content: event.target.value })}
-                      placeholder="输入脚本内容"
-                      aria-label="脚本内容"
+                      placeholder={t("输入脚本内容", "Enter script")}
+                      aria-label={t("脚本内容", "Script contents")}
                       spellCheck={false}
                     />
                   </div>
@@ -688,7 +689,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       {`${(step.action as ProjectTaskAction).provider} · ${(step.action as ProjectTaskAction).file} · ${(step.action as ProjectTaskAction).taskName}`}
                     </div>
                     <div style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", lineHeight: 1.55 }}>
-                      执行时从项目目录读取最新任务。
+                      {t("执行时从项目目录读取最新任务。", "Reads the latest task from the project folder at runtime.")}
                     </div>
                   </div>
                 ) : step.action.type === "capability" ? (
@@ -710,7 +711,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                         </span>
                       ))}
                     </div>
-                    <Button disabled={preview} onClick={() => setEditingStep(step)}>编辑能力输入</Button>
+                    <Button disabled={preview} onClick={() => setEditingStep(step)}>{t("编辑能力输入", "Edit inputs")}</Button>
                   </div>
                 ) : (
                   <div style={{ display: "grid", gap: 8 }}>
@@ -726,26 +727,26 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                     }}>
                       {ACTION_TYPE_META[step.action.type].label} · {step.action.name}
                     </div>
-                    <Button disabled={preview} onClick={() => setEditingStep(step)}>更换动作</Button>
+                    <Button disabled={preview} onClick={() => setEditingStep(step)}>{t("更换动作", "Change action")}</Button>
                   </div>
                 )}
               </Field>
-              <Field label="执行条件">
-                <Select aria-label="执行条件" className="w-full"
+              <Field label={t("执行条件", "Run conditions")}>
+                <Select aria-label={t("执行条件", "Run conditions")} className="w-full"
                   value={step.condition.type}
                   onValueChange={value => updateStep({ condition: defaultCondition(value as StepCondition["type"]) })}
                 >
-                  <option value="always">始终执行</option>
-                  <option value="previous_success">上一步成功</option>
-                  <option value="previous_failed">上一步失败</option>
-                  <option value="platform">指定系统</option>
-                  <option value="path_exists">路径存在</option>
-                  <option value="env_equals">环境变量等于</option>
+                  <option value="always">{t("始终执行", "Always")}</option>
+                  <option value="previous_success">{t("上一步成功", "Previous step succeeded")}</option>
+                  <option value="previous_failed">{t("上一步失败", "Previous step failed")}</option>
+                  <option value="platform">{t("指定系统", "Operating system")}</option>
+                  <option value="path_exists">{t("路径存在", "Path exists")}</option>
+                  <option value="env_equals">{t("环境变量等于", "Environment variable equals")}</option>
                 </Select>
               </Field>
               {step.condition.type === "platform" && (
-                <Field label="系统">
-                  <Select aria-label="系统" className="w-full" value={step.condition.platform} onValueChange={value => updateStep({ condition: { type: "platform", platform: value as "macos" | "windows" | "linux" } })}>
+                <Field label={t("系统", "System")}>
+                  <Select aria-label={t("系统", "System")} className="w-full" value={step.condition.platform} onValueChange={value => updateStep({ condition: { type: "platform", platform: value as "macos" | "windows" | "linux" } })}>
                     <option value="macos">macOS</option>
                     <option value="windows">Windows</option>
                     <option value="linux">Linux</option>
@@ -753,55 +754,55 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                 </Field>
               )}
               {step.condition.type === "path_exists" && (
-                <Field label="路径">
-                  <Input aria-label="路径" className="w-full" value={step.condition.path} onChange={(event) => updateStep({ condition: { type: "path_exists", path: event.target.value } })} />
+                <Field label={t("路径", "Path")}>
+                  <Input aria-label={t("路径", "Path")} className="w-full" value={step.condition.path} onChange={(event) => updateStep({ condition: { type: "path_exists", path: event.target.value } })} />
                 </Field>
               )}
               {step.condition.type === "env_equals" && (
                 <>
-                  <Field label="变量名">
-                    <Input aria-label="变量名" className="w-full" value={step.condition.name} onChange={(event) => updateStep({ condition: { type: "env_equals", name: event.target.value, value: step.condition.type === "env_equals" ? step.condition.value : "" } })} />
+                  <Field label={t("变量名", "Variable name")}>
+                    <Input aria-label={t("变量名", "Variable name")} className="w-full" value={step.condition.name} onChange={(event) => updateStep({ condition: { type: "env_equals", name: event.target.value, value: step.condition.type === "env_equals" ? step.condition.value : "" } })} />
                   </Field>
-                  <Field label="期望值">
-                    <Input aria-label="期望值" className="w-full" value={step.condition.value} onChange={(event) => updateStep({ condition: { type: "env_equals", name: step.condition.type === "env_equals" ? step.condition.name : "", value: event.target.value } })} />
+                  <Field label={t("期望值", "Expected value")}>
+                    <Input aria-label={t("期望值", "Expected value")} className="w-full" value={step.condition.value} onChange={(event) => updateStep({ condition: { type: "env_equals", name: step.condition.type === "env_equals" ? step.condition.name : "", value: event.target.value } })} />
                   </Field>
                 </>
               )}
 
-              <Field label="完成判定">
-                <Select aria-label="完成判定" className="w-full"
+              <Field label={t("完成判定", "Completion criteria")}>
+                <Select aria-label={t("完成判定", "Completion criteria")} className="w-full"
                   value={step.completion.type}
                   disabled={step.action.type === "capability"}
                   onValueChange={value => updateStep({ completion: defaultCompletion(value as CompletionRule["type"]) })}
                 >
                   {step.action.type === "capability" ? (
-                    <option value="capability_completed">能力执行完成</option>
+                    <option value="capability_completed">{t("能力执行完成", "Action completed")}</option>
                   ) : (
                     <>
-                      <option value="action_resolved">已触发</option>
-                      <option value="process_started">进程已启动</option>
-                      <option value="process_exit">进程退出且成功</option>
-                      <option value="port_ready">端口可用</option>
-                      <option value="timer">计时结束</option>
-                      <option value="manual">人工确认</option>
+                      <option value="action_resolved">{t("已触发", "Triggered")}</option>
+                      <option value="process_started">{t("进程已启动", "Process started")}</option>
+                      <option value="process_exit">{t("进程退出且成功", "Process exited successfully")}</option>
+                      <option value="port_ready">{t("端口可用", "Port available")}</option>
+                      <option value="timer">{t("计时结束", "Timer elapsed")}</option>
+                      <option value="manual">{t("人工确认", "Manual confirmation")}</option>
                     </>
                   )}
                 </Select>
               </Field>
               {step.completion.type === "process_started" && (
                 <>
-                  <Field label="稳定时长（毫秒）">
-                    <Input aria-label="稳定时长（毫秒）" className="w-full" type="number" min={0} value={step.completion.stabilizationMs} onChange={(event) => updateStep({ completion: { type: "process_started", stabilizationMs: Number(event.target.value), timeoutMs: step.completion.type === "process_started" ? step.completion.timeoutMs : 15_000 } })} />
+                  <Field label={t("稳定时长（毫秒）", "Stable duration (ms)")}>
+                    <Input aria-label={t("稳定时长（毫秒）", "Stable duration (ms)")} className="w-full" type="number" min={0} value={step.completion.stabilizationMs} onChange={(event) => updateStep({ completion: { type: "process_started", stabilizationMs: Number(event.target.value), timeoutMs: step.completion.type === "process_started" ? step.completion.timeoutMs : 15_000 } })} />
                   </Field>
-                  <Field label="超时时长（毫秒）">
-                    <Input aria-label="超时时长（毫秒）" className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "process_started", stabilizationMs: step.completion.type === "process_started" ? step.completion.stabilizationMs : 800, timeoutMs: Number(event.target.value) } })} />
+                  <Field label={t("超时时长（毫秒）", "Timeout (ms)")}>
+                    <Input aria-label={t("超时时长（毫秒）", "Timeout (ms)")} className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "process_started", stabilizationMs: step.completion.type === "process_started" ? step.completion.stabilizationMs : 800, timeoutMs: Number(event.target.value) } })} />
                   </Field>
                 </>
               )}
               {step.completion.type === "process_exit" && (
                 <>
-                  <Field label="成功退出码">
-                    <Input aria-label="成功退出码" className="w-full"
+                  <Field label={t("成功退出码", "Success exit codes")}>
+                    <Input aria-label={t("成功退出码", "Success exit codes")} className="w-full"
                       value={step.completion.successCodes.join(",")}
                       onChange={(event) => updateStep({
                         completion: {
@@ -812,37 +813,37 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       })}
                     />
                   </Field>
-                  <Field label="超时时长（毫秒）">
-                    <Input aria-label="超时时长（毫秒）" className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "process_exit", successCodes: step.completion.type === "process_exit" ? step.completion.successCodes : [0], timeoutMs: Number(event.target.value) } })} />
+                  <Field label={t("超时时长（毫秒）", "Timeout (ms)")}>
+                    <Input aria-label={t("超时时长（毫秒）", "Timeout (ms)")} className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "process_exit", successCodes: step.completion.type === "process_exit" ? step.completion.successCodes : [0], timeoutMs: Number(event.target.value) } })} />
                   </Field>
                 </>
               )}
               {step.completion.type === "port_ready" && (
                 <>
-                  <Field label="主机">
-                    <Input aria-label="主机" className="w-full" value={step.completion.host} onChange={(event) => updateStep({ completion: { type: "port_ready", host: event.target.value, port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
+                  <Field label={t("主机", "Host")}>
+                    <Input aria-label={t("主机", "Host")} className="w-full" value={step.completion.host} onChange={(event) => updateStep({ completion: { type: "port_ready", host: event.target.value, port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
                   </Field>
-                  <Field label="端口">
-                    <Input aria-label="端口" className="w-full" type="number" min={1} max={65535} value={step.completion.port} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: Number(event.target.value), intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
+                  <Field label={t("端口", "Port")}>
+                    <Input aria-label={t("端口", "Port")} className="w-full" type="number" min={1} max={65535} value={step.completion.port} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: Number(event.target.value), intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
                   </Field>
-                  <Field label="轮询间隔（毫秒）">
-                    <Input aria-label="轮询间隔（毫秒）" className="w-full" type="number" min={50} value={step.completion.intervalMs} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: Number(event.target.value), timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
+                  <Field label={t("轮询间隔（毫秒）", "Poll interval (ms)")}>
+                    <Input aria-label={t("轮询间隔（毫秒）", "Poll interval (ms)")} className="w-full" type="number" min={50} value={step.completion.intervalMs} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: Number(event.target.value), timeoutMs: step.completion.type === "port_ready" ? step.completion.timeoutMs : 30_000 } })} />
                   </Field>
-                  <Field label="超时时长（毫秒）">
-                    <Input aria-label="超时时长（毫秒）" className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: Number(event.target.value) } })} />
+                  <Field label={t("超时时长（毫秒）", "Timeout (ms)")}>
+                    <Input aria-label={t("超时时长（毫秒）", "Timeout (ms)")} className="w-full" type="number" min={1} value={step.completion.timeoutMs} onChange={(event) => updateStep({ completion: { type: "port_ready", host: step.completion.type === "port_ready" ? step.completion.host : "127.0.0.1", port: step.completion.type === "port_ready" ? step.completion.port : 3000, intervalMs: step.completion.type === "port_ready" ? step.completion.intervalMs : 500, timeoutMs: Number(event.target.value) } })} />
                   </Field>
                 </>
               )}
               {step.completion.type === "timer" && (
-                <Field label="等待时长（毫秒）">
-                  <Input aria-label="等待时长（毫秒）" className="w-full" type="number" min={1} value={step.completion.durationMs} onChange={(event) => updateStep({ completion: { type: "timer", durationMs: Number(event.target.value) } })} />
+                <Field label={t("等待时长（毫秒）", "Wait (ms)")}>
+                  <Input aria-label={t("等待时长（毫秒）", "Wait (ms)")} className="w-full" type="number" min={1} value={step.completion.durationMs} onChange={(event) => updateStep({ completion: { type: "timer", durationMs: Number(event.target.value) } })} />
                 </Field>
               )}
-              <Field label="执行前延迟（毫秒）">
-                <Input aria-label="执行前延迟（毫秒）" className="w-full" type="number" min={0} value={step.delayMs} onChange={(event) => updateStep({ delayMs: Number(event.target.value) })} />
+              <Field label={t("执行前延迟（毫秒）", "Start delay (ms)")}>
+                <Input aria-label={t("执行前延迟（毫秒）", "Start delay (ms)")} className="w-full" type="number" min={0} value={step.delayMs} onChange={(event) => updateStep({ delayMs: Number(event.target.value) })} />
               </Field>
-              <Field label="失败后最多尝试">
-                <Select aria-label="失败后最多尝试" className="w-full"
+              <Field label={t("失败后最多尝试", "Max attempts")}>
+                <Select aria-label={t("失败后最多尝试", "Max attempts")} className="w-full"
                   value={step.retry?.maxAttempts ?? 1}
                   onValueChange={value => {
                     const maxAttempts = Number(value);
@@ -853,16 +854,16 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                     });
                   }}
                 >
-                  <option value={1}>1 次</option>
-                  <option value={2}>2 次</option>
-                  <option value={3}>3 次</option>
-                  <option value={4}>4 次</option>
-                  <option value={5}>5 次</option>
+                  <option value={1}>{t("1 次", "1 attempt")}</option>
+                  <option value={2}>{t("2 次", "2 attempts")}</option>
+                  <option value={3}>{t("3 次", "3 attempts")}</option>
+                  <option value={4}>{t("4 次", "4 attempts")}</option>
+                  <option value={5}>{t("5 次", "5 attempts")}</option>
                 </Select>
               </Field>
               {(step.retry?.maxAttempts ?? 1) > 1 && (
-                <Field label="重试间隔（毫秒）">
-                  <Input aria-label="重试间隔（毫秒）" className="w-full"
+                <Field label={t("重试间隔（毫秒）", "Retry interval (ms)")}>
+                  <Input aria-label={t("重试间隔（毫秒）", "Retry interval (ms)")} className="w-full"
                     type="number"
                     min={0}
                     max={300_000}
@@ -883,8 +884,8 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
 
       {editingStep && (
         <BindingModal
-          keyId={editingStep === "new" ? "步骤" : editingStep.name}
-          bindingLabel="工作流步骤"
+          keyId={editingStep === "new" ? t("步骤", "Step") : editingStep.name}
+          bindingLabel={t("工作流步骤", "Workflow steps")}
           initialAction={editingStep === "new" ? null : editingStep.action}
           capabilities={capabilities}
           capabilityReferences={capabilityReferences}
@@ -928,9 +929,9 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
           >
             <header style={{ minHeight: 56, display: "flex", alignItems: "center", padding: "0 16px", borderBottom: "1px solid var(--dl-border)" }}>
               <div style={{ minWidth: 0 }}>
-                <strong id="workflow-config-discovery-title" style={{ display: "block", fontSize: "var(--dl-font-size)" }}>选择目录中的配置文件</strong>
+                <strong id="workflow-config-discovery-title" style={{ display: "block", fontSize: "var(--dl-font-size)" }}>{t("选择目录中的配置文件", "Select a configuration file")}</strong>
                 <span title={configDiscovery.root} style={{ display: "block", maxWidth: 560, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-                  {configDiscovery.root} · {configDiscovery.files.length} 个候选
+                  {configDiscovery.root} · {configDiscovery.files.length} {t("个候选", "candidates")}
                 </span>
               </div>
             </header>
@@ -938,16 +939,16 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
               <Input className="w-full"
                 value={configDiscoveryQuery}
                 onChange={(event) => setConfigDiscoveryQuery(event.target.value)}
-                placeholder="按目录或文件名搜索"
-                aria-label="搜索配置文件"
+                placeholder={t("按目录或文件名搜索", "Search by folder or filename")}
+                aria-label={t("搜索配置文件", "Search configuration files")}
                 autoFocus
               />
               <Select className="w-full"
                 value={configDiscoveryExtension}
                 onValueChange={setConfigDiscoveryExtension}
-                aria-label="配置文件后缀"
+                aria-label={t("配置文件后缀", "File extension")}
               >
-                <option value="all">全部后缀</option>
+                <option value="all">{t("全部后缀", "All extensions")}</option>
                 {configDiscoveryExtensions.map((extension) => (
                   <option key={extension} value={extension}>.{extension}</option>
                 ))}
@@ -989,29 +990,29 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
                       </span>
                     </span>
                     <span style={{ color: existing ? "var(--dl-success)" : "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-                      {existing ? "已添加" : `.${candidate.extension}`}
+                      {existing ? t("已添加", "Added") : `.${candidate.extension}`}
                     </span>
                   </label>
                 );
               })}
               {!visibleConfigCandidates.length && (
                 <div style={{ display: "grid", placeItems: "center", minHeight: 160, color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-                  没有匹配的配置文件
+                  {t("没有匹配的配置文件", "No matching configuration files")}
                 </div>
               )}
             </div>
             <footer style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--dl-border)" }}>
               <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-                {configDiscovery.truncated ? "目录较大，仅显示前 512 个配置文件" : `当前显示 ${visibleConfigCandidates.length} 个`}
+                {configDiscovery.truncated ? t("目录较大，仅显示前 512 个配置文件", "Large folder. Showing only the first 512 configuration files.") : t(`当前显示 ${visibleConfigCandidates.length} 个`, `Showing ${visibleConfigCandidates.length}`)}
               </span>
               <div style={{ display: "flex", gap: 8 }}>
-                <Button type="button" onClick={() => setConfigDiscovery(null)}>取消</Button>
+                <Button type="button" onClick={() => setConfigDiscovery(null)}>{t("取消", "Cancel")}</Button>
                 <Button variant="primary"
                   type="button"
                   disabled={!configDiscoverySelection}
                   onClick={addDiscoveredWorkflowConfig}
                 >
-                  选择此文件
+                  {t("选择此文件", "Select file")}
                 </Button>
               </div>
             </footer>

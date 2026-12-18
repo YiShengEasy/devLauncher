@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Button, Input, Modal, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { Archive, Files, PencilLine, StickyNote } from "lucide-react";
@@ -33,7 +34,7 @@ interface ClipboardPanelProps {
   items: ClipboardEntry[];
   favorites: ClipboardFavorite[];
   onCopyText: (text: string, options?: { keepOpen?: boolean }) => void;
-  onCopyImage: (data: string, options?: { keepOpen?: boolean }) => void;
+  onCopyImage: (id: string, options?: { keepOpen?: boolean }) => void;
   onClear: () => void;
   onClose: () => void;
   onToggleFavorite: (entry: ClipboardEntry) => void;
@@ -263,7 +264,7 @@ export function ClipboardPanel({
     if (entry.kind === "text") {
       onCopyText(entry.content, { keepOpen: pinned });
     } else if (entry.kind === "image") {
-      onCopyImage(entry.data, { keepOpen: pinned });
+      onCopyImage(entry.id, { keepOpen: pinned });
     }
   };
 
@@ -310,7 +311,7 @@ export function ClipboardPanel({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0 }}>
-          <BuiltinIcon feature="clipboard" size={27} title="剪贴板历史" />
+          <BuiltinIcon feature="clipboard" size={27} title={t("剪贴板历史", "Clipboard history")} />
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 0 }} data-tauri-drag-region="false">
@@ -332,8 +333,8 @@ export function ClipboardPanel({
             }}
           >
             <span style={{ fontSize: 15, lineHeight: 1 }}>⌕</span>
-            <Input density="plain" aria-label="搜索剪贴板"
-              placeholder="搜索内容或备注"
+            <Input density="plain" aria-label={t("搜索剪贴板", "Search clipboard")}
+              placeholder={t("搜索内容或备注", "Search contents or notes")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               autoFocus
@@ -342,11 +343,11 @@ export function ClipboardPanel({
           </label>
 
           <nav style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-            <FilterButton active={filter === "all"} label="全部" count={items.length} onClick={() => setFilter("all")} />
-            <FilterButton active={filter === "text"} label="文本" count={textCount} onClick={() => setFilter("text")} />
-            <FilterButton active={filter === "image"} label="图片" count={imageCount} onClick={() => setFilter("image")} />
-            <FilterButton active={filter === "files"} label="文件" count={fileItems.length} onClick={() => setFilter("files")} />
-            <FilterButton active={filter === "favorites"} label="收藏" count={favorites.length} onClick={() => setFilter("favorites")} />
+            <FilterButton active={filter === "all"} label={t("全部", "All")} count={items.length} onClick={() => setFilter("all")} />
+            <FilterButton active={filter === "text"} label={t("文本", "Text")} count={textCount} onClick={() => setFilter("text")} />
+            <FilterButton active={filter === "image"} label={t("图片", "Images")} count={imageCount} onClick={() => setFilter("image")} />
+            <FilterButton active={filter === "files"} label={t("文件", "File")} count={fileItems.length} onClick={() => setFilter("files")} />
+            <FilterButton active={filter === "favorites"} label={t("收藏", "Favorites")} count={favorites.length} onClick={() => setFilter("favorites")} />
           </nav>
         </div>
 
@@ -362,42 +363,42 @@ export function ClipboardPanel({
               background: "var(--dl-control-bg)",
             }}
           >
-            <TextViewButton active={textView === "source"} label="原文" onClick={() => setTextView("source")} />
+            <TextViewButton active={textView === "source"} label={t("原文", "Source")} onClick={() => setTextView("source")} />
             <TextViewButton active={textView === "markdown"} label="Markdown" onClick={() => setTextView("markdown")} />
           </div>
           <Button density="compact"
             type="button"
-            title={selectedEntry?.kind === "text" ? "将当前文本保存为 Markdown 文件" : "请选择一条文本记录"}
+            title={selectedEntry?.kind === "text" ? t("将当前文本保存为 Markdown 文件", "Save this text as a Markdown file") : t("请选择一条文本记录", "Choose a text entry")}
             disabled={selectedEntry?.kind !== "text" || saveState === "saving"}
             onClick={saveSelectedMarkdown}
             style={{ minWidth: 76 }}
           >
-            {saveState === "saving" ? "保存中…" : "保存 .md"}
+            {saveState === "saving" ? t("保存中…", "Saving…") : t("保存 .md", "Save .md")}
           </Button>
           <Button variant="ghost" density="compact"
             type="button"
-            title={filter === "favorites" ? "清空收藏" : "清空历史"}
+            title={filter === "favorites" ? t("清空收藏", "Clear favorites") : t("清空历史", "Clear history")}
             onClick={async () => {
               if (filter === "favorites") {
                 if (favorites.length === 0) return;
                 const confirmed = await confirmAction({
-                  title: "清空全部收藏",
-                  message: "将移除全部收藏项目。剪贴板历史中的原始内容不会被删除。",
-                  confirmLabel: "清空收藏",
+                  title: t("清空全部收藏", "Clear all favorites"),
+                  message: t("将移除全部收藏项目。剪贴板历史中的原始内容不会被删除。", "Remove all favorites? Original clipboard entries will remain."),
+                  confirmLabel: t("清空收藏", "Clear favorites"),
                 });
                 if (confirmed) onClearFavorites();
                 return;
               }
               if (items.length === 0) return;
               const confirmed = await confirmAction({
-                title: "清空剪贴板历史",
-                message: "将删除全部剪贴板历史记录，已收藏的项目仍会保留。",
-                confirmLabel: "清空历史",
+                title: t("清空剪贴板历史", "Clear clipboard history"),
+                message: t("将删除全部剪贴板历史记录，已收藏的项目仍会保留。", "Delete all clipboard history? Favorites will remain."),
+                confirmLabel: t("清空历史", "Clear history"),
               });
               if (confirmed) onClear();
             }}
           >
-            清空
+            {t("清空", "Clear")}
           </Button>
           <WindowPinButton />
         </div>
@@ -426,7 +427,7 @@ export function ClipboardPanel({
       >
         {filtered.length === 0 ? (
           <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-title)" }}>
-            {search.trim() ? "没有匹配的内容或备注" : filter === "favorites" ? "暂无收藏" : "暂无剪贴板历史"}
+            {search.trim() ? t("没有匹配的内容或备注", "No matching content or notes") : filter === "favorites" ? t("暂无收藏", "No favorites yet") : t("暂无剪贴板历史", "No clipboard history")}
           </div>
         ) : (
           filtered.map((entry, index) => (
@@ -464,7 +465,7 @@ export function ClipboardPanel({
       </section>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, position: "relative" }} data-tauri-drag-region="false">
-        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label="上一组">
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label={t("上一组", "Previous group")}>
           <ChevronIcon direction="left" />
         </Button>
         <div
@@ -486,7 +487,7 @@ export function ClipboardPanel({
             }}
           />
         </div>
-        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label="下一组">
+        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label={t("下一组", "Next group")}>
           <ChevronIcon direction="right" />
         </Button>
         {saveState !== "idle" && saveState !== "saving" && (
@@ -500,7 +501,7 @@ export function ClipboardPanel({
               color: saveState === "saved" ? "var(--dl-success)" : "var(--dl-danger)",
             }}
           >
-            {saveState === "saved" ? "Markdown 已保存" : "保存失败"}
+            {saveState === "saved" ? t("Markdown 已保存", "Markdown saved") : t("保存失败", "Save failed")}
           </span>
         )}
       </div>
@@ -529,7 +530,7 @@ function FavoriteNoteDialog({ entry, onClose, onSave }: {
   const [error, setError] = useState("");
   const count = Array.from(draft).length;
   const changed = draft.trim() !== (entry.note ?? "");
-  const title = entry.note ? "编辑备注" : "添加备注";
+  const title = entry.note ? t("编辑备注", "Edit note") : t("添加备注", "Add note");
   async function save() {
     if (!changed || saving || count > 200) return;
     setSaving(true);
@@ -539,7 +540,7 @@ function FavoriteNoteDialog({ entry, onClose, onSave }: {
       onClose();
     } catch (reason) {
       setSaving(false);
-      setError("备注保存失败，请重试。" + String(reason));
+      setError(t("备注保存失败，请重试。", "Could not save note. Try again.") + String(reason));
     }
   }
   return <Modal aria-label={title} dismiss={() => { if (!saving) onClose(); }}
@@ -553,8 +554,8 @@ function FavoriteNoteDialog({ entry, onClose, onSave }: {
           {clipboardEntryTitle(entry)}
         </span>
       </div>
-      <TextArea autoFocus aria-label="收藏备注" value={draft} rows={3} disabled={saving}
-        style={{ width: "100%", resize: "none" }} placeholder="写下这条收藏的用途或来源"
+      <TextArea autoFocus aria-label={t("收藏备注", "Favorite note")} value={draft} rows={3} disabled={saving}
+        style={{ width: "100%", resize: "none" }} placeholder={t("写下这条收藏的用途或来源", "Describe its purpose or source")}
         aria-invalid={count > 200} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
@@ -565,10 +566,10 @@ function FavoriteNoteDialog({ entry, onClose, onSave }: {
       {error && <span role="alert" style={{ color: "var(--dl-danger)", overflowWrap: "anywhere" }}>{error}</span>}
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <small style={{ marginRight: "auto", color: count > 200 ? "var(--dl-danger)" : "var(--dl-muted)" }}>{count}/200</small>
-        {entry.note && <Button variant="ghost" disabled={saving || !draft} onClick={() => setDraft("")}>清空备注</Button>}
-        <Button disabled={saving} onClick={onClose}>取消</Button>
+        {entry.note && <Button variant="ghost" disabled={saving || !draft} onClick={() => setDraft("")}>{t("清空备注", "Clear note")}</Button>}
+        <Button disabled={saving} onClick={onClose}>{t("取消", "Cancel")}</Button>
         <Button type="submit" variant="primary" disabled={saving || !changed || count > 200}>
-          {saving ? "保存中…" : "保存"}
+          {saving ? t("保存中…", "Saving…") : t("保存", "Save")}
         </Button>
       </div>
     </form>
@@ -591,7 +592,7 @@ function MarkdownExpandedDialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Markdown 放大预览"
+      aria-label={t("Markdown 放大预览", "Expand Markdown preview")}
       data-tauri-drag-region="false"
       style={{
         position: "absolute",
@@ -628,12 +629,12 @@ function MarkdownExpandedDialog({
           onClick={onCopyAll}
           style={{ color: copyState === "all" ? "var(--dl-success)" : undefined }}
         >
-          {copyState === "all" ? "已复制全文" : "复制全文"}
+          {copyState === "all" ? t("已复制全文", "Full text copied") : t("复制全文", "Copy all text")}
         </Button>
         <Button variant="ghost"
           type="button"
-          aria-label="关闭 Markdown 预览"
-          title="关闭（Esc）"
+          aria-label={t("关闭 Markdown 预览", "Close Markdown preview")}
+          title={t("关闭（Esc）", "Close (Esc)")}
           onClick={onClose}
           style={{ width: 32, padding: 0, fontSize: 18 }}
         >
@@ -658,7 +659,7 @@ function MarkdownExpandedDialog({
       </div>
 
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-        <span>像普通文本一样拖动选择，按 Cmd/Ctrl+C 复制</span>
+        <span>{t("像普通文本一样拖动选择，按 Cmd/Ctrl+C 复制", "Drag to select text and press Cmd/Ctrl+C to copy")}</span>
         <span>{entry.content.length} chars</span>
       </div>
     </div>
@@ -821,33 +822,33 @@ function ClipboardCard({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           <span style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{index}</span>
-          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-focus)", fontWeight: 700 }}>已复制</span>}
+          {copied && <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-focus)", fontWeight: 700 }}>{t("已复制", "Copied")}</span>}
         </div>
         <div style={{ display: "flex", gap: 6 }} onClick={event => event.stopPropagation()}>
         {(entry.kind === "image" || isClipboardFile(entry)) && (
           <Button density="compact" disabled={archive?.busy}
-            title="复制到文件库的归档目录，保留原件"
+            title={t("复制到文件库的归档目录，保留原件", "Copy to the library archive and keep the original")}
             onClick={() => onArchive("add")}>
-            <ThemedIcon kind="filehub" size={14} classic={<Archive size={14} aria-hidden />} />{archive?.busy ? "处理中…" : "存入文件库"}
+            <ThemedIcon kind="filehub" size={14} classic={<Archive size={14} aria-hidden />} />{archive?.busy ? t("处理中…", "Working…") : t("存入文件库", "Save to library")}
           </Button>
         )}
         <Button density="compact" aria-pressed={!!favorite}
           type="button"
-          title={favorite ? "取消收藏" : "加入收藏"}
+          title={favorite ? t("取消收藏", "Unfavorite") : t("加入收藏", "Add to favorites")}
           onClick={(event) => {
             event.stopPropagation();
             onToggleFavorite();
           }}
           style={{ minWidth: 58 }}
         >
-          {favorite ? "已收藏" : "收藏"}
+          {favorite ? t("已收藏", "Favorited") : t("收藏", "Favorites")}
         </Button>
         </div>
       </div>
 
       {favorite && <Button variant="ghost" density="compact"
-        aria-label={favorite.note ? "编辑备注" : "添加备注"}
-        title={favorite.note || "添加备注"}
+        aria-label={favorite.note ? t("编辑备注", "Edit note") : t("添加备注", "Add note")}
+        title={favorite.note || t("添加备注", "Add note")}
         onClick={event => { event.stopPropagation(); onEditNote(favorite); }}
         style={{
           width: "100%", justifyContent: "flex-start", gap: 7, minHeight: 30,
@@ -859,14 +860,14 @@ function ClipboardCard({
           {favorite.note}
         </span>}
         <PencilLine size={14} aria-hidden />
-        {!favorite.note && "添加备注"}
+        {!favorite.note && t("添加备注", "Add note")}
       </Button>}
 
       {entry.kind === "image" ? (
         <div style={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) auto", gap: 12, minHeight: 0 }}>
           <img
             src={`data:image/jpeg;base64,${entry.data}`}
-            alt={imagePreview ? "收藏图片，悬停放大，单击复制" : "剪贴板图片"}
+            alt={imagePreview ? t("收藏图片，悬停放大，单击复制", "Favorite image. Hover to enlarge or click to copy.") : t("剪贴板图片", "Clipboard image")}
             onMouseEnter={imagePreview && (() => imagePreview.hover(entry.id))}
             onMouseLeave={imagePreview?.dismiss}
             draggable={false}
@@ -918,14 +919,14 @@ function ClipboardCard({
         <div role="status" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "var(--dl-font-size-sm)" }}
           onClick={event => event.stopPropagation()}>
           <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "var(--dl-warning)" : "var(--dl-success)" }}>
-            {archive.undone ? "已撤销归档" : archive.result?.message}
+            {archive.undone ? t("已撤销归档", "Archive undone") : archive.result?.message}
             {archive.error && (archive.result?.ids.length ? " · " : "") + archive.error}
           </span>
-          {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>查看</Button>}
-          {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>撤销</Button>}
+          {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>{t("查看", "View")}</Button>}
+          {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>{t("撤销", "Undo")}</Button>}
         </div>
       ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
-        <span>{entry.kind === "files" ? "点击复制文件" : entry.kind === "text" ? renderMarkdown ? "点击放大" : "最近" : "图片"}</span>
+        <span>{entry.kind === "files" ? t("点击复制文件", "Click to copy file") : entry.kind === "text" ? renderMarkdown ? t("点击放大", "Click to enlarge") : t("最近", "Recent") : t("图片", "Images")}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>
       </div>}

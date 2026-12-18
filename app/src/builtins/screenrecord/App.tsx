@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
@@ -10,7 +11,7 @@ import { openPermissionSettings } from "@/permissions/permissionHealth";
 import { chooseDisplay, clock, displayLayout, type Display, type Recording } from "./model";
 import "./screenrecord.css";
 
-const label = { idle: "录制屏幕", starting: "正在准备", recording: "正在录制", stopping: "正在保存", saved: "录制已保存", error: "录制异常", unsupported: "当前平台暂不支持录屏" };
+const label = { idle: trUi("录制屏幕", "Record screen"), starting: trUi("正在准备", "Preparing"), recording: trUi("正在录制", "Recording"), stopping: trUi("正在保存", "Saving"), saved: trUi("录制已保存", "Recording saved"), error: trUi("录制异常", "Recording error"), unsupported: trUi("当前平台暂不支持录屏", "Recording unsupported") };
 
 export default function ScreenRecordApp() {
   const [displays, setDisplays] = useState<Display[]>([]);
@@ -84,46 +85,46 @@ export default function ScreenRecordApp() {
 
   const unavailable = status?.phase === "unsupported";
   const reason = problem || status?.error || (!active && !target && status && !unavailable
-    ? selected ? "原显示器已断开，请重新选择。" : "未找到显示器，请刷新。" : "");
+    ? selected ? trUi("原显示器已断开，请重新选择。", "Display disconnected. Select another.") : trUi("未找到显示器，请刷新。", "No displays. Refresh to retry.") : "");
   return <main className="rec-window theme-window-surface">
     <header data-tauri-drag-region>
-      <Button variant="ghost" density="compact" aria-label="隐藏录屏面板" onClick={() => getCurrentWindow().hide()}><X size={16}/></Button>
-      <strong>{status ? label[status.phase] : "正在读取显示器"}</strong>
-      <Button variant="ghost" density="compact" title="刷新显示器" aria-label="刷新显示器" disabled={busy || active} onClick={() => { void poll(); void refresh(); }}><RefreshCw size={15}/></Button>
+      <Button variant="ghost" density="compact" aria-label={trUi("隐藏录屏面板", "Hide controls")} onClick={() => getCurrentWindow().hide()}><X size={16}/></Button>
+      <strong>{status ? label[status.phase] : trUi("正在读取显示器", "Loading displays")}</strong>
+      <Button variant="ghost" density="compact" title={trUi("刷新显示器", "Refresh displays")} aria-label={trUi("刷新显示器", "Refresh displays")} disabled={busy || active} onClick={() => { void poll(); void refresh(); }}><RefreshCw size={15}/></Button>
     </header>
     {reason && <p role="alert">{reason} {/权限|允许 DevLauncher 录屏/.test(reason) &&
-      <Button variant="ghost" density="compact" onClick={() => openPermissionSettings("screenRecording").catch(e => setProblem(String(e)))}>打开系统设置</Button>}
+      <Button variant="ghost" density="compact" onClick={() => openPermissionSettings("screenRecording").catch(e => setProblem(String(e)))}>{trUi("打开系统设置", "System Settings")}</Button>}
     </p>}
     <section className="rec-content">
-      <div className="rec-diagram" aria-label="显示器布局">
-        <div>{displays.map((d, i) => <Button variant="plain" key={d.id} aria-label={"选择显示器 " + (i + 1) + " " + d.name}
+      <div className="rec-diagram" aria-label={trUi("显示器布局", "Display layout")}>
+        <div>{displays.map((d, i) => <Button variant="plain" key={d.id} aria-label={trUi("选择显示器 ", "Select display ") + (i + 1) + " " + d.name}
           disabled={busy || active} style={layout[i]} aria-pressed={d.id === target?.id}
           onClick={() => select(d.id)}>{d.primary && <i/>}{i + 1}</Button>)}</div>
       </div>
-      <div className="rec-screens" aria-label="录制目标">
+      <div className="rec-screens" aria-label={trUi("录制目标", "Target")}>
         {displays.map((d, i) => <Button variant="ghost" key={d.id} aria-pressed={d.id === target?.id}
           disabled={busy || active} onClick={() => select(d.id)}>
-          <Monitor size={18}/><span>{i + 1} · {d.primary ? "主屏" : "副屏"}</span>
+          <Monitor size={18}/><span>{i + 1} · {d.primary ? trUi("主屏", "Primary") : trUi("副屏", "Secondary")}</span>
           <span title={d.name}>{d.name}</span><small>{d.width} × {d.height}</small>
           <Check size={16} style={{ visibility: d.id === target?.id ? "visible" : "hidden" }}/>
         </Button>)}
       </div>
       {active ? <p className="rec-progress"><CircleDot size={18}/>{clock(status!.elapsedMs)}</p> :
-        <label className="rec-option"><Input type="checkbox" checked={hidePanel} onChange={e => setHidePanel(e.target.checked)}/>开始后隐藏控制面板</label>}
+        <label className="rec-option"><Input type="checkbox" checked={hidePanel} onChange={e => setHidePanel(e.target.checked)}/>{trUi("开始后隐藏控制面板", "Hide controls on start")}</label>}
       {status?.path && !active && <div className="rec-file">
         <Button variant="ghost" density="compact" title={status.path} onClick={() => revealItemInDir(status.path!).catch(e => setProblem(String(e)))}>
-          <FolderOpen size={16}/>在访达中显示
+          <FolderOpen size={16}/>{trUi("在访达中显示", "Show in Finder")}
         </Button>
         <Button variant="ghost" density="compact" onClick={() => invoke("set_clipboard_text", { text: status.path, suppressHistory: true }).then(() => setCopied(true)).catch(e => setProblem(String(e)))}>
-          <Copy size={15}/>{copied ? "路径已复制" : "复制路径"}
+          <Copy size={15}/>{copied ? trUi("路径已复制", "Path copied") : trUi("复制路径", "Copy path")}
         </Button><small>{clock(status.elapsedMs)}</small>
       </div>}
     </section>
     <footer>
-      <p>无声视频保存到「影片 / DevLauncher」<br/>从菜单栏停止，或用绑定键返回面板</p>
+      <p>{trUi("无声视频保存到「影片 / DevLauncher」", "Silent video saved to Movies / DevLauncher")}<br/>{trUi("从菜单栏停止，或用绑定键返回面板", "Stop in menu bar or press shortcut to return")}</p>
       <Button variant="danger" density="large" className="rec-action" onClick={act} disabled={!status || busy || unavailable || status.phase === "stopping" || (!active && !target)}>
         {active ? <Square size={14} fill="currentColor"/> : <i/>}
-        {active ? status?.phase === "stopping" ? "正在保存…" : "停止并保存" : "开始录制"}
+        {active ? status?.phase === "stopping" ? trUi("正在保存…", "Saving…") : trUi("停止并保存", "Stop and save") : trUi("开始录制", "Start recording")}
       </Button>
     </footer>
   </main>;

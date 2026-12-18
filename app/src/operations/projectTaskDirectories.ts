@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectProfile } from "@/builtins/projecttasks/storage";
 import type { WorkflowDefinition } from "@/types/actions";
@@ -36,7 +37,7 @@ export async function projectTaskDirectories(
         bound.length !== source.services.reduce((count, s) => count + s.ports.length, 0) ||
         source.services.some(s => s.ports.some(port => !bound.some(b => b.port === port &&
           b.launch?.stepId === s.stepId && b.launch.worktree === s.worktree)))) {
-      throw new Error("本机方案或服务目录已变更，请核对后重新导入");
+      throw new Error(tr("本机方案或服务目录已变更，请核对后重新导入", "Local plan or service directory changed. Review and import again."));
     }
     for (const service of source.services) add(service.worktree);
     return [...directories];

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { useMemo, useState } from "react";
@@ -8,7 +9,7 @@ import { ProjectIcon } from "./ProjectIcon";
 import { serviceState, STATE_LABELS, type OperationsProject, type OperationsStatus } from "./model";
 import { runTitle } from "./launchPlans";
 
-export const ENVIRONMENTS = { local: "本地", test: "测试", production: "生产" };
+export const ENVIRONMENTS = { local: tr("本地", "Local"), test: tr("测试", "Test"), production: tr("生产", "Production") };
 type Environment = keyof typeof ENVIRONMENTS;
 interface Props {
   projects: OperationsProject[];
@@ -39,39 +40,39 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
   const select = (id: string) => onSelect(id, matchesById.get(id)?.planId);
   const scoped = results.filter(p => environment === "all" || (p.environment ?? "local") === environment);
   const counts = { all: scoped.length, running: 0, unhealthy: 0, starting: 0, stopped: 0, completed: 0, unknown: 0 };
-  const groups = new Map<string, OperationsProject[]>([["收藏项目", []]]);
+  const groups = new Map<string, OperationsProject[]>([[tr("收藏项目", "Favorite projects"), []]]);
   for (const p of scoped) {
     const state = serviceState(statusById.get(p.id));
     counts[state]++;
     if (filter !== "all" && state !== filter) continue;
-    const name = query.trim() ? "搜索结果" : p.favorite ? "收藏项目" : p.group;
+    const name = query.trim() ? tr("搜索结果", "Results") : p.favorite ? tr("收藏项目", "Favorite projects") : p.group;
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name)!.push(p);
   }
   const sections = [...groups].filter(([,items]) => items.length);
-  return <aside inert={locked} aria-label="项目列表" className="ops-sidebar">
+  return <aside inert={locked} aria-label={tr("项目列表", "Projects")} className="ops-sidebar">
     <div className="ops-sidebar-actions">
-      <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input density="plain" aria-label="搜索项目或工作流" type="search"
-        placeholder="项目、方案或端口" value={query} onChange={e => setQuery(e.target.value)}
+      <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input density="plain" aria-label={tr("搜索项目或工作流", "Search projects or workflows")} type="search"
+        placeholder={tr("项目、方案或端口", "Project, plan or port")} value={query} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) select(sections[0][1][0].id);
           if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); }
         }}/></label>
-      <Button aria-label="添加项目" title="添加项目" disabled={loading}
+      <Button aria-label={tr("添加项目", "Add project")} title={tr("添加项目", "Add project")} disabled={loading}
         onClick={() => onAdd(environment === "all" ? "local" : environment)}><Plus size={17}/></Button>
     </div>
     <div className="ops-sidebar-filters">
-      <Select density="compact" aria-label="按环境筛选" value={environment} onValueChange={value => setEnvironment(value as typeof environment)}>
-        <option value="all">全部环境</option>
+      <Select density="compact" aria-label={tr("按环境筛选", "Filter by environment")} value={environment} onValueChange={value => setEnvironment(value as typeof environment)}>
+        <option value="all">{tr("全部环境", "All environments")}</option>
         {Object.entries(ENVIRONMENTS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </Select>
-      <Select density="compact" aria-label="按状态筛选" value={filter} onValueChange={setFilter}>
-        {Object.entries({ all: "全部状态", ...STATE_LABELS }).map(([value, name]) =>
+      <Select density="compact" aria-label={tr("按状态筛选", "Filter by status")} value={filter} onValueChange={setFilter}>
+        {Object.entries({ all: tr("全部状态", "All statuses"), ...STATE_LABELS }).map(([value, name]) =>
           <option key={value} value={value}>{name} · {counts[value as keyof typeof counts]}</option>)}
       </Select>
     </div>
     <div className="ops-project-list">
-      {!loading && projects.length > 0 && !sections.length && <p className="ops-muted">没有匹配的项目</p>}
+      {!loading && projects.length > 0 && !sections.length && <p className="ops-muted">{tr("没有匹配的项目", "No matching projects")}</p>}
       {sections.map(([name, items]) => <section key={name}>
         <h2>{name} <small>{items.length}</small></h2>
         {items.map(item => {
@@ -85,7 +86,7 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
           const matchedPlan = matchesById.get(item.id)?.planName;
           return <Button variant="plain" key={item.id} aria-current={item.id === selected ? "true" : undefined} onClick={() => select(item.id)}>
             <ProjectIcon project={item} small />
-            <span><strong>{item.name}</strong><small>{matchedPlan ? "方案 · " + matchedPlan : label + " · " + STATE_LABELS[state]}</small></span>
+            <span><strong>{item.name}</strong><small>{matchedPlan ? tr("方案 · ", "Plan · ") + matchedPlan : label + " · " + STATE_LABELS[state]}</small></span>
             <i aria-hidden="true" className={"ops-dot " + state}/>
           </Button>;
         })}

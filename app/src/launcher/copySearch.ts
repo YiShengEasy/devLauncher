@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import type { LauncherActionRecord } from "./actionIndex";
 
@@ -10,8 +11,8 @@ interface ClipboardMatch {
 }
 
 export function clipboardTerms(term: string) {
-  const favoritesOnly = /^收藏(?:[：:\s]|$)/.test(term);
-  return { favoritesOnly, query: favoritesOnly ? term.replace(/^收藏[：:\s]*/, "") : term };
+  const favoritesOnly = /^(?:收藏(?:[：:\s]|$)|favorites:)/i.test(term);
+  return { favoritesOnly, query: favoritesOnly ? term.replace(/^(?:收藏|favorites:)[：:\s]*/i, "") : term };
 }
 
 export async function searchClipboard(term: string): Promise<LauncherActionRecord[]> {
@@ -19,7 +20,7 @@ export async function searchClipboard(term: string): Promise<LauncherActionRecor
   return matches.map(match => ({
     id: "clipboard:" + match.id, clipboardId: match.id, source: "clipboard", actionKind: "copy-entry",
     title: match.note || match.title,
-    subtitle: [match.favorite ? "收藏" : "历史", match.kind, match.note && match.title].filter(Boolean).join(" · "),
+    subtitle: [match.favorite ? tr("收藏", "Favorite") : tr("历史", "History"), match.kind, match.note && match.title].filter(Boolean).join(" · "),
     keywords: [], favorite: match.favorite,
   }));
 }

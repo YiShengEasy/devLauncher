@@ -1,3 +1,4 @@
+import { locale, syncPassiveLocale } from "./i18n";
 import ReactDOM from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { BUILTIN_REGISTRY } from "./builtins/_registry";
@@ -14,12 +15,20 @@ const PetEntryApp = lazy(() => import("./entry/PetEntryApp").then(m => ({ defaul
 const UiAuditPreviewApp = lazy(() => import("./entry/UiAuditPreviewApp").then(m => ({ default: m.UiAuditPreviewApp })));
 const BrowserPreviewApp = lazy(() => import("./entry/BrowserPreviewApp").then(m => ({ default: m.BrowserPreviewApp })));
 
+document.documentElement.lang = locale === "en" ? "en" : "zh-CN";
+
 const params = new URLSearchParams(window.location.search);
 const entry = params.get("entry");
 const preview = params.get("preview");
 const view = entry === "operations" || preview === "operations" ? "operations" : params.get("view");
 const plugin = view ? BUILTIN_REGISTRY.find((item) => item.manifest.id === view) : null;
 const isTauriRuntime = Boolean((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
+
+if (entry === "island" || entry === "pet") syncPassiveLocale();
+
+if (isTauriRuntime && !entry && !view && !preview) {
+  void import("@tauri-apps/api/event").then(({ emit }) => emit("interface-language", locale === "en"));
+}
 
 function RoutedApp() {
   if (preview === "ui-audit") return <UiAuditPreviewApp />;

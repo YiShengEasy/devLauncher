@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { Button } from "@/components/ui/controls";
 import {
   forwardRef,
@@ -128,8 +129,8 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
     useImperativeHandle(ref, () => ({
       run(command: string, title?: string) {
         const projectRoot = cwdRef.current.trim();
-        if (!projectRoot) return Promise.reject(new Error("请先选择项目目录"));
-        const tab = makeTab(projectRoot, title?.trim() || `终端 ${tabsRef.current.length + 1}`);
+        if (!projectRoot) return Promise.reject(new Error(trUi("请先选择项目目录", "Choose a project folder first")));
+        const tab = makeTab(projectRoot, title?.trim() || trUi(`终端 ${tabsRef.current.length + 1}`, `Terminal ${tabsRef.current.length + 1}`));
         return new Promise<void>((resolve, reject) => {
           pendingRunsRef.current.set(tab.sessionId, { command, resolve, reject });
           setTabs((current) => [...current, tab]);
@@ -143,7 +144,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
 
     useEffect(() => () => {
       for (const [sessionId, pending] of pendingRunsRef.current) {
-        pending.reject(new Error("项目已切换，任务未执行"));
+        pending.reject(new Error(trUi("项目已切换，任务未执行", "Project changed. Task canceled.")));
         pendingRunsRef.current.delete(sessionId);
       }
     }, [cwd, newSessionRequest, launch]);
@@ -159,11 +160,11 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
         .map<ProjectTerminalTab>((session, index) => ({
           ...session,
           restored: true,
-          title: session.title || `终端 ${index + 1}`,
+          title: session.title || trUi(`终端 ${index + 1}`, `Terminal ${index + 1}`),
         }));
-      const fresh = newSessionRequest === undefined ? undefined : makeTab(projectRoot, launch?.title ?? `终端 ${stored.length + 1}`);
+      const fresh = newSessionRequest === undefined ? undefined : makeTab(projectRoot, launch?.title ?? trUi(`终端 ${stored.length + 1}`, `Terminal ${stored.length + 1}`));
       if (fresh && launch) launchSpecs.current.set(fresh.sessionId, launch.spec);
-      const nextTabs = fresh ? [...stored, fresh] : stored.length || taskMode ? stored : [makeTab(projectRoot, "终端 1")];
+      const nextTabs = fresh ? [...stored, fresh] : stored.length || taskMode ? stored : [makeTab(projectRoot, trUi("终端 1", "Terminal 1"))];
       setTabs(nextTabs);
       setActiveSessionId(fresh?.sessionId ?? nextTabs[0]?.sessionId ?? null);
     }, [cwd, newSessionRequest, launch, taskMode]);
@@ -296,8 +297,8 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             exited = true;
             forgetSession(tab.cwd, tab.sessionId);
             setTerminalReady(false);
-            failPendingRun(new Error("终端进程在任务执行前退出"));
-            terminal.write("\r\n\x1b[90m[终端进程已退出]\x1b[0m\r\n");
+            failPendingRun(new Error(trUi("终端进程在任务执行前退出", "Terminal exited before the task ran")));
+            terminal.write(trUi("\r\n\u001b[90m[终端进程已退出]\u001b[0m\r\n", "\r\n\u001b[90m[Terminal exited]\u001b[0m\r\n"));
           }),
         ]);
         if (disposed || sessionIdRef.current !== tab.sessionId) {
@@ -372,7 +373,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
               return;
             }
             setTerminalReady(false);
-            failPendingRun(new Error("终端会话已结束，请新建标签后重试"));
+            failPendingRun(new Error(trUi("终端会话已结束，请新建标签后重试", "Session ended. Open a new tab and retry.")));
             return;
           }
 
@@ -410,14 +411,14 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
           failPendingRun(error);
           if (!disposed) {
             setTerminalReady(false);
-            terminal.write(`\r\n\x1b[31m[终端启动失败] ${String(error)}\x1b[0m\r\n`);
+            terminal.write(trUi(`\r\n\x1b[31m[终端启动失败] ${String(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Terminal startup failed] ${String(error)}\x1b[0m\r\n`));
           }
         }
       })();
 
       return () => {
         disposed = true;
-        rejectPendingRun(tab.sessionId, new Error("终端已切换，任务发送已取消"));
+        rejectPendingRun(tab.sessionId, new Error(trUi("终端已切换，任务发送已取消", "Terminal changed. Send canceled.")));
         readyRef.current = false;
         setReady(false);
         setStarting(false);
@@ -434,7 +435,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
     const addTerminalTab = () => {
       const projectRoot = cwd.trim();
       if (!projectRoot) return;
-      const tab = makeTab(projectRoot, `终端 ${tabs.length + 1}`);
+      const tab = makeTab(projectRoot, trUi(`终端 ${tabs.length + 1}`, `Terminal ${tabs.length + 1}`));
       setTabs((current) => [...current, tab]);
       setActiveSessionId(tab.sessionId);
     };
@@ -442,18 +443,18 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
     const closeTerminalTab = async (sessionId: string) => {
       const target = tabsRef.current.find((tab) => tab.sessionId === sessionId);
       if (!target) return;
-      rejectPendingRun(sessionId, new Error("终端标签已关闭，任务未执行"));
+      rejectPendingRun(sessionId, new Error(trUi("终端标签已关闭，任务未执行", "Tab closed. Task canceled.")));
       try {
         await invoke("terminal_kill", { sessionId });
       } catch (error) {
-        terminalRef.current?.write(`\r\n[关闭终端失败] ${String(error)}\r\n`);
+        terminalRef.current?.write(trUi(`\r\n[关闭终端失败] ${String(error)}\r\n`, `\r\n[Close failed] ${String(error)}\r\n`));
         return;
       }
       forgetSession(target.cwd, sessionId);
 
       let remaining = tabsRef.current.filter((tab) => tab.sessionId !== sessionId);
       if (!taskMode && !remaining.length && cwdRef.current.trim()) {
-        remaining = [makeTab(cwdRef.current.trim(), "终端 1")];
+        remaining = [makeTab(cwdRef.current.trim(), trUi("终端 1", "Terminal 1"))];
       }
       setTabs(remaining);
       if (activeSessionId === sessionId) {
@@ -474,46 +475,46 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       } catch (error) {
         setClearing(false);
         terminalRef.current?.write(
-          `\r\n\x1b[31m[清空终端失败] ${String(error)}\x1b[0m\r\n`,
+          trUi(`\r\n\x1b[31m[清空终端失败] ${String(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Clear failed] ${String(error)}\x1b[0m\r\n`),
         );
       }
     };
 
     return (
-      <section className="projecttasks-terminal" aria-label="项目终端">
+      <section className="projecttasks-terminal" aria-label={trUi("项目终端", "Project terminal")}>
         <header className="projecttasks-terminal-header">
           <div className="projecttasks-terminal-title">
             <span className="projecttasks-terminal-status" data-ready={ready} />
-            <strong>终端</strong>
-            <span title={cwd}>{cwd || "未选择项目"}</span>
+            <strong>{trUi("终端", "Terminal")}</strong>
+            <span title={cwd}>{cwd || trUi("未选择项目", "No project")}</span>
           </div>
           <div className="projecttasks-terminal-controls">
             {taskMode && <Button variant="danger" density="compact" type="button"
-              title="向当前终端发送 Ctrl+C" disabled={!activeSessionId || !ready}
+              title={trUi("向当前终端发送 Ctrl+C", "Send Ctrl+C to terminal")} disabled={!activeSessionId || !ready}
               onClick={() => void invoke("terminal_write", { sessionId: activeSessionId, data: toBase64("\x03") })
-                .catch(error => terminalRef.current?.write(`\r\n[中断失败] ${String(error)}\r\n`))}>
-              停止任务
+                .catch(error => terminalRef.current?.write(trUi(`\r\n[中断失败] ${String(error)}\r\n`, `\r\n[Interrupt failed] ${String(error)}\r\n`)))}>
+              {trUi("停止任务", "Stop task")}
             </Button>}
             <Button variant="ghost" density="compact"
               type="button"
               onClick={() => void clearActiveTerminal()}
               disabled={!activeSessionId || starting || clearing}
             >
-              {clearing ? "清空中" : "清空"}
+              {clearing ? trUi("清空中", "Clearing") : trUi("清空", "Clear")}
             </Button>
             <Button variant="ghost" density="compact"
               type="button"
               className="projecttasks-terminal-icon-button"
               onClick={addTerminalTab}
               disabled={!cwd.trim() || starting}
-              title="新建终端标签"
-              aria-label="新建终端标签"
+              title={trUi("新建终端标签", "New tab")}
+              aria-label={trUi("新建终端标签", "New tab")}
             >
               <AddIcon size={13} decorative />
             </Button>
           </div>
         </header>
-        <div className="projecttasks-terminal-tabs" role="tablist" aria-label="终端标签">
+        <div className="projecttasks-terminal-tabs" role="tablist" aria-label={trUi("终端标签", "Terminal tabs")}>
           {tabs.map((tab) => (
             <div
               key={tab.sessionId}
@@ -535,19 +536,19 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
                 type="button"
                 className="projecttasks-terminal-tab-close"
                 onClick={() => void closeTerminalTab(tab.sessionId)}
-                title={`关闭 ${tab.title}`}
-                aria-label={`关闭 ${tab.title}`}
+                title={trUi(`关闭 ${tab.title}`, `Close ${tab.title}`)}
+                aria-label={trUi(`关闭 ${tab.title}`, `Close ${tab.title}`)}
               >
                 <CloseIcon size={10} decorative />
               </Button>
             </div>
           ))}
-          {!tabs.length && <span className="projecttasks-terminal-tabs-empty">未选择项目</span>}
+          {!tabs.length && <span className="projecttasks-terminal-tabs-empty">{trUi("未选择项目", "No project")}</span>}
         </div>
         <div
           ref={containerRef}
           className="projecttasks-terminal-body"
-          aria-label={activeTab ? `${activeTab.title} 输出` : "终端输出"}
+          aria-label={activeTab ? trUi(`${activeTab.title} 输出`, `${activeTab.title} output`) : trUi("终端输出", "Terminal output")}
         />
       </section>
     );

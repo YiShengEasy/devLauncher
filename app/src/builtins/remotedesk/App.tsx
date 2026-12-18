@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import React, { useEffect, useState, useRef } from "react";
 import { isMacPlatform } from "@/platform/shortcuts";
 import { DependencyHelp } from "@/components/DependencyHelp";
@@ -114,9 +115,9 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
   async function handleDelete(id: string) {
     const p = profiles.find(x => x.id === id);
     const confirmed = await confirmAction({
-      title: "删除远程桌面连接",
-      message: `将删除“${p?.name || p?.host || "未命名"}”及其保存的连接密码。`,
-      confirmLabel: "删除连接",
+      title: trUi("删除远程桌面连接", "Delete RDP connection"),
+      message: trUi(`将删除“${p?.name || p?.host || "未命名"}”及其保存的连接密码。`, `Delete “${p?.name || p?.host || "Untitled"}” and its saved password?`),
+      confirmLabel: trUi("删除连接", "Delete connection"),
     });
     if (!confirmed) return;
     if (p?.has_password) {
@@ -132,7 +133,7 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
     setMsg("");
     try {
       const result = await invoke<RdpLaunchResult>("launch_rdp", { id });
-      setMsg("已启动 " + clientLabel(result.client));
+      setMsg(trUi("已启动 ", "Started ") + clientLabel(result.client));
     } catch (e) {
       setMsg(String(e));
     }
@@ -148,12 +149,12 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
     return (
       <div className="rd-stack">
         <div style={{ fontSize: 14, fontWeight: 600, color: "var(--dl-text)", marginBottom: 4 }}>
-          {isNew ? "新建 RDP 连接" : "编辑连接"}
+          {isNew ? trUi("新建 RDP 连接", "New RDP connection") : trUi("编辑连接", "Edit connection")}
         </div>
         {(["name", "host", "username"] as const).map(field => (
           <div key={field} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <label htmlFor={`rdp-${field}`} style={fieldLabelStyle}>
-              {field === "name" ? "连接名称" : field === "host" ? "主机地址" : "用户名"}
+              {field === "name" ? trUi("连接名称", "Connection name") : field === "host" ? trUi("主机地址", "Host") : trUi("用户名", "Username")}
             </label>
             <Input
               id={`rdp-${field}`}
@@ -176,20 +177,20 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
           </div>
           <div style={{ flex: 2, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
             <label htmlFor="rdp-password" style={fieldLabelStyle}>
-              密码 {editing.has_password ? "(已存储，留空不修改)" : ""}
+              {trUi("密码", "Password")} {editing.has_password ? trUi("(已存储，留空不修改)", "(saved, leave blank to keep)") : ""}
             </label>
             <Input
               id="rdp-password"
               type="password"
               value={password}
-              placeholder={editing.has_password ? "留空不修改" : "可选"}
+              placeholder={editing.has_password ? trUi("留空不修改", "Leave blank to keep") : trUi("可选", "Optional")}
               onChange={e => setPassword(e.target.value)}
               style={{ width: "100%" }}
             />
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label htmlFor="rdp-client" style={fieldLabelStyle}>连接客户端</label>
+          <label htmlFor="rdp-client" style={fieldLabelStyle}>{trUi("连接客户端", "Client")}</label>
           <Select
             id="rdp-client"
             value={editing.client_mode}
@@ -199,14 +200,14 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
             })}
             style={{ width: "100%" }}
           >
-            <option value="auto">自动选择</option>
-            <option value="system">系统 RDP</option>
+            <option value="auto">{trUi("自动选择", "Automatic")}</option>
+            <option value="system">{trUi("系统 RDP", "System RDP")}</option>
             <option value="free_rdp">FreeRDP</option>
           </Select>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-          <Button onClick={handleSave} variant="primary">保存</Button>
-          <Button onClick={() => setEditing(null)}>取消</Button>
+          <Button onClick={handleSave} variant="primary">{trUi("保存", "Save")}</Button>
+          <Button onClick={() => setEditing(null)}>{trUi("取消", "Cancel")}</Button>
         </div>
       </div>
     );
@@ -216,20 +217,20 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
     <div className="rd-stack">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontSize: 12, color: "var(--dl-muted)" }}>
-          {profiles.length} 个 RDP 连接
+          {profiles.length} {trUi("个 RDP 连接", " RDP connections")}
         </span>
-        <Button onClick={startNew} variant="primary">+ 新建</Button>
+        <Button onClick={startNew} variant="primary">{trUi("+ 新建", "+ New")}</Button>
       </div>
 
       {rdpCaps && !rdpCaps.recommendedClient && (
         <div style={{ color: "var(--dl-warning)", fontSize: 12, lineHeight: 1.6 }}>
-          未检测到 RDP 客户端。安装 FreeRDP 后即可从此处连接。 <DependencyHelp id="freerdp" />
+          {trUi("未检测到 RDP 客户端。安装 FreeRDP 后即可从此处连接。", "No RDP client detected. Install FreeRDP to connect.")} <DependencyHelp id="freerdp" />
         </div>
       )}
 
       {profiles.length === 0 && (
         <div style={{ textAlign: "center", color: "var(--dl-muted)", fontSize: 13, padding: "24px 0" }}>
-          暂无 RDP 连接，点击「新建」添加
+          {trUi("暂无 RDP 连接，点击「新建」添加", "Click New to add an RDP connection.")}
         </div>
       )}
 
@@ -252,10 +253,10 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
               disabled={launching === p.id}
               variant="primary" density="compact"
             >
-              {launching === p.id ? "启动中…" : "连接"}
+              {launching === p.id ? trUi("启动中…", "Starting…") : trUi("连接", "Connect")}
             </Button>
-            <Button onClick={() => startEdit(p)} density="compact">编辑</Button>
-            <Button onClick={() => handleDelete(p.id)} variant="danger" density="compact">删除</Button>
+            <Button onClick={() => startEdit(p)} density="compact">{trUi("编辑", "Edit")}</Button>
+            <Button onClick={() => handleDelete(p.id)} variant="danger" density="compact">{trUi("删除", "Delete")}</Button>
           </div>
         </div>
         ))}
@@ -362,7 +363,7 @@ function RdpTab({ active }: { active: boolean }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--dl-text)" }}>
-              RDP 当前桌面
+              {trUi("RDP 当前桌面", "RDP desktop")}
             </div>
             <div style={{ marginTop: 2, fontSize: 11, color: "var(--dl-muted)" }}>
               {desktopLabel(rdpStatus.desktopSession || rdpCaps?.desktopSession || "unknown")}
@@ -376,7 +377,7 @@ function RdpTab({ active }: { active: boolean }) {
             color: rdpStatus.running ? "var(--dl-success)" : "var(--dl-muted)",
             fontSize: 10,
           }}>
-            {rdpStatus.running ? "运行中" : backendLabel(rdpCaps?.recommendedHost ?? null)}
+            {rdpStatus.running ? trUi("运行中", "Running") : backendLabel(rdpCaps?.recommendedHost ?? null)}
           </span>
         </div>
 
@@ -386,11 +387,11 @@ function RdpTab({ active }: { active: boolean }) {
             disabled={rdpStarting || !rdpCaps?.recommendedHost}
             variant="primary" density="large" style={{ width: "100%" }}
           >
-            {rdpStarting ? "启动中…" : "开启 RDP 主机"}
+            {rdpStarting ? trUi("启动中…", "Starting…") : trUi("开启 RDP 主机", "Start RDP host")}
           </Button>
         ) : (
           <Button onClick={handleRdpStop} disabled={rdpStarting} variant="danger" density="large" style={{ width: "100%" }}>
-            停止 RDP 主机
+            {trUi("停止 RDP 主机", "Stop RDP host")}
           </Button>
         )}
 
@@ -403,18 +404,18 @@ function RdpTab({ active }: { active: boolean }) {
 
         {rdpStatus.running && rdpStatus.address && rdpStatus.port && (
           <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-            <InfoRow label="RDP 地址" value={rdpStatus.address + ":" + rdpStatus.port} copy />
+            <InfoRow label={trUi("RDP 地址", "RDP address")} value={rdpStatus.address + ":" + rdpStatus.port} copy />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <InfoRow label="主机后端" value={backendLabel(rdpStatus.backend)} />
+              <InfoRow label={trUi("主机后端", "Host backend")} value={backendLabel(rdpStatus.backend)} />
               <InfoRow
-                label="连接安全"
-                value={(rdpStatus.tls ? "TLS" : "无 TLS") + " · " + (rdpStatus.nla ? "NLA" : "无 NLA")}
+                label={trUi("连接安全", "Security")}
+                value={(rdpStatus.tls ? "TLS" : trUi("无 TLS", "No TLS")) + " · " + (rdpStatus.nla ? "NLA" : trUi("无 NLA", "No NLA"))}
               />
             </div>
             {rdpCredentials && (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <InfoRow label="临时用户名" value={rdpCredentials.username} copy />
-                <InfoRow label="临时密码" value={rdpCredentials.password} copy />
+                <InfoRow label={trUi("临时用户名", "Temporary user")} value={rdpCredentials.username} copy />
+                <InfoRow label={trUi("临时密码", "Temporary password")} value={rdpCredentials.password} copy />
               </div>
             )}
           </div>
@@ -430,7 +431,7 @@ function InfoRow({ label, value, copy }: { label: string; value: string; copy?: 
       <div className="rd-muted">{label}</div>
       <div className="rd-value">
         <code>{value}</code>
-        {copy && <CopyButton value={value} label={"复制" + label} />}
+        {copy && <CopyButton value={value} label={trUi("复制", "Copy") + label} />}
       </div>
     </div>
   );
@@ -464,8 +465,8 @@ export function RemoteDeskApp() {
   }, []);
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "host", label: "共享本机" },
-    { id: "connect", label: "连接电脑" },
+    { id: "host", label: trUi("共享本机", "Share desktop") },
+    { id: "connect", label: trUi("连接电脑", "Connect to PC") },
     { id: "rdp", label: "RDP" },
   ];
 
@@ -483,20 +484,20 @@ export function RemoteDeskApp() {
   return (
     <div ref={rootRef} className="glass rd-window">
       <header className="rd-titlebar" data-tauri-drag-region>
-        <h1 data-tauri-drag-region><ThemedIcon kind="remotedesk" size={17} classic={<Monitor size={17} aria-hidden />} />远程桌面</h1>
+        <h1 data-tauri-drag-region><ThemedIcon kind="remotedesk" size={17} classic={<Monitor size={17} aria-hidden />} />{trUi("远程桌面", "Remote Desktop")}</h1>
         {browser.host?.running && (
           <Button variant="ghost" density="compact" className="rd-running" onClick={() => setTab("host")}>
-            <span aria-hidden />共享中 · {browser.host.connections} 台已连接
+            <span aria-hidden />{trUi("共享中 ·", "Sharing ·")} {browser.host.connections} {trUi("台已连接", " connected")}
           </Button>
         )}
         <MacWindowControls
           onClose={() => getCurrentWindow().hide()}
           onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide())}
-          closeTitle={browser.host?.running ? "隐藏窗口并继续共享" : "关闭远程桌面"}
-          minimizeTitle="最小化远程桌面"
+          closeTitle={browser.host?.running ? trUi("隐藏窗口并继续共享", "Hide window and keep sharing") : trUi("关闭远程桌面", "Close Remote Desktop")}
+          minimizeTitle={trUi("最小化远程桌面", "Minimize Remote Desktop")}
         />
       </header>
-      <nav className="rd-tabs" aria-label="远程桌面">
+      <nav className="rd-tabs" aria-label={trUi("远程桌面", "Remote Desktop")}>
         {tabs.map(t => (
           <Button
             key={t.id}

@@ -1,6 +1,13 @@
 //! Each viewer owns one capture history. Consume packets in order, and
 //! construct a fresh Capture after reconnecting or dropping a packet.
+#[cfg(not(target_os = "macos"))]
 use screenshots::Screen;
+
+#[cfg(target_os = "macos")]
+pub(super) struct Screen {
+    id: u32,
+    pub(super) display_info: super::input::Bounds,
+}
 
 pub(super) fn primary_screen() -> Result<Screen, String> {
     #[cfg(target_os = "macos")]
@@ -9,7 +16,35 @@ pub(super) fn primary_screen() -> Result<Screen, String> {
         if !access.preflight() && (cfg!(test) || !access.request()) {
             return Err("请在系统设置 → 隐私与安全性 → 屏幕与系统录音中允许 DevLauncher 录屏，然后重启应用。".into());
         }
+        use core_graphics::display::CGDisplay;
+        // The controller uses logical points, independent of Retina capture resolution.
+        CGDisplay::active_displays()
+            .map_err(|e| format!("无法获取显示器列表：{e:?}"))?
+            .into_iter()
+            .map(CGDisplay::new)
+            .filter_map(|display| {
+                let bounds = display.bounds();
+                let display_info = super::input::Bounds {
+                    x: bounds.origin.x as i32,
+                    y: bounds.origin.y as i32,
+                    width: bounds.size.width as u32,
+                    height: bounds.size.height as u32,
+                };
+                (display_info.width > 0 && display_info.height > 0).then(|| {
+                    (
+                        display.is_main(),
+                        Screen {
+                            id: display.id,
+                            display_info,
+                        },
+                    )
+                })
+            })
+            .min_by_key(|(primary, _)| !*primary)
+            .map(|(_, screen)| screen)
+            .ok_or_else(|| "未找到可用显示器".to_string())
     }
+    #[cfg(not(target_os = "macos"))]
     Screen::all()
         .map_err(|e| format!("无法获取显示器列表：{e}"))?
         .into_iter()
@@ -267,7 +302,7 @@ mod macos {
             spare: Option<Self>,
         ) -> Result<Self, String> {
             let info = screen.display_info;
-            let display = CGDisplay::new(info.id);
+            let display = CGDisplay::new(screen.id);
             if !display.is_active() {
                 return Err("显示器已断开，请重新开启共享".into());
             }

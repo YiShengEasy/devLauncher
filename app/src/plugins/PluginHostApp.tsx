@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -23,7 +24,7 @@ export function PluginHostApp() {
 
   useEffect(() => {
     if (!pluginId || !actionId) {
-      setError("缺少插件参数。");
+      setError(tr("缺少插件参数。", "Missing plugin parameters."));
       return;
     }
 
@@ -53,7 +54,7 @@ export function PluginHostApp() {
         fontFamily: "var(--dl-font)",
       }}>
         <div style={{ maxWidth: 520, padding: 24 }}>
-          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>插件无法打开</div>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>{tr("插件无法打开", "Cannot open plugin")}</div>
           <div style={{ fontSize: 13, color: "var(--dl-muted)" }}>{error}</div>
         </div>
       </div>
@@ -99,7 +100,7 @@ export function PluginHostApp() {
         </div>
         <Button variant="plain"
           type="button"
-          aria-label="关闭插件窗口"
+          aria-label={tr("关闭插件窗口", "Close plugin")}
           onClick={closeWindow}
           style={{
             width: 28,

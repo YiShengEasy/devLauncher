@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -62,7 +63,7 @@ export function SearchEntryApp() {
         }).catch(reason => {
           if (!active) return;
           setAsyncResults({ query: asyncQuery, items: [] });
-          setError("剪贴记录加载失败 · " + String(reason));
+          setError(tr("剪贴记录加载失败 · ", "Clipboard unavailable · ") + String(reason));
         });
         return;
       }
@@ -73,7 +74,7 @@ export function SearchEntryApp() {
         setAsyncResults({ query: asyncQuery, items: files.map(f => ({
           id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
           title: f.name, subtitle: [
-            recent ? "使用 " + activityTime(f.used) : undefined, f.project, f.source, f.kind,
+            recent ? tr("使用 ", "Use ") + activityTime(f.used) : undefined, f.project, f.source, f.kind,
             recent ? undefined : new Date(f.created).toLocaleDateString(),
           ].filter(Boolean).join(" · "),
           keywords: [],
@@ -81,7 +82,7 @@ export function SearchEntryApp() {
       }).catch(reason => {
         if (!active) return;
         setAsyncResults({ query: asyncQuery, items: [] });
-        setError(`文件检索失败 · ${String(reason)}`);
+        setError(tr(`文件检索失败 · ${String(reason)}`, `File search failed · ${String(reason)}`));
       });
     }, (filter === "最近文件" || searchClipboardOnly) && !term ? 0 : 120);
     return () => { active = false; window.clearTimeout(timer); };
@@ -131,8 +132,8 @@ export function SearchEntryApp() {
           ...buildProjectActionRecords(projects, config), ...tools, ...buildPluginActionRecords(installed),
         ], bindings, loadRecentActions()));
         const missing = [keyboard, desktop, plugins].flatMap((result, i) =>
-          result.status === "rejected" ? ["键位", "项目", "插件"][i] : []);
-        setLoadError(missing.length ? `${missing.join("、")}加载失败` : "");
+          result.status === "rejected" ? [tr("键位", "Keys"), tr("项目", "Projects"), tr("插件", "Plugins")][i] : []);
+        setLoadError(missing.length ? tr(`${missing.join("、")}加载失败`, `Could not load ${missing.join("、")}`) : "");
         setLoading(false);
       });
     return () => { disposed = true; };
@@ -153,7 +154,7 @@ export function SearchEntryApp() {
       } catch (reason) {
         if (!disposed && historyFilter) {
           setHistory({ filter: historyFilter, items: [] });
-          setError(`读取${historyFilter}出错：${String(reason)}`);
+          setError(tr(`读取${historyFilter}出错：${String(reason)}`, `Could not read ${historyFilter}: ${String(reason)}`));
         }
       }
     }

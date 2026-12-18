@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useState, type WheelEvent } from "react";
 import { Button, Input } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
@@ -115,7 +116,7 @@ export function PinnedScreenshotApp() {
             {Math.round(scale * 100)}%
           </span>
           <Input
-            aria-label="透明度"
+            aria-label={trUi("透明度", "Opacity")}
             type="range"
             min={0.25}
             max={1}
@@ -125,8 +126,8 @@ export function PinnedScreenshotApp() {
             style={{ width: 72 }}
           />
           <Button
-            title="关闭"
-            aria-label="关闭贴图"
+            title={trUi("关闭", "Close")}
+            aria-label={trUi("关闭贴图", "Close pinned image")}
             density="compact"
             onClick={() => void appWindow.close()}
             style={{ width: 26, padding: 0 }}

@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -129,13 +130,13 @@ export function TerminalApp() {
         data-tauri-drag-region
       >
         <span style={{ fontSize: 12, color: "var(--dl-muted)", fontFamily: "var(--dl-font)" }}>
-          终端
+          {trUi("终端", "Terminal")}
         </span>
         <MacWindowControls
           onClose={() => getCurrentWindow().hide().catch(() => {})}
           onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
-          closeTitle="关闭终端 (Esc / Ctrl+W)"
-          minimizeTitle="最小化终端"
+          closeTitle={trUi("关闭终端 (Esc / Ctrl+W)", "Close terminal (Esc / Ctrl+W)")}
+          minimizeTitle={trUi("最小化终端", "Minimize terminal")}
         />
       </div>
 

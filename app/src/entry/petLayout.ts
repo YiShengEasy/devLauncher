@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { Action } from "@/types/actions";
 
 export type PetWindowSize = {
@@ -75,8 +76,8 @@ const keyboardPosition = getMenuItemPosition(90);
 
 export const PET_KEYBOARD_MENU_ITEM: PetMenuItem = {
   kind: "keyboard",
-  label: "键盘",
-  title: "切换到键盘模式",
+  label: tr("键盘", "Keyboard"),
+  title: tr("切换到键盘模式", "Switch to keyboard"),
   ...keyboardPosition,
   angle: 90,
   sector: 2,

@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, TextArea } from "@/components/ui/controls";
 import type { CSSProperties, ReactNode } from "react";
@@ -179,7 +180,7 @@ export function ScreenshotAiApp() {
     const { id, revision } = current;
     void loadScreenshot(id).then(item => {
       if (active && item) setOriginal({ id, revision, data: item.data });
-    }).catch(() => { if (active) setStatus("读取截图失败，请重新打开报告"); });
+    }).catch(() => { if (active) setStatus(trUi("读取截图失败，请重新打开报告", "Reopen report to load screenshot")); });
     return () => { active = false; };
   }, [current?.id, current?.revision]);
 
@@ -204,7 +205,7 @@ export function ScreenshotAiApp() {
       const token = ++generation;
       const loaded = await loadScreenshots().catch(() => null);
       if (generation !== token || pendingWrites.current) return;
-      if (!loaded) { setStatus("读取截图历史失败，请重新打开报告"); return; }
+      if (!loaded) { setStatus(trUi("读取截图历史失败，请重新打开报告", "Reopen report to load history")); return; }
       setItems(loaded);
       setSelectedId((current) => current && loaded.some((item) => item.id === current) ? current : loaded[0]?.id ?? null);
     };
@@ -278,7 +279,7 @@ export function ScreenshotAiApp() {
     setItems(nextItems);
     pendingWrites.current++;
     void updateScreenshot(selected.id, { annotations: next })
-      .catch(() => setStatus("保存标注失败，请检查可用空间"))
+      .catch(() => setStatus(trUi("保存标注失败，请检查可用空间", "Check storage and retry")))
       .finally(() => { pendingWrites.current--; });
   }
 
@@ -296,23 +297,23 @@ export function ScreenshotAiApp() {
 
   async function deleteItem(id: string) {
     const confirmed = await confirmAction({
-      title: "删除截图",
-      message: "将删除这张截图及其全部编号备注。此操作无法撤销。",
-      confirmLabel: "删除截图",
+      title: trUi("删除截图", "Delete screenshot"),
+      message: trUi("将删除这张截图及其全部编号备注。此操作无法撤销。", "Permanently delete this screenshot and all notes?"),
+      confirmLabel: trUi("删除截图", "Delete screenshot"),
     });
     if (!confirmed) return;
-    await deleteScreenshot(id).catch(() => setStatus("删除截图失败，请重试"));
+    await deleteScreenshot(id).catch(() => setStatus(trUi("删除截图失败，请重试", "Delete failed. Retry.")));
   }
 
   async function clearItems() {
     if (items.length === 0) return;
     const confirmed = await confirmAction({
-      title: "清空所有截图",
-      message: `将删除当前保存的 ${items.length} 张截图及其编号备注。此操作无法撤销。`,
-      confirmLabel: "全部清空",
+      title: trUi("清空所有截图", "Clear screenshots"),
+      message: trUi(`将删除当前保存的 ${items.length} 张截图及其编号备注。此操作无法撤销。`, `Permanently delete ${items.length} screenshots and their notes?`),
+      confirmLabel: trUi("全部清空", "Clear all"),
     });
     if (!confirmed) return;
-    await clearScreenshots().catch(() => setStatus("清空截图失败，请重试"));
+    await clearScreenshots().catch(() => setStatus(trUi("清空截图失败，请重试", "Clear failed. Retry.")));
   }
 
   async function editSelectedScreenshot() {
@@ -327,7 +328,7 @@ export function ScreenshotAiApp() {
       setPendingScreenshotEdit(selected);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      setEditorError(reason || "无法打开截图编辑器，请重试");
+      setEditorError(reason || trUi("无法打开截图编辑器，请重试", "Cannot open editor. Retry."));
     } finally {
       editInFlight.current = false;
       setOpeningEditor(false);
@@ -342,7 +343,7 @@ export function ScreenshotAiApp() {
 
   async function copyAnnotatedImage() {
     if (!selected) {
-      setStatus("没有可标注截图");
+      setStatus(trUi("没有可标注截图", "No screenshot"));
       return;
     }
     const image = await decodeImage(selected);
@@ -360,27 +361,27 @@ export function ScreenshotAiApp() {
     const dataUrl = canvas.toDataURL("image/png");
     await invoke("set_clipboard_image", { data: dataUrl.split(",")[1] });
     setCopied("image");
-    setStatus("已复制标注图");
+    setStatus(trUi("已复制标注图", "Annotated image copied"));
     window.setTimeout(() => setCopied("none"), 1400);
   }
 
   async function recognizeSelectedScreenshotText() {
     if (!selected) {
-      setStatus("没有可识别的截图");
+      setStatus(trUi("没有可识别的截图", "No screenshot"));
       return;
     }
 
     setRecognizingText(true);
-    setStatus("正在识别截图文字...");
+    setStatus(trUi("正在识别截图文字...", "Reading text…"));
     try {
       const text = (await invoke<string>("ocr_recognize_image", { data: selected.data })).trim();
       if (!text) {
-        setStatus("未识别到文字");
+        setStatus(trUi("未识别到文字", "No text found"));
         return;
       }
 
       setOperation((current) => current ? `${current}\n\nOCR:\n${text}` : `OCR:\n${text}`);
-      setStatus("已识别截图文字并附加到当前操作");
+      setStatus(trUi("已识别截图文字并附加到当前操作", "Text added to current action"));
     } catch (error) {
       setStatus(String(error));
     } finally {
@@ -396,14 +397,14 @@ export function ScreenshotAiApp() {
     <div ref={rootRef} className="glass" style={{ width: "100vw", height: "100vh", display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 14, color: "var(--dl-text)" }}>
       <div data-tauri-drag-region style={{ height: 54, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 14px 0 16px", borderBottom: "1px solid var(--dl-border)", flexShrink: 0 }}>
         <div data-tauri-drag-region style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 750, letterSpacing: 0 }}>截图问题报告</div>
-          <div style={{ ...mutedStyle, marginTop: 3 }}>{items.length} 张截图 · {annotations.length} 条标注</div>
+          <div style={{ fontSize: 14, fontWeight: 750, letterSpacing: 0 }}>{trUi("截图问题报告", "Screenshot Report")}</div>
+          <div style={{ ...mutedStyle, marginTop: 3 }}>{items.length} {trUi("张截图 ·", " screenshots ·")} {annotations.length} {trUi("条标注", " notes")}</div>
         </div>
         <MacWindowControls
           onClose={() => getCurrentWindow().hide().catch(() => {})}
           onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
-          closeTitle="关闭截图报告"
-          minimizeTitle="最小化截图报告"
+          closeTitle={trUi("关闭截图报告", "Close report")}
+          minimizeTitle={trUi("最小化截图报告", "Minimize report")}
         />
       </div>
 
@@ -411,14 +412,14 @@ export function ScreenshotAiApp() {
         <section style={{ ...panelStyle, gridRow: "1 / span 2", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ padding: "10px 10px 8px", borderBottom: "1px solid var(--dl-border)" }}>
             <SectionHeader
-              title="截图列表"
+              title={trUi("截图列表", "Screenshots")}
               meta={selected ? `${selectedIndex}/${items.length}` : undefined}
-              action={<Button onClick={clearItems} disabled={items.length === 0} density="compact" variant="danger">清空</Button>}
+              action={<Button onClick={clearItems} disabled={items.length === 0} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
             />
           </div>
           <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, padding: 8 }}>
             {items.length === 0 && (
-              <div style={{ ...mutedStyle, lineHeight: 1.7, padding: 10 }}>暂无截图</div>
+              <div style={{ ...mutedStyle, lineHeight: 1.7, padding: 10 }}>{trUi("暂无截图", "No screenshots")}</div>
             )}
             <div ref={screenshotListRef} className="motion-list" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {items.map((item) => {
@@ -448,12 +449,12 @@ export function ScreenshotAiApp() {
                       </div>
                     </Button>
                     <Button
-                      title="删除截图"
+                      title={trUi("删除截图", "Delete screenshot")}
                       onClick={(event) => {
                         event.stopPropagation();
                         deleteItem(item.id);
                       }}
-                      aria-label={`删除截图 ${item.title}`}
+                      aria-label={trUi(`删除截图 ${item.title}`, `Delete ${item.title}`)}
                       variant="danger"
                       density="compact"
                       style={{ position: "absolute", right: 7, top: 21, width: 26, padding: 0 }}
@@ -470,15 +471,15 @@ export function ScreenshotAiApp() {
         <section style={{ ...panelStyle, gridColumn: 2, gridRow: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid var(--dl-border)" }}>
               <SectionHeader
-                title="截图预览"
-                meta={selected ? `${selected.width} x ${selected.height} · ${visibleAnnotations.length} 个编号` : undefined}
+                title={trUi("截图预览", "Screenshot preview")}
+                meta={selected ? trUi(`${selected.width} x ${selected.height} · ${visibleAnnotations.length} 个编号`, `${selected.width} x ${selected.height} · ${visibleAnnotations.length} markers`) : undefined}
                 action={
                   <>
                     <span style={mutedStyle}>{zoom}%</span>
-                    <Input aria-label="缩放截图" type="range" min={50} max={220} step={10} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} style={{ width: 104 }} />
+                    <Input aria-label={trUi("缩放截图", "Zoom")} type="range" min={50} max={220} step={10} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} style={{ width: 104 }} />
                     <Button onClick={editSelectedScreenshot} disabled={!selected || openingEditor}
                       density="compact">
-                      {openingEditor ? "正在打开…" : "编辑"}
+                      {openingEditor ? trUi("正在打开…", "Opening…") : trUi("编辑", "Edit")}
                     </Button>
                   </>
                 }
@@ -493,49 +494,49 @@ export function ScreenshotAiApp() {
                     style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
                 </div>
               ) : (
-                <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dl-muted)", fontSize: 12 }}>暂无截图</div>
+                <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dl-muted)", fontSize: 12 }}>{trUi("暂无截图", "No screenshots")}</div>
               )}
             </div>
             <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid var(--dl-border)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "var(--dl-surface)" }}>
-              <Button onClick={copyAnnotatedImage} disabled={!selected} density="compact">{copied === "image" ? "已组合" : "组合标注"}</Button>
-              <Button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} density="compact">{recognizingText ? "识别中" : "识别截图文字"}</Button>
+              <Button onClick={copyAnnotatedImage} disabled={!selected} density="compact">{copied === "image" ? trUi("已组合", "Combined") : trUi("组合标注", "Combine notes")}</Button>
+              <Button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} density="compact">{recognizingText ? trUi("识别中", "Reading") : trUi("识别截图文字", "Extract text")}</Button>
             </div>
         </section>
 
         <section style={{ gridColumn: 2, gridRow: 2, display: "grid", gridTemplateColumns: "minmax(214px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0, overflow: "auto" }}>
           <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 9, overflow: "auto" }}>
-            <SectionHeader title="问题上下文" />
+            <SectionHeader title={trUi("问题上下文", "Context")} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-              <Input aria-label="应用" style={{ width: "100%" }} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder="应用" />
-              <Input aria-label="页面或窗口" style={{ width: "100%" }} value={page} onChange={(event) => setPage(event.target.value)} placeholder="页面/窗口" />
+              <Input aria-label={trUi("应用", "App")} style={{ width: "100%" }} value={appName} onChange={(event) => setAppName(event.target.value)} placeholder={trUi("应用", "App")} />
+              <Input aria-label={trUi("页面或窗口", "Page or window")} style={{ width: "100%" }} value={page} onChange={(event) => setPage(event.target.value)} placeholder={trUi("页面/窗口", "Page/window")} />
             </div>
-            <TextArea aria-label="当前操作" style={{ minHeight: 62, resize: "vertical" }} value={operation} onChange={(event) => setOperation(event.target.value)} placeholder="当前操作" />
-            <TextArea aria-label="期望效果" style={{ minHeight: 62, resize: "vertical" }} value={expected} onChange={(event) => setExpected(event.target.value)} placeholder="期望效果" />
+            <TextArea aria-label={trUi("当前操作", "Current action")} style={{ minHeight: 62, resize: "vertical" }} value={operation} onChange={(event) => setOperation(event.target.value)} placeholder={trUi("当前操作", "Current action")} />
+            <TextArea aria-label={trUi("期望效果", "Expected result")} style={{ minHeight: 62, resize: "vertical" }} value={expected} onChange={(event) => setExpected(event.target.value)} placeholder={trUi("期望效果", "Expected result")} />
           </div>
 
           <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 8, minHeight: 0, overflow: "hidden" }}>
             <SectionHeader
-              title="编号备注"
-              meta={`${annotations.length} 条`}
-              action={<Button onClick={() => setAnnotationsAndPersist([])} disabled={annotations.length === 0} density="compact" variant="danger">清空</Button>}
+              title={trUi("编号备注", "Notes")}
+              meta={trUi(`${annotations.length} 条`, `${annotations.length} notes`)}
+              action={<Button onClick={() => setAnnotationsAndPersist([])} disabled={annotations.length === 0} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
             />
             <div ref={annotationListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 7, paddingRight: 2 }}>
-              {annotations.length === 0 && <div style={{ ...mutedStyle, padding: "6px 2px" }}>暂无编号</div>}
+              {annotations.length === 0 && <div style={{ ...mutedStyle, padding: "6px 2px" }}>{trUi("暂无编号", "No markers")}</div>}
               {annotations.map((annotation) => (
                 <div key={annotation.id} style={{ display: "grid", gridTemplateColumns: "28px 78px minmax(0, 1fr) 28px", gap: 6, alignItems: "center" }}>
                   <div style={{ width: 24, height: 24, borderRadius: "50%", background: annotationColor(annotation), color: "#fff", textShadow: "0 1px 2px rgba(0,0,0,0.35)", fontSize: 12, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{annotation.id}</div>
                   <Select
                     value={annotation.tone}
                     onValueChange={value => updateAnnotationTone(annotation.id, value as MarkerTone)}
-                    aria-label={`编号 ${annotation.id} 类型`}
+                    aria-label={trUi(`编号 ${annotation.id} 类型`, `Marker ${annotation.id} type`)}
                     style={{ borderColor: annotationColor(annotation) }}
                   >
-                    <option value="problem">问题</option>
-                    <option value="expected">期望</option>
-                    <option value="focus">关注</option>
+                    <option value="problem">{trUi("问题", "Issue")}</option>
+                    <option value="expected">{trUi("期望", "Expected")}</option>
+                    <option value="focus">{trUi("关注", "Focus")}</option>
                   </Select>
-                  <TextArea rows={1} aria-label={`编号 ${annotation.id} 说明`} style={{ minHeight: 32, resize: "vertical" }} value={annotation.label} onChange={(event) => updateAnnotation(annotation.id, { label: event.target.value })} placeholder="说明" />
-                  <Button onClick={() => deleteAnnotation(annotation.id)} aria-label={`删除编号 ${annotation.id}`} variant="danger" density="compact" style={{ padding: 0 }}><DeleteIcon size={16} color="currentColor" decorative /></Button>
+                  <TextArea rows={1} aria-label={trUi(`编号 ${annotation.id} 说明`, `Marker ${annotation.id} note`)} style={{ minHeight: 32, resize: "vertical" }} value={annotation.label} onChange={(event) => updateAnnotation(annotation.id, { label: event.target.value })} placeholder={trUi("说明", "Description")} />
+                  <Button onClick={() => deleteAnnotation(annotation.id)} aria-label={trUi(`删除编号 ${annotation.id}`, `Remove marker ${annotation.id}`)} variant="danger" density="compact" style={{ padding: 0 }}><DeleteIcon size={16} color="currentColor" decorative /></Button>
                 </div>
               ))}
             </div>
@@ -545,8 +546,8 @@ export function ScreenshotAiApp() {
         <section style={{ ...panelStyle, gridColumn: 3, gridRow: "1 / span 2", padding: 12, minHeight: 0, display: "flex", flexDirection: "column", gap: 9, overflow: "hidden" }}>
           <SectionHeader
             title="AI Prompt"
-            meta={`${prompt.length} 字符`}
-            action={<Button onClick={copyPrompt} variant="primary" density="compact">{copied === "prompt" ? "已复制" : "复制 Prompt"}</Button>}
+            meta={trUi(`${prompt.length} 字符`, `${prompt.length} chars`)}
+            action={<Button onClick={copyPrompt} variant="primary" density="compact">{copied === "prompt" ? trUi("已复制", "Copied") : trUi("复制 Prompt", "Copy prompt")}</Button>}
           />
           <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "var(--dl-input-bg)", border: "1px solid var(--dl-border)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "var(--dl-text)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
           {status && <div style={{ ...mutedStyle, color: "var(--dl-muted)" }}>{status}</div>}

@@ -528,18 +528,40 @@ pub fn run() {
             let record_item = MenuItem::with_id(app, "screenrecord", "屏幕录制…", true, None::<&str>)?;
             let stop_item = MenuItem::with_id(app, "screenrecord-stop", "停止录屏并保存", false, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &record_item, &stop_item, &settings_item, &quit_item])?;
+            let tray_state = std::sync::Mutex::new((false, String::new()));
+            let update_labels = std::sync::Arc::new(move |language: Option<bool>, phase: Option<&str>| {
+                let Ok(mut state) = tray_state.lock() else { return };
+                if let Some(english) = language {
+                    state.0 = english;
+                    let _ = show_item.set_text(if english { "Show window" } else { "显示窗口" });
+                    let _ = settings_item.set_text(if english { "Settings" } else { "设置" });
+                    let _ = quit_item.set_text(if english { "Quit" } else { "退出" });
+                    let _ = stop_item.set_text(if english { "Stop and save recording" } else { "停止录屏并保存" });
+                }
+                if let Some(phase) = phase {
+                    state.1 = phase.to_owned();
+                    let _ = stop_item.set_enabled(matches!(phase, "starting" | "recording"));
+                }
+                let (zh, en) = match state.1.as_str() {
+                    "starting" => ("正在准备录屏…", "Preparing recording…"),
+                    "recording" => ("● 正在录屏…", "● Recording…"),
+                    "stopping" => ("正在保存视频…", "Saving video…"),
+                    _ => ("屏幕录制…", "Screen recording…"),
+                };
+                let _ = record_item.set_text(if state.0 { en } else { zh });
+            });
+            let update_language = update_labels.clone();
+            app.listen("interface-language", move |event| {
+                if let Ok(english) = serde_json::from_str::<bool>(event.payload()) {
+                    update_language(Some(english), None);
+                }
+            });
             let handle = app.handle().clone();
             app.listen("screenrecord-status", move |event| {
                 if let Ok(status) = serde_json::from_str::<serde_json::Value>(event.payload()) {
                     let phase = status["phase"].as_str().unwrap_or_default();
                     let active = matches!(phase, "starting" | "recording" | "stopping");
-                    let _ = stop_item.set_enabled(matches!(phase, "starting" | "recording"));
-                    let _ = record_item.set_text(match phase {
-                        "starting" => "正在准备录屏…",
-                        "recording" => "● 正在录屏…",
-                        "stopping" => "正在保存视频…",
-                        _ => "屏幕录制…",
-                    });
+                    update_labels(None, Some(phase));
                     if let Some(tray) = handle.tray_by_id("devlauncher") {
                         let _ = tray.set_title(active.then_some(if phase == "recording" { "⏺" } else { "…" }));
                     }

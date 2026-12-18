@@ -6,8 +6,17 @@ authors = ["you"]
 edition = "2021"
 default-run = "app"
 
-# Keep debug and test builds symbolized. Do not ship the local symbol table.
+# Keep the app and pixel processing optimized for throughput. Prefer smaller
+# code for dependencies and let ThinLTO remove unused cross-crate paths.
+[profile.release]
+lto = "thin"
+opt-level = "s"
+
+[profile.release.package.image]
+opt-level = 3
+
 [profile.release.package.app]
+opt-level = 3
 strip = "symbols"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -59,8 +68,6 @@ data-encoding = "2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Remote desktop: screen capture + WebSocket streaming
-# Use screenshots (GDI-based) instead of scrap (DXGI) for better Windows compatibility
-screenshots = "0.8"
 enigo = "0.2"
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = "0.26"
@@ -83,6 +90,10 @@ chrono = "0.4"
 toml = "=0.9.12"
 rusqlite = { version = "0.37", features = ["bundled"] }
 notify = "8"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Retain GDI capture on Windows. macOS uses Core Graphics throughout.
+screenshots = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.25", default-features = false, features = ["net"] }

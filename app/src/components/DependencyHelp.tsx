@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -19,9 +20,9 @@ export function DependencyHelp({ id }: { id: string }) {
         setFailed(false);
         void openUrl(url).catch(() => setFailed(true));
       }}>
-      {item.name} · {item.action ?? "官网下载"}<ArrowUpRight size={12} />
+      {item.name} · {item.action ?? t("官网下载", "Download")}<ArrowUpRight size={12} />
     </Button>
-    {failed && <span role="alert" style={{ userSelect: "text", overflowWrap: "anywhere" }}>浏览器打开失败，请访问 {url}</span>}
+    {failed && <span role="alert" style={{ userSelect: "text", overflowWrap: "anywhere" }}>{t("浏览器打开失败，请访问", "Could not open browser. Visit")} {url}</span>}
   </span>;
 }
 
@@ -35,5 +36,5 @@ export function ChromeHelp() {
       .catch(() => {});
     return () => { active = false; };
   }, []);
-  return missing ? <span> 未在常用位置找到 Chrome。<DependencyHelp id="chrome" /></span> : null;
+  return missing ? <span> {t("未在常用位置找到 Chrome。", "Chrome not found in standard locations.")}<DependencyHelp id="chrome" /></span> : null;
 }

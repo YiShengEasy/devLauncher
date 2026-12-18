@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button, Input } from "@/components/ui/controls";
 import { runTitle } from "./launchPlans";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -7,8 +8,8 @@ import type { WorkflowRun } from "@/types/actions";
 import { failureInfo, laterRun, runDiagnosis } from "./runDiagnosis";
 
 const runLabels = {
-  pending: "等待执行", running: "执行中", waiting: "等待中", failed: "失败",
-  succeeded: "已完成", cancelled: "已取消", interrupted: "已中断", skipped: "已跳过",
+  pending: tr("等待执行", "Pending"), running: tr("执行中", "Working"), waiting: tr("等待中", "Waiting"), failed: tr("失败", "Failed"),
+  succeeded: tr("已完成", "Done"), cancelled: tr("已取消", "Canceled"), interrupted: tr("已中断", "Interrupted"), skipped: tr("已跳过", "Skipped"),
 };
 type Copy = (text: string) => void;
 function RunSummary({ run }: { run: WorkflowRun }) {
@@ -23,21 +24,21 @@ export function RunDetails({ run, onCopy, onPort }: { run: WorkflowRun; onCopy: 
   const handoff = runDiagnosis(run);
   return <>
     <div className="ops-workspace-run">
-      <Button onClick={() => onCopy(handoff)} title="仅复制运行标识、步骤和故障证据"><ClipboardCopy size={15}/>复制给 Codex</Button>
+      <Button onClick={() => onCopy(handoff)} title={tr("仅复制运行标识、步骤和故障证据", "Copy run ID, steps and evidence only")}><ClipboardCopy size={15}/>{tr("复制给 Codex", "Copy for Codex")}</Button>
     </div>
-    <p>运行编号 <code>{run.id}</code>{run.recipeRevision && <> · 版本 <code>{run.recipeRevision.slice(0, 12)}</code></>}
-      {run.worktreeId && <> · 工作树 <code>{run.worktreeId.slice(0, 12)}</code></>}</p>
-    <details><summary>预览复制内容</summary><pre>{handoff}</pre></details>
+    <p>{tr("运行编号", "Run ID")} <code>{run.id}</code>{run.recipeRevision && <> {tr("· 版本", "· Version")} <code>{run.recipeRevision.slice(0, 12)}</code></>}
+      {run.worktreeId && <> {tr("· 工作树", "· Worktree")} <code>{run.worktreeId.slice(0, 12)}</code></>}</p>
+    <details><summary>{tr("预览复制内容", "Preview copy")}</summary><pre>{handoff}</pre></details>
     <ol>{run.steps.map(s => {
       const info = s.status === "failed" ? failureInfo(s.failure) : undefined;
       const port = info?.port;
       return <li key={s.stepId}><span>{s.name}</span>
         <strong>{info ? [info.reason, ...info.evidence].join(" · ") :
-          s.externalReuse ? "复用外部服务" : s.message === "已复用健康服务" ? s.message : runLabels[s.status]}</strong>
-        {port && <Button density="compact" onClick={() => onPort(port)}>检查端口 {port}</Button>}
+          s.externalReuse ? tr("复用外部服务", "Reused external service") : s.message === tr("已复用健康服务", "Reused healthy service") ? s.message : runLabels[s.status]}</strong>
+        {port && <Button density="compact" onClick={() => onPort(port)}>{tr("检查端口", "Check port")} {port}</Button>}
         {info && <p>{info.next}</p>}
         {info && !info.code && s.message && <p>{s.message}</p>}
-        {s.output && <details><summary>查看步骤输出</summary><pre>{s.output}</pre></details>}
+        {s.output && <details><summary>{tr("查看步骤输出", "Step output")}</summary><pre>{s.output}</pre></details>}
       </li>;
     })}</ol>
   </>;
@@ -79,13 +80,13 @@ export function ProjectRunHistory({ projectId, targetRunId, latest, retryButton,
   }, [selected?.id]);
   return <div className="ops-history">
     <div className="ops-history-actions">
-      <label><Input type="checkbox" checked={failedOnly} onChange={e => setFailedOnly(e.target.checked)}/>只看失败</label>
-      <Button onClick={() => setReload(v => v + 1)}>刷新记录</Button>
+      <label><Input type="checkbox" checked={failedOnly} onChange={e => setFailedOnly(e.target.checked)}/>{tr("只看失败", "Failures only")}</label>
+      <Button onClick={() => setReload(v => v + 1)}>{tr("刷新记录", "Refresh history")}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!error && !records && <p role="status">正在读取运行记录…</p>}
-    {records && targetRunId && !found && <p role="alert">在此项目中找不到所选运行，记录可能已清理。</p>}
-    {runs?.length === 0 && <p>{failedOnly ? "没有失败记录" : "尚无运行记录"}</p>}
+    {!error && !records && <p role="status">{tr("正在读取运行记录…", "Loading history…")}</p>}
+    {records && targetRunId && !found && <p role="alert">{tr("在此项目中找不到所选运行，记录可能已清理。", "Run missing or cleared.")}</p>}
+    {runs?.length === 0 && <p>{failedOnly ? tr("没有失败记录", "No failures") : tr("尚无运行记录", "No runs yet")}</p>}
     {runs?.map(run => <details key={run.id} ref={run.id === expanded ? target : undefined}
       open={expanded === run.id} className="ops-history-item">
       <summary onClick={event => { event.preventDefault(); setExpanded(expanded === run.id ? undefined : run.id); }}>
@@ -95,10 +96,10 @@ export function ProjectRunHistory({ projectId, targetRunId, latest, retryButton,
         <RunDetails run={run} onCopy={onCopy} onPort={onPort}/>
         {run.status === "failed" && (later ?
           <Button density="compact" onClick={() => { setFailedOnly(false); setExpanded(later.id); }}>
-            查看同条件后续运行 · {runLabels[later.status]}{later.steps.some(s => s.externalReuse) && " · 外部配置未核实"}
+            {tr("查看同条件后续运行 ·", "Later runs with same settings ·")} {runLabels[later.status]}{later.steps.some(s => s.externalReuse) && tr(" · 外部配置未核实", " · External settings unverified")}
           </Button>
           : run.id === latest?.id ? (blocked ? <p>{blocked}</p> : retryButton)
-          : <p>仅最近一次失败的本机方案可按原方案复验。</p>)}
+          : <p>{tr("仅最近一次失败的本机方案可按原方案复验。", "Only the latest failed local plan can be verified again.")}</p>)}
       </>}
     </details>)}
   </div>;

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { ChromeHelp } from "./DependencyHelp";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -94,7 +95,7 @@ export function BindingModal({
   onClear,
 }: BindingModalProps) {
   const displayLabel = bindingLabel ?? keyId;
-  const title = bindingLabel ? "绑定" : "绑定按键";
+  const title = bindingLabel ? t("绑定", "Bind") : t("绑定按键", "Bind key");
   const isMac = isMacPlatform();
   const [activeType, setActiveType] = useState<ActionType>(initialAction?.type ?? "app");
   const [saveError, setSaveError] = useState("");
@@ -251,7 +252,7 @@ export function BindingModal({
     const result = await dialogOpen({
       multiple: false,
       directory: false,
-      filters: [{ name: "程序", extensions: isMac ? ["app"] : ["exe", "cmd", "bat", "lnk"] }],
+      filters: [{ name: t("程序", "App"), extensions: isMac ? ["app"] : ["exe", "cmd", "bat", "lnk"] }],
     });
     if (typeof result === "string") {
       setTarget(result);
@@ -263,7 +264,7 @@ export function BindingModal({
     const result = await dialogOpen({ multiple: false, directory: true });
     if (typeof result === "string") {
       setTarget(result);
-      if (!name) setName(result.split(/[\\/]/).pop() ?? "文件夹");
+      if (!name) setName(result.split(/[\\/]/).pop() ?? t("文件夹", "Folder"));
     }
   };
 
@@ -271,7 +272,7 @@ export function BindingModal({
     const result = await dialogOpen({ multiple: false, directory: false });
     if (typeof result === "string") {
       setTarget(result);
-      if (!name) setName(result.split(/[\\/]/).pop() ?? "文件");
+      if (!name) setName(result.split(/[\\/]/).pop() ?? t("文件", "File"));
     }
   };
 
@@ -292,7 +293,7 @@ export function BindingModal({
     switch (activeType) {
       case "app":
         if (!target.trim()) {
-          setSaveError("请选择或输入程序路径。");
+          setSaveError(t("请选择或输入程序路径。", "Select or enter an app path."));
           return;
         }
         {
@@ -310,16 +311,16 @@ export function BindingModal({
         break;
       case "folder":
         if (!target.trim()) {
-          setSaveError("请选择或输入目录路径。");
+          setSaveError(t("请选择或输入目录路径。", "Select or enter a folder path."));
           return;
         }
         if (folderOpenWith === "custom" && !customOpener.trim()) {
-          setSaveError("请选择自定义打开工具。");
+          setSaveError(t("请选择自定义打开工具。", "Choose a custom app."));
           return;
         }
         action = {
           type: "folder",
-          name: name || "文件夹",
+          name: name || t("文件夹", "Folder"),
           target: target.trim(),
           openWith: folderOpenWith,
           ...(folderOpenWith === "custom" ? {
@@ -330,25 +331,25 @@ export function BindingModal({
         break;
       case "file":
         if (!target.trim()) {
-          setSaveError("请选择或输入文件路径。");
+          setSaveError(t("请选择或输入文件路径。", "Select or enter a file path."));
           return;
         }
-        action = { type: "file", name: name || "文件", target: target.trim() };
+        action = { type: "file", name: name || t("文件", "File"), target: target.trim() };
         break;
       case "url":
         if (!target.trim()) {
-          setSaveError("请输入网址。");
+          setSaveError(t("请输入网址。", "Enter a URL."));
           return;
         }
         if (!getUrlOrigin(target)) {
-          setSaveError("请输入包含 http:// 或 https:// 的有效网址。");
+          setSaveError(t("请输入包含 http:// 或 https:// 的有效网址。", "Enter a valid http:// or https:// URL."));
           return;
         }
         {
           const willHavePassword = webHasPassword || webPassword.length > 0;
           const username = webUsername.trim();
           if (webAutofill && willHavePassword && !username) {
-            setSaveError("网页账号需要填写账号名。");
+            setSaveError(t("网页账号需要填写账号名。", "Enter an account name."));
             return;
           }
           action = {
@@ -366,11 +367,11 @@ export function BindingModal({
         break;
       case "ssh":
         if (!host.trim() || !user.trim()) {
-          setSaveError("请填写主机地址和用户名。");
+          setSaveError(t("请填写主机地址和用户名。", "Enter a host and username."));
           return;
         }
         if (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535) {
-          setSaveError("端口需要是 1 到 65535 的整数。");
+          setSaveError(t("端口需要是 1 到 65535 的整数。", "Port must be an integer from 1 to 65535."));
           return;
         }
         {
@@ -380,10 +381,10 @@ export function BindingModal({
         break;
       case "script":
         if (!content.trim()) {
-          setSaveError("请输入脚本内容。");
+          setSaveError(t("请输入脚本内容。", "Enter a script."));
           return;
         }
-        action = { type: "script", name: name || "脚本", shell, content: content.trim() };
+        action = { type: "script", name: name || t("脚本", "Script"), shell, content: content.trim() };
         break;
       case "system": {
         const preset = SYSTEM_PRESETS.find(p => p.command === sysCmd)!;
@@ -393,7 +394,7 @@ export function BindingModal({
       }
       case "builtin": {
         if (!isBuiltinFeature(builtinFeature)) {
-          setSaveError("请选择新的内置工具。");
+          setSaveError(t("请选择新的内置工具。", "Select a new built-in tool."));
           return;
         }
         const feat = BUILTIN_FEATURES[builtinFeature];
@@ -403,7 +404,7 @@ export function BindingModal({
       case "plugin": {
         const selected = pluginOptions.find((option) => option.key === pluginSelection);
         if (!selected) {
-          setSaveError("请先安装并启用插件。");
+          setSaveError(t("请先安装并启用插件。", "Install and enable a plugin first."));
           return;
         }
         const pluginName = selected.plugin.manifest.name || selected.action.title;
@@ -419,11 +420,11 @@ export function BindingModal({
       case "workflow": {
         const selected = workflowOptions.find((workflow) => workflow.id === workflowSelection);
         if (!selected) {
-          setSaveError("请先在启动步骤中保存工作流。");
+          setSaveError(t("请先在启动步骤中保存工作流。", "Save a workflow in Launch steps first."));
           return;
         }
         if (!selected.enabled) {
-          setSaveError("该工作流已停用，请先启用后再绑定。");
+          setSaveError(t("该工作流已停用，请先启用后再绑定。", "Enable this workflow before binding."));
           return;
         }
         action = {
@@ -435,7 +436,7 @@ export function BindingModal({
       }
       case "capability": {
         if (!selectedCapability) {
-          setSaveError("当前系统没有可用的工作流能力。");
+          setSaveError(t("当前系统没有可用的工作流能力。", "Workflows are unavailable on this system."));
           return;
         }
         const inputs = Object.fromEntries(
@@ -448,7 +449,7 @@ export function BindingModal({
           && inputs[field.key] === undefined
         ));
         if (missing) {
-          setSaveError(`请填写“${missing.title}”。`);
+          setSaveError(t(`请填写“${missing.title}”。`, `Enter “${missing.title}”.`));
           return;
         }
         action = {
@@ -471,7 +472,7 @@ export function BindingModal({
         const credentialKeyChanged = Boolean(initialCredKey && initialCredKey !== credKey);
 
         if (credentialKeyChanged && initialSshAction?.hasPassword && sshPassword.length === 0) {
-          setSaveError("修改 SSH 主机、用户名或端口时，请重新输入密码。");
+          setSaveError(t("修改 SSH 主机、用户名或端口时，请重新输入密码。", "Re-enter the password after changing the SSH host, username or port."));
           return;
         }
 
@@ -483,7 +484,7 @@ export function BindingModal({
             }
           } catch (error) {
             console.error(error);
-            setSaveError(`保存 SSH 密码失败：${String(error)}`);
+            setSaveError(t(`保存 SSH 密码失败：${String(error)}`, `Failed to save SSH password: ${String(error)}`));
             return;
           }
         }
@@ -492,7 +493,7 @@ export function BindingModal({
         const a = action as UrlAction;
         const origin = getUrlOrigin(a.target);
         if (!origin || !a.username) {
-          setSaveError("请输入有效的网址和账号。");
+          setSaveError(t("请输入有效的网址和账号。", "Enter a valid URL and account."));
           return;
         }
         try {
@@ -524,8 +525,8 @@ export function BindingModal({
   }
 
   const nameField = (
-    <Field label="显示名称（可选）">
-      <Input aria-label="显示名称" className="w-full" placeholder="留空自动命名"
+    <Field label={t("显示名称（可选）", "Display name (optional)")}>
+      <Input aria-label={t("显示名称", "Display name")} className="w-full" placeholder={t("留空自动命名", "Leave blank for automatic name")}
         value={name} onChange={e => setName(e.target.value)} />
     </Field>
   );
@@ -540,20 +541,20 @@ export function BindingModal({
         role="dialog" aria-modal="true" aria-label={`${title} ${displayLabel}`}>
         <header>
           <h2>{title} {bindingLabel ? displayLabel : <kbd>{displayLabel}</kbd>}</h2>
-          <Button variant="ghost" density="compact" aria-label="关闭绑定弹框" onClick={onClose}>
+          <Button variant="ghost" density="compact" aria-label={t("关闭绑定弹框", "Close binding dialog")} onClick={onClose}>
             <CloseIcon size={14} decorative />
           </Button>
         </header>
-        <nav aria-label="绑定类型" className="binding-types">
+        <nav aria-label={t("绑定类型", "Binding type")} className="binding-types">
           {PRIMARY_TYPES.map(typeButton)}
           <Button ref={moreRef} variant="plain" aria-expanded={expanded}
-            title={expanded ? "收起" : "更多绑定类型"}
+            title={expanded ? t("收起", "Collapse") : t("更多绑定类型", "More binding types")}
             className={extraSelected && !expanded ? "is-current" : undefined}
             onClick={() => setExpanded(!expanded)}>
             {extraSelected && !expanded
               ? <ThemedIcon kind={activeType} size={22} />
               : <ChevronDown size={22} strokeWidth={1.8} aria-hidden />}
-            {expanded ? "收起" : extraSelected ? ACTION_TYPE_META[activeType].label : "更多"}
+            {expanded ? t("收起", "Collapse") : extraSelected ? ACTION_TYPE_META[activeType].label : t("更多", "More")}
           </Button>
           {expanded && extraTypes.map(typeButton)}
         </nav>
@@ -564,22 +565,22 @@ export function BindingModal({
           {/* App */}
           {(activeType === "app") && (
             <>
-              <Field label="程序路径 *">
+              <Field label={t("程序路径 *", "App path *")}>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <Input aria-label="程序路径"
+                  <Input aria-label={t("程序路径", "App path")}
                     style={{ flex: 1 }}
                     placeholder={isMac ? "/Applications/App.app" : "C:\\Program Files\\...\\app.exe"}
                     value={target}
                     onChange={e => setTarget(e.target.value)}
                   />
-                  <Button onClick={handleBrowseApp}>浏览</Button>
+                  <Button onClick={handleBrowseApp}>{t("浏览", "Browse")}</Button>
                 </div>
               </Field>
               {nameField}
-              <OptionalFields label="启动参数" configured={Boolean(appArgsText)}>
-                <TextArea aria-label="启动参数（每行一个）" className="w-full"
+              <OptionalFields label={t("启动参数", "Arguments")} configured={Boolean(appArgsText)}>
+                <TextArea aria-label={t("启动参数（每行一个）", "Arguments (one per line)")} className="w-full"
                   style={{ minHeight: 76, fontFamily: "var(--dl-mono)" }}
-                  placeholder="每行一个参数"
+                  placeholder={t("每行一个参数", "One argument per line")}
                   value={appArgsText}
                   onChange={(event) => setAppArgsText(event.target.value)}
                   spellCheck={false}
@@ -590,9 +591,9 @@ export function BindingModal({
 
           {/* Folder / File */}
           {(activeType === "folder" || activeType === "file") && (
-            <Field label={activeType === "folder" ? "目录路径 *" : "文件路径 *"}>
+            <Field label={activeType === "folder" ? t("目录路径 *", "Folder path *") : t("文件路径 *", "File path *")}>
               <div style={{ display: "flex", gap: 6 }}>
-                  <Input aria-label={activeType === "folder" ? "目录路径" : "文件路径"}
+                  <Input aria-label={activeType === "folder" ? t("目录路径", "Folder path") : t("文件路径", "File path")}
                     style={{ flex: 1 }}
                     placeholder={activeType === "folder" ? (isMac ? "/Users/me/Project" : "D:\\Project") : (isMac ? "/Users/me/document.pdf" : "D:\\document.pdf")}
                     value={target}
@@ -600,7 +601,7 @@ export function BindingModal({
                   />
                 <Button
                   onClick={activeType === "folder" ? handleBrowseFolder : handleBrowseFile}
-                >浏览</Button>
+                >{t("浏览", "Browse")}</Button>
               </div>
             </Field>
           )}
@@ -608,38 +609,38 @@ export function BindingModal({
           {(activeType === "folder" || activeType === "file") && nameField}
           {activeType === "folder" && (
             <>
-              <Field label="打开方式">
-                <Select aria-label="打开方式" className="w-full"
+              <Field label={t("打开方式", "Open with")}>
+                <Select aria-label={t("打开方式", "Open with")} className="w-full"
                   value={folderOpenWith}
                   onValueChange={value => setFolderOpenWith(value as FolderOpenWith)}
                 >
-                  <option value="explorer">{isMac ? "Finder" : "文件资源管理器"}</option>
+                  <option value="explorer">{isMac ? "Finder" : t("文件资源管理器", "File Explorer")}</option>
                   <option value="vscode">VS Code</option>
                   <option value="cursor">Cursor</option>
-                  <option value="custom">其他工具</option>
+                  <option value="custom">{t("其他工具", "Other app")}</option>
                 </Select>
               </Field>
               {folderOpenWith === "custom" && (
                 <>
-                  <Field label="工具路径 *">
+                  <Field label={t("工具路径 *", "Tool path *")}>
                     <div style={{ display: "flex", gap: 6 }}>
-                        <Input aria-label="工具路径"
+                        <Input aria-label={t("工具路径", "Tool path")}
                           style={{ flex: 1 }}
                           placeholder={isMac ? "/Applications/App.app" : "C:\\Program Files\\...\\app.exe"}
                           value={customOpener}
                           onChange={e => setCustomOpener(e.target.value)}
                         />
-                      <Button onClick={handleBrowseCustomOpener}>浏览</Button>
+                      <Button onClick={handleBrowseCustomOpener}>{t("浏览", "Browse")}</Button>
                     </div>
                   </Field>
-                  <Field label="启动参数">
-                    <Input aria-label="启动参数" className="w-full"
+                  <Field label={t("启动参数", "Arguments")}>
+                    <Input aria-label={t("启动参数", "Arguments")} className="w-full"
                       placeholder="{path}"
                       value={customOpenerArgs}
                       onChange={e => setCustomOpenerArgs(e.target.value)}
                     />
                     <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 3, display: "block" }}>
-                      使用 {"{path}"} 作为目录占位符；留空时默认只传目录路径。
+                      {t("使用", "Use")} {"{path}"} {t("作为目录占位符；留空时默认只传目录路径。", "as the folder placeholder. Leave blank to pass only the folder path.")}
                     </span>
                   </Field>
                 </>
@@ -650,8 +651,8 @@ export function BindingModal({
           {/* URL */}
           {activeType === "url" && (
             <>
-              <Field label="网址 *">
-                <Input aria-label="网址" className="w-full"
+              <Field label={t("网址 *", "URL *")}>
+                <Input aria-label={t("网址", "URL")} className="w-full"
                   placeholder="https://example.com"
                   value={target}
                   onChange={e => setTarget(e.target.value)}
@@ -660,26 +661,26 @@ export function BindingModal({
               {nameField}
               <label className="binding-autofill">
                 <Input type="checkbox" checked={webAutofill} onChange={e => setWebAutofill(e.target.checked)} />
-                Chrome 登录页自动填入
+                {t("Chrome 登录页自动填入", "Chrome login autofill")}
               </label>
               {webAutofill && (
                 <>
                   <p className="binding-hint">
-                    密码存入系统凭据库。外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。<ChromeHelp />
+                    {t("密码存入系统凭据库。外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。", "Passwords are stored in system credentials. External Chrome requires the DevLauncher extension and Native Messaging Host.")}<ChromeHelp />
                   </p>
-                  <Field label="账号">
-                    <Input aria-label="账号" className="w-full"
+                  <Field label={t("账号", "Account")}>
+                    <Input aria-label={t("账号", "Account")} className="w-full"
                       placeholder="name@example.com"
                       value={webUsername}
                       onChange={e => setWebUsername(e.target.value)}
                       autoComplete="username"
                     />
                   </Field>
-                  <Field label="密码（可选）">
+                  <Field label={t("密码（可选）", "Password (optional)")}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <Input aria-label="密码（可选）" className="w-full"
+                      <Input aria-label={t("密码（可选）", "Password (optional)")} className="w-full"
                         type="password"
-                        placeholder={webHasPassword ? "已保存，留空保持不变" : "输入密码存入系统凭据"}
+                        placeholder={webHasPassword ? t("已保存，留空保持不变", "Saved. Leave blank to keep.") : t("输入密码存入系统凭据", "Save password to system credentials")}
                         value={webPassword}
                         onChange={e => setWebPassword(e.target.value)}
                         autoComplete="new-password"
@@ -687,12 +688,12 @@ export function BindingModal({
                       {webHasPassword && (
                         <Button variant="danger"
                           type="button"
-                          title="清除已保存的网页密码"
+                          title={t("清除已保存的网页密码", "Clear saved web password")}
                           onClick={() => {
                             setConfirmRequest({
-                              title: "清除网页密码",
-                              message: "将从系统凭据库中删除这个账号保存的密码。此操作不会删除按键绑定。",
-                              confirmLabel: "清除密码",
+                              title: t("清除网页密码", "Clear web password"),
+                              message: t("将从系统凭据库中删除这个账号保存的密码。此操作不会删除按键绑定。", "Delete the password for this account from system credentials? The key binding will remain."),
+                              confirmLabel: t("清除密码", "Clear password"),
                               onConfirm: async () => {
                                 const origin = getUrlOrigin(target);
                                 try {
@@ -701,7 +702,7 @@ export function BindingModal({
                                   }
                                 } catch (error) {
                                   setConfirmRequest(null);
-                                  setSaveError(`清除网页密码失败：${String(error)}`);
+                                  setSaveError(t(`清除网页密码失败：${String(error)}`, `Failed to clear web password: ${String(error)}`));
                                   return;
                                 }
                                 setWebHasPassword(false);
@@ -711,22 +712,22 @@ export function BindingModal({
                             });
                           }}
                         >
-                          清除密码
+                          {t("清除密码", "Clear password")}
                         </Button>
                       )}
                     </div>
                   </Field>
-                  <OptionalFields label="自定义输入框选择器" configured={Boolean(webUsernameSelector || webPasswordSelector)}>
+                  <OptionalFields label={t("自定义输入框选择器", "Custom field selectors")} configured={Boolean(webUsernameSelector || webPasswordSelector)}>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <Field label="账号选择器（可选）">
-                        <Input aria-label="账号选择器（可选）" className="w-full"
+                      <Field label={t("账号选择器（可选）", "Account selector (optional)")}>
+                        <Input aria-label={t("账号选择器（可选）", "Account selector (optional)")} className="w-full"
                           placeholder="input[name=email]"
                           value={webUsernameSelector}
                           onChange={e => setWebUsernameSelector(e.target.value)}
                         />
                       </Field>
-                      <Field label="密码选择器（可选）">
-                        <Input aria-label="密码选择器（可选）" className="w-full"
+                      <Field label={t("密码选择器（可选）", "Password selector (optional)")}>
+                        <Input aria-label={t("密码选择器（可选）", "Password selector (optional)")} className="w-full"
                           placeholder="input[type=password]"
                           value={webPasswordSelector}
                           onChange={e => setWebPasswordSelector(e.target.value)}
@@ -740,7 +741,7 @@ export function BindingModal({
                       checked={webAutoSubmit}
                       onChange={e => setWebAutoSubmit(e.target.checked)}
                     />
-                    填入后自动提交（默认关闭）
+                    {t("填入后自动提交（默认关闭）", "Submit after autofill (off by default)")}
                   </label>
                 </>
               )}
@@ -752,24 +753,24 @@ export function BindingModal({
             <>
               <div style={{ display: "flex", gap: 8 }}>
                 <div style={{ flex: 1 }}>
-                  <Field label="主机地址 *">
-                    <Input aria-label="主机地址" className="w-full" placeholder="192.168.1.100" value={host} onChange={e => setHost(e.target.value)} />
+                  <Field label={t("主机地址 *", "Host *")}>
+                    <Input aria-label={t("主机地址", "Host")} className="w-full" placeholder="192.168.1.100" value={host} onChange={e => setHost(e.target.value)} />
                   </Field>
                 </div>
                 <div style={{ width: 72 }}>
-                  <Field label="端口">
-                    <Input aria-label="端口" className="w-full" placeholder="22" value={port} onChange={e => setPort(e.target.value)} />
+                  <Field label={t("端口", "Port")}>
+                    <Input aria-label={t("端口", "Port")} className="w-full" placeholder="22" value={port} onChange={e => setPort(e.target.value)} />
                   </Field>
                 </div>
               </div>
-              <Field label="用户名 *">
-                <Input aria-label="用户名" className="w-full" placeholder="root" value={user} onChange={e => setUser(e.target.value)} />
+              <Field label={t("用户名 *", "Username *")}>
+                <Input aria-label={t("用户名", "Username")} className="w-full" placeholder="root" value={user} onChange={e => setUser(e.target.value)} />
               </Field>
-              <Field label="密码（可选）">
+              <Field label={t("密码（可选）", "Password (optional)")}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <Input aria-label="密码（可选）" className="w-full"
+                  <Input aria-label={t("密码（可选）", "Password (optional)")} className="w-full"
                     type="password"
-                    placeholder={sshHasPassword ? "••••••••（已保存，留空保持不变）" : "输入密码存入系统凭据"}
+                    placeholder={sshHasPassword ? t("••••••••（已保存，留空保持不变）", "•••••••• (Saved. Leave blank to keep.)") : t("输入密码存入系统凭据", "Save password to system credentials")}
                     value={sshPassword}
                     onChange={e => setSshPassword(e.target.value)}
                     autoComplete="new-password"
@@ -777,19 +778,19 @@ export function BindingModal({
                   {sshHasPassword && (
                     <Button variant="danger"
                       type="button"
-                      title="清除已保存的密码"
+                      title={t("清除已保存的密码", "Clear saved password")}
                       onClick={() => {
                         setConfirmRequest({
-                          title: "清除 SSH 密码",
-                          message: "将从系统凭据库中删除这个连接保存的密码。此操作不会删除按键绑定。",
-                          confirmLabel: "清除密码",
+                          title: t("清除 SSH 密码", "Clear SSH password"),
+                          message: t("将从系统凭据库中删除这个连接保存的密码。此操作不会删除按键绑定。", "Delete the password for this connection from system credentials? The key binding will remain."),
+                          confirmLabel: t("清除密码", "Clear password"),
                           onConfirm: async () => {
                             const credKey = `ssh:${user.trim()}@${host.trim()}:${Number(port) || 22}`;
                             try {
                               await invoke("delete_ssh_password", { key: credKey });
                             } catch (error) {
                               setConfirmRequest(null);
-                              setSaveError(`清除 SSH 密码失败：${String(error)}`);
+                              setSaveError(t(`清除 SSH 密码失败：${String(error)}`, `Failed to clear SSH password: ${String(error)}`));
                               return;
                             }
                             setSshHasPassword(false);
@@ -799,29 +800,29 @@ export function BindingModal({
                         });
                       }}
                     >
-                      清除密码
+                      {t("清除密码", "Clear password")}
                     </Button>
                   )}
                 </div>
                 <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 3, display: "block" }}>
-                  密码存储于系统凭据管理器，不写入配置文件
+                  {t("密码存储于系统凭据管理器，不写入配置文件", "Passwords are kept in system credentials, outside configuration files.")}
                 </span>
               </Field>
-              <Field label="终端">
-                <Select aria-label="终端" className="w-full"
+              <Field label={t("终端", "Terminal")}>
+                <Select aria-label={t("终端", "Terminal")} className="w-full"
                   value={sshTerminal}
                   onValueChange={value => setSshTerminal(value as SshTerminal)}
                 >
-                  {!isMac && <option value="auto">自动（优先 Windows Terminal）</option>}
+                  {!isMac && <option value="auto">{t("自动（优先 Windows Terminal）", "Auto (prefer Windows Terminal)")}</option>}
                   {!isMac && <option value="wt">Windows Terminal (wt.exe)</option>}
                   {!isMac && <option value="cmd">CMD</option>}
                   {!isMac && <option value="powershell">PowerShell</option>}
-                  {!isMac && <option value="gitbash">Git Bash（支持 expect 自动密码）</option>}
-                  <option value="terminal">内置终端</option>
+                  {!isMac && <option value="gitbash">{t("Git Bash（支持 expect 自动密码）", "Git Bash (expect password support)")}</option>}
+                  <option value="terminal">{t("内置终端", "Built-in terminal")}</option>
                 </Select>
                 {!isMac && sshTerminal === "gitbash" && (
                   <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-warning)", marginTop: 3, display: "block" }}>
-                    需安装 Git for Windows，路径 C:\Program Files\Git\bin\bash.exe
+                    {t("需安装 Git for Windows，路径 C:\\Program Files\\Git\\bin\\bash.exe", "Requires Git for Windows at C:\\Program Files\\Git\\bin\\bash.exe")}
                   </span>
                 )}
               </Field>
@@ -838,17 +839,17 @@ export function BindingModal({
                 >
                   {!isMac && <option value="powershell">PowerShell</option>}
                   {!isMac && <option value="cmd">CMD</option>}
-                  {!isMac && <option value="bat">Bat 文件</option>}
+                  {!isMac && <option value="bat">{t("Bat 文件", "Batch file")}</option>}
                   {!isMac && <option value="wsl">WSL (Ubuntu)</option>}
-                  <option value="terminal">内置终端</option>
+                  <option value="terminal">{t("内置终端", "Built-in terminal")}</option>
                 </Select>
               </Field>
-              <Field label="脚本内容 *">
-                <TextArea aria-label="脚本内容" className="w-full"
+              <Field label={t("脚本内容 *", "Script *")}>
+                <TextArea aria-label={t("脚本内容", "Script contents")} className="w-full"
                   style={{ minHeight: 72, fontFamily: "var(--dl-mono)" }}
                   placeholder={
                     shell === "powershell" ? "Get-Process | Out-GridView" :
-                    shell === "wsl" ? "内联命令: ls -la && echo hello\n.sh 脚本: /home/user/test.sh" :
+                    shell === "wsl" ? t("内联命令: ls -la && echo hello\n.sh 脚本: /home/user/test.sh", "Command: ls -la && echo hello\n.sh file: /home/user/test.sh") :
                     "echo hello"
                   }
                   value={content}
@@ -894,7 +895,7 @@ export function BindingModal({
                   fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.6,
                 }}>
-                  暂无可绑定插件。请先在设置的“插件中心”安装并启用插件。
+                  {t("暂无可绑定插件。请先在设置的“插件中心”安装并启用插件。", "Install and enable a plugin in Settings → Plugin center to bind it.")}
                 </div>
               ) : pluginOptions.map(({ plugin, action: pluginAction, key }) => (
                 <Button variant="plain" className="binding-choice" aria-pressed={pluginSelection === key}
@@ -934,8 +935,8 @@ export function BindingModal({
                   fontSize: "var(--dl-font-size-sm)",
                   lineHeight: 1.7,
                 }}>
-                  暂无已保存工作流。
-                  <Button variant="ghost" density="compact" type="button" onClick={() => void invoke("show_operations_window", { section: "workflows" }).catch(error => setSaveError(String(error)))}>打开启动步骤</Button>
+                  {t("暂无已保存工作流。", "No saved workflows.")}
+                  <Button variant="ghost" density="compact" type="button" onClick={() => void invoke("show_operations_window", { section: "workflows" }).catch(error => setSaveError(String(error)))}>{t("打开启动步骤", "Open launch steps")}</Button>
                 </div>
               ) : workflowOptions.map((workflow) => {
                 const selected = workflowSelection === workflow.id;
@@ -975,7 +976,7 @@ export function BindingModal({
                       </strong>
                       {!workflow.enabled && (
                         <span style={{ display: "block", marginTop: 4, color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
-                          已停用
+                          {t("已停用", "Disabled")}
                         </span>
                       )}
                     </span>
@@ -1030,7 +1031,7 @@ export function BindingModal({
                     {field.fieldType === "boolean" ? (
                       <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--dl-text)", fontSize: "var(--dl-font-size-sm)" }}>
                         <Input aria-label={field.title} type="checkbox" checked={Boolean(value)} onChange={(event) => setValue(event.target.checked)} />
-                        启用
+                        {t("启用", "Enable")}
                       </label>
                     ) : field.fieldType === "number" ? (
                       <Input aria-label={field.title} className="w-full"
@@ -1052,14 +1053,14 @@ export function BindingModal({
                         />
                         {field.fieldType === "string" && capabilityReferences.length > 0 && (
                           <Select className="w-full"
-                            aria-label={`${field.title}引用`}
+                            aria-label={t(`${field.title}引用`, `${field.title} reference`)}
                             style={{ marginTop: 6 }}
                             value=""
                             onValueChange={value => {
                               if (value) setValue(value);
                             }}
                           >
-                            <option value="">插入前面步骤的输出...</option>
+                            <option value="">{t("插入前面步骤的输出...", "Insert output from a previous step…")}</option>
                             {capabilityReferences.map((reference) => (
                               <option key={reference.value} value={reference.value}>
                                 {reference.label}
@@ -1088,9 +1089,9 @@ export function BindingModal({
               <Button variant="danger"
                 onClick={() => {
                   setConfirmRequest({
-                    title: "清除按键绑定",
-                    message: `将移除 ${displayLabel} 的绑定，并删除关联的已保存密码。`,
-                    confirmLabel: "清除绑定",
+                    title: t("清除按键绑定", "Clear key binding"),
+                    message: t(`将移除 ${displayLabel} 的绑定，并删除关联的已保存密码。`, `Remove the binding for ${displayLabel} and delete its saved password?`),
+                    confirmLabel: t("清除绑定", "Clear binding"),
                     onConfirm: async () => {
                       if (initialAction.type === "ssh" && (initialAction as SshAction).hasPassword) {
                         const a = initialAction as SshAction;
@@ -1100,7 +1101,7 @@ export function BindingModal({
                           });
                         } catch (error) {
                           setConfirmRequest(null);
-                          setSaveError(`删除 SSH 密码失败：${String(error)}`);
+                          setSaveError(t(`删除 SSH 密码失败：${String(error)}`, `Failed to delete SSH password: ${String(error)}`));
                           return;
                         }
                       }
@@ -1115,7 +1116,7 @@ export function BindingModal({
                             });
                           } catch (error) {
                             setConfirmRequest(null);
-                            setSaveError(`删除网页密码失败：${String(error)}`);
+                            setSaveError(t(`删除网页密码失败：${String(error)}`, `Failed to delete web password: ${String(error)}`));
                             return;
                           }
                         }
@@ -1126,7 +1127,7 @@ export function BindingModal({
                   });
                 }}
               >
-                清除绑定
+                {t("清除绑定", "Clear binding")}
               </Button>
             )}
           </div>
@@ -1135,13 +1136,13 @@ export function BindingModal({
               onClick={onClose}
               style={{ minWidth: 70 }}
             >
-              取消
+              {t("取消", "Cancel")}
             </Button>
             <Button variant="primary"
               onClick={handleSave}
               style={{ minWidth: 86 }}
             >
-              保存
+              {t("保存", "Save")}
             </Button>
           </div>
         </footer>

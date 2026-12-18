@@ -1,13 +1,14 @@
+import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
 import { Archive, Check, Files, FolderKanban, Star, X } from "lucide-react";
 import { hub, type Mode } from "@/builtins/filehub/api";
 
 const destinations = [
-  { mode: "archive", label: "智能归档", detail: "默认 · 复制分类", hint: "松开以智能归档", icon: Archive },
-  { mode: "favorite", label: "常用文件", detail: "仅保存引用", hint: "松开以收藏原件", icon: Star },
-  { mode: "project", label: "项目资料", detail: "按项目归档", hint: "松开后选择项目", icon: FolderKanban },
-  { mode: "temporary", label: "暂存区", detail: "稍后拖出", hint: "松开以暂存原件", icon: Files },
+  { mode: "archive", label: tr("智能归档", "Organize"), detail: tr("默认 · 复制分类", "Copy & sort"), hint: tr("松开以智能归档", "Drop to organize"), icon: Archive },
+  { mode: "favorite", label: tr("常用文件", "Favorites"), detail: tr("仅保存引用", "Keep link only"), hint: tr("松开以收藏原件", "Drop to favorite"), icon: Star },
+  { mode: "project", label: tr("项目资料", "Projects"), detail: tr("按项目归档", "Sort by project"), hint: tr("松开后选择项目", "Drop to select"), icon: FolderKanban },
+  { mode: "temporary", label: tr("暂存区", "Staging"), detail: tr("稍后拖出", "Drag out later"), hint: tr("松开以暂存原件", "Drop to stage"), icon: Files },
 ] as const;
 
 type Position = { x: number; y: number };
@@ -42,7 +43,7 @@ export function createFileTransfers(
     if (next?.type === "drag" && panel?.type === "result") previous = panel;
     if (next?.type !== "drag") previous = null;
     if (skipped && next?.type === "result") {
-      next.error = [next.error, "忙碌期间另有 " + skipped + " 个文件未收录，请重新拖入"].filter(Boolean).join(" · ");
+      next.error = [next.error, tr("忙碌期间另有 ", "Skipped ") + skipped + tr(" 个文件未收录，请重新拖入", " files while busy. Drop them again.")].filter(Boolean).join(" · ");
       skipped = 0;
     }
     const pinChanged = !!panel !== !!next;
@@ -57,16 +58,16 @@ export function createFileTransfers(
   }
 
   function failure(error: unknown) {
-    present({ type: "result", message: "文件操作失败", error: String(error) });
+    present({ type: "result", message: tr("文件操作失败", "File operation failed"), error: String(error) });
   }
 
   async function save(paths: string[], mode: Mode, project = "") {
-    present({ type: "saving", message: "正在收录 " + paths.length + " 个文件…" });
+    present({ type: "saving", message: tr("正在收录 ", "Adding ") + paths.length + tr(" 个文件…", " files…") });
     try {
       const result = await hub.add(paths, mode, project);
       const title = paths.length === 1 ? paths[0].split("/").pop() : "";
       present({
-        type: "result", message: [title, result.message || "未收录文件"].filter(Boolean).join(" · "),
+        type: "result", message: [title, result.message || tr("未收录文件", "Files skipped")].filter(Boolean).join(" · "),
         view: project ? "project:" + project : mode,
         error: result.errors.join(" · "), undo: result.undo,
       });
@@ -74,11 +75,11 @@ export function createFileTransfers(
   }
 
   async function chooseProject(paths: string[]) {
-    present({ type: "saving", message: "正在读取项目…" });
+    present({ type: "saving", message: tr("正在读取项目…", "Loading projects…") });
     try {
       const projects = [...new Set((await hub.state()).projects.filter(Boolean))];
       if (projects.length) present({ type: "project", paths, projects });
-      else present({ type: "result", message: "未收录文件", error: "请先在工作台添加项目" });
+      else present({ type: "result", message: tr("未收录文件", "Files skipped"), error: tr("请先在工作台添加项目", "Add a project first") });
     } catch (error) { failure(error); }
   }
 
@@ -88,7 +89,7 @@ export function createFileTransfers(
       if (panel?.type === "saving" || panel?.type === "project") {
         if (event.type === "drop") {
           if (panel.type === "saving") skipped += event.paths.length;
-          else present({ ...panel, warning: "请先选择项目，再拖入其他文件" });
+          else present({ ...panel, warning: tr("请先选择项目，再拖入其他文件", "Select a project before adding more files") });
         }
         return;
       }
@@ -107,7 +108,7 @@ export function createFileTransfers(
       }
       count = 0;
       if (!event.paths.length) {
-        present({ type: "result", message: "没有收到文件", error: "请先将文件保存到本机" });
+        present({ type: "result", message: tr("没有收到文件", "No files received"), error: tr("请先将文件保存到本机", "Save the files locally first") });
         return;
       }
       if (mode === "project") await chooseProject(event.paths);
@@ -119,10 +120,10 @@ export function createFileTransfers(
     async undo() {
       if (panel?.type !== "result" || !panel.undo) return;
       const token = panel.undo;
-      present({ type: "saving", message: "正在撤销…" });
+      present({ type: "saving", message: tr("正在撤销…", "Undoing…") });
       try {
         await hub.undo(token);
-        present({ type: "result", message: "已撤销收录" });
+        present({ type: "result", message: tr("已撤销收录", "Import undone") });
       } catch (error) { failure(error); }
     },
     dismiss,
@@ -142,7 +143,7 @@ export function FileTransferPanel({ panel, transfers, open }: {
   if (panel.type === "drag") return (
     <div className="island-files">
       <div className="island-files-title" role="status" aria-atomic="true">
-        {panel.count} 个文件
+        {panel.count} {tr("个文件", " files")}
         <strong>{destinations.find(item => item.mode === panel.mode)?.hint}</strong>
       </div>
       <div className="island-destinations">
@@ -163,8 +164,8 @@ export function FileTransferPanel({ panel, transfers, open }: {
   if (panel.type === "project") return (
     <div className="island-files">
       <div className="island-files-title">
-        {panel.warning || "将 " + panel.paths.length + " 个文件归档到项目"}
-        <Button variant="plain" onClick={transfers.dismiss}>取消</Button>
+        {panel.warning || tr("将 ", "Add ") + panel.paths.length + tr(" 个文件归档到项目", " files to project")}
+        <Button variant="plain" onClick={transfers.dismiss}>{tr("取消", "Cancel")}</Button>
       </div>
       <div className="island-projects">
         {panel.projects.map(project => (
@@ -180,9 +181,9 @@ export function FileTransferPanel({ panel, transfers, open }: {
         <strong title={panel.message}>{panel.message}</strong>
         {panel.error && <small title={panel.error}>{panel.error}</small>}
       </div>
-      {panel.undo && <Button variant="plain" onClick={() => void transfers.undo()}>撤销</Button>}
-      <Button variant="plain" onClick={() => open(panel.view || "recent")}>文件库</Button>
-      <Button variant="plain" aria-label="关闭提示" onClick={transfers.dismiss}><X size={14} /></Button>
+      {panel.undo && <Button variant="plain" onClick={() => void transfers.undo()}>{tr("撤销", "Undo")}</Button>}
+      <Button variant="plain" onClick={() => open(panel.view || "recent")}>{tr("文件库", "Library")}</Button>
+      <Button variant="plain" aria-label={tr("关闭提示", "Dismiss")} onClick={transfers.dismiss}><X size={14} /></Button>
     </div>
   );
 }

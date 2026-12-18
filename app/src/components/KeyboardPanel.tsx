@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useState, useCallback, useRef, useLayoutEffect, type CSSProperties } from "react";
 import "./keyboard.css";
 import "./keycaps.css";
@@ -131,16 +132,16 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
       <div className="keyboard-readout">
         {current ? <>
           <kbd>{current}</kbd>
-          <strong>{action?.name || "未绑定"}</strong>
+          <strong>{action?.name || t("未绑定", "Unbound")}</strong>
           {action && <span>{ACTION_TYPE_META[action.type].label}</span>}
-        </> : <span>已绑定 {allKeys.filter(id => keys[id]?.action).length} / {allKeys.length}</span>}
+        </> : <span>{t("已绑定", "Bound")} {allKeys.filter(id => keys[id]?.action).length} / {allKeys.length}</span>}
       </div>
-      {drag ? <span>{drag.target ? `松开与 ${drag.target} 换位` : "拖到目标键位"}</span>
-        : current && !action ? <span>单击绑定动作</span>
+      {drag ? <span>{drag.target ? t(`松开与 ${drag.target} 换位`, `Release to swap with ${drag.target}`) : t("拖到目标键位", "Drag to a key")}</span>
+        : current && !action ? <span>{t("单击绑定动作", "Click to bind")}</span>
         : <div className="keyboard-hints">
-          <span>单击执行</span>
-          <span><kbd>{modifier} + {current ?? "按键"}</kbd>后台执行</span>
-          <span>右键编辑</span><span>拖动换位</span>
+          <span>{t("单击执行", "Click to run")}</span>
+          <span><kbd>{modifier} + {current ?? t("按键", "Key")}</kbd>{t("后台执行", "Background actions")}</span>
+          <span>{t("右键编辑", "Right-click to edit")}</span><span>{t("拖动换位", "Drag to swap")}</span>
         </div>}
     </footer>
     {drag && createPortal(

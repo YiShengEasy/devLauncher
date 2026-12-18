@@ -129,8 +129,60 @@ fn update_note(
 // State
 // -----------------------------------------------
 
+#[derive(Default)]
+struct History {
+    entries: Vec<ClipboardEntry>,
+    previews: std::collections::HashMap<String, String>,
+}
+
+impl History {
+    fn prune(&mut self) {
+        self.previews
+            .retain(|id, _| self.entries.iter().any(|item| item.id() == id));
+    }
+
+    fn list(&self, previews: bool) -> Vec<ClipboardEntry> {
+        self.entries
+            .iter()
+            .map(|entry| {
+                if let ClipboardEntry::Image {
+                    id, width, height, ..
+                } = entry
+                {
+                    if let Some(data) = self.previews.get(id).filter(|_| previews) {
+                        return ClipboardEntry::Image {
+                            id: id.clone(),
+                            data: data.clone(),
+                            width: *width,
+                            height: *height,
+                        };
+                    }
+                }
+                entry.clone()
+            })
+            .collect()
+    }
+}
+
+// Called once on the clipboard worker, outside the history lock.
+fn thumbnail(rgba: &RgbaImage) -> Option<String> {
+    let edge = rgba.width().max(rgba.height());
+    if edge <= 384 {
+        return None;
+    }
+    let scale = |n: u32| (n as u64 * 384 / edge as u64).max(1) as u32;
+    let (w, h) = (scale(rgba.width()), scale(rgba.height()));
+    // Direct nearest sampling avoids a source-width RGBA32F scratch image.
+    let center =
+        |n: u32, src: u32, dst: u32| ((2 * n as u64 + 1) * src as u64 / (2 * dst as u64)) as u32;
+    let small = RgbaImage::from_fn(w, h, |x, y| {
+        *rgba.get_pixel(center(x, rgba.width(), w), center(y, rgba.height(), h))
+    });
+    encode_image_jpeg(&small, 384, 75).ok().map(|v| v.0)
+}
+
 pub struct ClipboardState {
-    pub history: Arc<Mutex<Vec<ClipboardEntry>>>,
+    history: Arc<Mutex<History>>,
     pub suppressed_text: Arc<Mutex<Option<String>>>,
     pub suppressed_image_fp: Arc<Mutex<Option<Vec<u8>>>>,
 }
@@ -155,6 +207,7 @@ fn lookup_entry(window: &tauri::WebviewWindow, id: &str) -> Result<ClipboardEntr
         .history
         .lock()
         .unwrap()
+        .entries
         .iter()
         .find(|entry| entry.id() == id)
         .cloned();
@@ -312,7 +365,12 @@ pub async fn search_clipboard_entries(
         let favorites = window.state::<ClipboardFavoritesState>();
         let history = entries.history.lock().map_err(|_| "无法读取剪贴记录")?;
         let saved = favorites.favorites.lock().map_err(|_| "无法读取收藏")?;
-        Ok(search_entries(&history, &saved, &query, favorites_only))
+        Ok(search_entries(
+            &history.entries,
+            &saved,
+            &query,
+            favorites_only,
+        ))
     })
     .await
     .map_err(|_| "无法搜索剪贴记录".to_string())?
@@ -320,7 +378,9 @@ pub async fn search_clipboard_entries(
 
 #[tauri::command]
 pub async fn copy_clipboard_entry(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
-    require_search_window(&window)?;
+    if window.label() != "clipboard" {
+        require_search_window(&window)?;
+    }
     tauri::async_runtime::spawn_blocking(move || match lookup_entry(&window, &id)? {
         ClipboardEntry::Text { content, .. } => {
             set_clipboard_text(window.state(), content, Some(true))
@@ -447,7 +507,7 @@ pub fn setup(app: &mut tauri::App) {
         favorites: Mutex::new(favorites),
     });
 
-    let history = Arc::new(Mutex::new(Vec::<ClipboardEntry>::new()));
+    let history = Arc::new(Mutex::new(History::default()));
     let suppressed_text = Arc::new(Mutex::new(None::<String>));
     let suppressed_image_fp = Arc::new(Mutex::new(None::<Vec<u8>>));
     app.manage(ClipboardState {
@@ -490,7 +550,9 @@ pub fn setup(app: &mut tauri::App) {
                 if !paths.is_empty() {
                     if paths != last_files {
                         last_files.clone_from(&paths);
-                        remember_files(&mut history.lock().unwrap(), paths);
+                        let mut hist = history.lock().unwrap();
+                        remember_files(&mut hist.entries, paths);
+                        hist.prune();
                         last_image_fp.clear();
                         last_text.clear();
                     }
@@ -506,7 +568,8 @@ pub fn setup(app: &mut tauri::App) {
                         if should_suppress_text(&suppressed_text, &t) {
                             continue;
                         }
-                        let mut hist = history.lock().unwrap();
+                        let mut guard = history.lock().unwrap();
+                        let hist = &mut guard.entries;
                         hist.retain(
                             |e| !matches!(e, ClipboardEntry::Text { content, .. } if content == &t),
                         );
@@ -519,6 +582,7 @@ pub fn setup(app: &mut tauri::App) {
                         );
                         if hist.len() > 30 {
                             hist.truncate(30);
+                            guard.prune();
                         }
                     }
                 }
@@ -534,21 +598,27 @@ pub fn setup(app: &mut tauri::App) {
                             if let Some(rgba) = RgbaImage::from_raw(
                                 image.width as u32,
                                 image.height as u32,
-                                image.bytes.as_ref().to_vec(),
+                                image.bytes.into_owned(),
                             ) {
                                 if let Ok((data, w, h)) = encode_image_jpeg(&rgba, 1920, 85) {
+                                    let id = generate_id();
+                                    let preview = thumbnail(&rgba).filter(|s| s.len() < data.len());
                                     let mut hist = history.lock().unwrap();
-                                    hist.insert(
+                                    if let Some(small) = preview {
+                                        hist.previews.insert(id.clone(), small);
+                                    }
+                                    hist.entries.insert(
                                         0,
                                         ClipboardEntry::Image {
-                                            id: generate_id(),
+                                            id,
                                             data,
                                             width: w,
                                             height: h,
                                         },
                                     );
-                                    if hist.len() > 20 {
-                                        hist.truncate(20);
+                                    if hist.entries.len() > 20 {
+                                        hist.entries.truncate(20);
+                                        hist.prune();
                                     }
                                 }
                             }
@@ -566,8 +636,15 @@ pub fn setup(app: &mut tauri::App) {
 // -----------------------------------------------
 
 #[tauri::command]
-pub fn get_clipboard_history(state: tauri::State<'_, ClipboardState>) -> Vec<ClipboardEntry> {
-    state.history.lock().unwrap().clone()
+pub fn get_clipboard_history(
+    state: tauri::State<'_, ClipboardState>,
+    previews: Option<bool>,
+) -> Vec<ClipboardEntry> {
+    state
+        .history
+        .lock()
+        .unwrap()
+        .list(previews.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -642,7 +719,7 @@ fn set_clipboard_image_data(width: usize, height: usize, raw: Vec<u8>) -> Result
 
 #[tauri::command]
 pub fn clear_clipboard_history(state: tauri::State<'_, ClipboardState>) {
-    state.history.lock().unwrap().clear();
+    *state.history.lock().unwrap() = History::default();
 }
 
 #[tauri::command]
@@ -746,7 +823,20 @@ pub fn add_favorite(
     app: tauri::AppHandle,
     state: tauri::State<'_, ClipboardFavoritesState>,
     entry: ClipboardEntry,
+    from_history: Option<bool>,
 ) -> Result<(), String> {
+    let entry = if from_history.unwrap_or(false) {
+        let state = app.state::<ClipboardState>();
+        let history = state.history.lock().unwrap();
+        history
+            .entries
+            .iter()
+            .find(|e| e.id() == entry.id())
+            .cloned()
+            .ok_or("剪贴板记录已过期，请重新复制")?
+    } else {
+        entry
+    };
     let mut favs = state.favorites.lock().unwrap();
     if favs.iter().any(|f| f.entry.id() == entry.id()) {
         return Ok(());
@@ -801,6 +891,81 @@ pub fn remove_favorite(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnails_do_not_replace_source_or_survive_eviction() {
+        let rgba = RgbaImage::from_fn(600, 320, |x, y| image::Rgba([x as u8, y as u8, 42, 127]));
+        let (data, width, height) = encode_image_jpeg(&rgba, 1920, 85).unwrap();
+        let mut old = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8())
+            .write_to(&mut old, image::ImageFormat::Jpeg)
+            .unwrap();
+        assert_eq!(data, BASE64.encode(old.into_inner()));
+        let thumb = thumbnail(&rgba).unwrap();
+        let image = image::load_from_memory(&BASE64.decode(&thumb).unwrap()).unwrap();
+        assert_eq!(image.width(), 384);
+        let mut history = History::default();
+        history.previews.insert("a".into(), thumb.clone());
+        history.entries.push(ClipboardEntry::Image {
+            id: "a".into(),
+            data: data.clone(),
+            width,
+            height,
+        });
+        assert!(
+            matches!(&history.list(true)[0],ClipboardEntry::Image {data:d, width:600,..} if d == &thumb)
+        );
+        assert!(matches!(&history.list(false)[0],ClipboardEntry::Image {data:d,..} if d == &data));
+        history.entries.clear();
+        history.prune();
+        assert!(history.previews.is_empty());
+    }
+
+    #[test]
+    #[ignore = "Local benchmark using synthetic clipboard data"]
+    fn clipboard_history_benchmark() {
+        use std::time::Instant;
+        let rgba = RgbaImage::from_fn(1920, 1080, |x, y| {
+            image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
+        });
+        let (data, width, height) = encode_image_jpeg(&rgba, 1920, 85).unwrap();
+        let thumb = thumbnail(&rgba).unwrap();
+        let mut history = History::default();
+        for i in 0..20 {
+            let id = i.to_string();
+            history.previews.insert(id.clone(), thumb.clone());
+            history.entries.push(ClipboardEntry::Image {
+                id,
+                data: data.clone(),
+                width,
+                height,
+            });
+        }
+        let payload = |small| {
+            serde_json::to_vec(&if small {
+                history.list(true)
+            } else {
+                history.entries.clone()
+            })
+            .unwrap()
+        };
+        let full_len = payload(false).len();
+        let thumb_len = payload(true).len();
+        assert!(thumb_len < full_len);
+        let mut samples = [vec![], vec![]];
+        for iteration in 0..11 {
+            for run in 0..2 {
+                let index = (iteration + run) % 2;
+                let start = Instant::now();
+                std::hint::black_box(payload(index == 1));
+                samples[index].push(start.elapsed().as_micros());
+            }
+        }
+        for values in &mut samples {
+            values.sort_unstable();
+        }
+        eprintln!("20 synthetic 1080p history entries, median of 11 clone+JSON serializations: full {full_len} bytes {} us, thumbnails {thumb_len} bytes {} us",samples[0][5],samples[1][5]);
+    }
 
     #[test]
     fn searches_favorites_and_history_without_exporting_original_payloads() {

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { useState } from "react";
@@ -15,20 +16,20 @@ export function checkUrl(value: string) {
   if (!value) return;
   const url = new URL(value);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-    throw new Error("访问地址仅支持不含账号密码的 HTTP/HTTPS 地址");
+    throw new Error(tr("访问地址仅支持不含账号密码的 HTTP/HTTPS 地址", "Enter an HTTP or HTTPS URL without credentials"));
 }
 
 function validatedProject(project: OperationsProject, portText: string) {
-  if (!project.name.trim() || !nextLaunchPlan(project)) throw new Error("请填写项目名称并选择启动方式");
+  if (!project.name.trim() || !nextLaunchPlan(project)) throw new Error(tr("请填写项目名称并选择启动方式", "Enter a name and select a launch method"));
   const names = projectPlans(project).map(plan => plan.name.trim().toLowerCase());
-  if (names.some(name => !name) || new Set(names).size !== names.length) throw new Error("请为每个环境填写不同的名称");
+  if (names.some(name => !name) || new Set(names).size !== names.length) throw new Error(tr("请为每个环境填写不同的名称", "Use unique environment names"));
   checkUrl(project.url ?? "");
   for (const s of project.services ?? []) {
-    if (!s.name.trim() || !Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new Error("服务需要名称和有效端口");
+    if (!s.name.trim() || !Number.isInteger(s.port) || s.port < 1 || s.port > 65535) throw new Error(tr("服务需要名称和有效端口", "Enter a service name and valid port"));
     checkUrl(s.url);
     validateHealth(s.health);
   }
-  return { ...project, name: project.name.trim(), group: project.group.trim() || "开发服务",
+  return { ...project, name: project.name.trim(), group: project.group.trim() || tr("开发服务", "Dev service"),
     services: project.services?.map(s => ({ ...s, id: s.id || crypto.randomUUID() })), ports: parsePorts(portText) };
 }
 
@@ -52,7 +53,7 @@ export function ProjectEditor(props: Props) {
   const { initial, onClose, projects, preview } = props;
   const created = props.workflows.find(w => w.id === props.workflowId);
   const [project, setProject] = useState<OperationsProject>(() => initial ?? {
-    id: crypto.randomUUID(), name: created?.name ?? "", workflowId: created?.id ?? "", group: "开发服务", favorite: false, color: "teal", icon: "boxes",
+    id: crypto.randomUUID(), name: created?.name ?? "", workflowId: created?.id ?? "", group: tr("开发服务", "Dev service"), favorite: false, color: "teal", icon: "boxes",
     environment: props.environment ?? "local", ports: [], services: [], url: "",
   });
   const [portText, setPortText] = useState(project.ports.join(", "));
@@ -74,40 +75,40 @@ export function ProjectEditor(props: Props) {
     } catch (e) { setError(String(e)); }
     finally { setSaving(false); }
   };
-  return <EditorDialog title={confirm ? "移除项目" : initial ? "项目配置" : "添加项目"} busy={saving} onClose={onClose}>
+  return <EditorDialog title={confirm ? tr("移除项目", "Remove project") : initial ? tr("项目配置", "Project settings") : tr("添加项目", "Add project")} busy={saving} onClose={onClose}>
     <form onSubmit={e => { e.preventDefault(); void submit(); }}>
-      {confirm ? <p>从工作台移除“{initial?.name}”？关联的工作流和本地文件会保留。</p> : <>
+      {confirm ? <p>{tr("从工作台移除“", "Remove “")}{initial?.name}{tr("”？关联的工作流和本地文件会保留。", "” from the workspace? Workflows and files will remain.")}</p> : <>
         {!initial && !project.name && !project.workflowId && !project.launchPlans?.length &&
           <div className="ops-form-row">
             <Button type="button" disabled={saving} onClick={props.onSteps}>
-              <ThemedIcon kind="workflow" size={16} classic={<Workflow size={16}/>} />管理启动步骤
+              <ThemedIcon kind="workflow" size={16} classic={<Workflow size={16}/>} />{tr("管理启动步骤", "Manage steps")}
             </Button>
-            <Button type="button" disabled={preview || saving} onClick={props.onImport}><FolderInput size={16}/>导入启动方案</Button>
+            <Button type="button" disabled={preview || saving} onClick={props.onImport}><FolderInput size={16}/>{tr("导入启动方案", "Import plan")}</Button>
           </div>}
         <LaunchPlanEditor project={project} workflows={workflows} primaryChoices={primaryChoices} preview={preview} onChange={setProject}/>
-        <label>项目名称<Input required maxLength={60} value={project.name} onChange={e => setProject({ ...project, name: e.target.value })}/></label>
+        <label>{tr("项目名称", "Project name")}<Input required maxLength={60} value={project.name} onChange={e => setProject({ ...project, name: e.target.value })}/></label>
         <div className="ops-form-row">
-          <label>分组<Input value={project.group} onChange={e => setProject({ ...project, group: e.target.value })}/></label>
-          <label>环境标签<Select aria-label="环境标签" value={project.environment ?? "local"} onValueChange={value => setProject({ ...project, environment: value as OperationsProject["environment"] })}>
+          <label>{tr("分组", "Group")}<Input value={project.group} onChange={e => setProject({ ...project, group: e.target.value })}/></label>
+          <label>{tr("环境标签", "Environment label")}<Select aria-label={tr("环境标签", "Environment label")} value={project.environment ?? "local"} onValueChange={value => setProject({ ...project, environment: value as OperationsProject["environment"] })}>
             {Object.entries(ENVIRONMENTS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </Select></label>
         </div>
         <details open={props.checks || undefined}>
-          <summary>访问地址与服务检查</summary>
-          <label>访问地址<Input type="url" value={project.url ?? ""} onChange={e => setProject({ ...project, url: e.target.value })} placeholder="https://"/></label>
-          <label>额外检查端口<Input value={portText} onChange={e => setPortText(e.target.value)} placeholder="5173, 8888"/></label>
+          <summary>{tr("访问地址与服务检查", "URL and service checks")}</summary>
+          <label>{tr("访问地址", "URL")}<Input type="url" value={project.url ?? ""} onChange={e => setProject({ ...project, url: e.target.value })} placeholder="https://"/></label>
+          <label>{tr("额外检查端口", "Extra ports")}<Input value={portText} onChange={e => setPortText(e.target.value)} placeholder="5173, 8888"/></label>
           {!portText && suggested && suggested.length > 0 && suggested.length <= 8 &&
-            <Button type="button" onClick={() => setPortText(suggested.join(", "))}>使用工作流检查端口 · {suggested.join(", ")}</Button>}
+            <Button type="button" onClick={() => setPortText(suggested.join(", "))}>{tr("使用工作流检查端口 ·", "Workflow ports ·")} {suggested.join(", ")}</Button>}
           <ServiceEditor project={project} workflows={workflows} onChange={services => setProject({ ...project, services })}/>
         </details>
       </>}
       {error && <p className="ops-error" role="alert">{error}</p>}
       <footer>
         {initial && !confirm && <Button variant="danger" type="button" className="ops-remove" disabled={saving || !props.canRemove}
-          onClick={() => setConfirm(true)}><Trash2 size={15}/>移除项目</Button>}
-        <Button type="button" disabled={saving} onClick={confirm ? () => setConfirm(false) : onClose}>取消</Button>
+          onClick={() => setConfirm(true)}><Trash2 size={15}/>{tr("移除项目", "Remove project")}</Button>}
+        <Button type="button" disabled={saving} onClick={confirm ? () => setConfirm(false) : onClose}>{tr("取消", "Cancel")}</Button>
         <Button variant={confirm ? "danger" : "primary"} type="submit" disabled={saving || (confirm && !props.canRemove)}>
-          {saving ? "保存中…" : confirm ? "确认移除" : "保存"}
+          {saving ? tr("保存中…", "Saving…") : confirm ? tr("确认移除", "Confirm removal") : tr("保存", "Save")}
         </Button>
       </footer>
     </form>

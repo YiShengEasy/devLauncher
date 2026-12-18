@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -32,7 +33,7 @@ export function MarkdownPreview({
   return (
     <div
       className={`markdown-preview${expanded ? " markdown-preview--selectable" : ""}`}
-      title={onOpen ? "点击放大查看并选择复制" : undefined}
+      title={onOpen ? t("点击放大查看并选择复制", "Click to enlarge and select text to copy") : undefined}
       style={{
         ...previewStyle,
         fontSize: expanded ? 15 : previewStyle.fontSize,

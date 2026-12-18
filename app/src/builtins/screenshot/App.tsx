@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState, useCallback } from "react";
 import { Button, TextArea } from "@/components/ui/controls";
 import type { PointerEvent as CanvasPointer } from "react";
@@ -550,7 +551,7 @@ function renderFrame(
 
 async function encodeImage(out: HTMLCanvasElement, type: "image/png" | "image/jpeg" = "image/png") {
   const blob = await new Promise<Blob | null>(resolve => out.toBlob(resolve, type, 0.92));
-  if (!blob) throw new Error("无法生成图片");
+  if (!blob) throw new Error(trUi("无法生成图片", "Cannot create image"));
   // Let the browser encode large Retina images without expanding every byte into a JS array.
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -644,7 +645,7 @@ export function ScreenshotApp() {
     try {
       await action();
     } catch (error) {
-      showToast(`操作失败，选区已保留 · ${String(error)}`);
+      showToast(trUi(`操作失败，选区已保留 · ${String(error)}`, `Failed, selection kept · ${String(error)}`));
     } finally {
       pendingAction.current = false;
       setBusy(false);
@@ -819,7 +820,7 @@ export function ScreenshotApp() {
 
     const img = new Image();
     img.onerror = () => {
-      if (version === captureVersion.current) setCaptureError("图片加载失败，请重试");
+      if (version === captureVersion.current) setCaptureError(trUi("图片加载失败，请重试", "Image failed to load"));
     };
     img.onload = () => {
       if (version !== captureVersion.current || !canvasRef.current) return;
@@ -851,7 +852,7 @@ export function ScreenshotApp() {
   const loadPendingEdit = useCallback(async () => {
     const version = captureVersion.current;
     const pending = await takePendingScreenshotEdit().catch(() => {
-      showToast("读取截图失败，请重新编辑");
+      showToast(trUi("读取截图失败，请重新编辑", "Cannot read screenshot. Reopen editor."));
       return null;
     });
     if (version !== captureVersion.current) return;
@@ -869,7 +870,7 @@ export function ScreenshotApp() {
   const selectFullScreenshot = useCallback(() => {
     const bgRect = bgRectRef.current;
     if (!bgRect) {
-      showToast("截图还没准备好");
+      showToast(trUi("截图还没准备好", "Screenshot not ready"));
       return;
     }
     clearOcr();
@@ -900,15 +901,15 @@ export function ScreenshotApp() {
     const sel = selRef.current;
     const picked = sampleAt(cursorPosRef.current ?? (sel ? { x: sel.x + sel.w / 2, y: sel.y + sel.h / 2 } : null));
     if (!picked) {
-      showToast("当前没有可复制颜色");
+      showToast(trUi("当前没有可复制颜色", "No color to copy"));
       return;
     }
     try {
       await invoke("set_clipboard_text", { text: picked.hex });
-      showToast(`已复制颜色 ${picked.hex}`);
+      showToast(trUi(`已复制颜色 ${picked.hex}`, `Copied ${picked.hex}`));
     } catch (err) {
       console.error("copy picked color failed", err);
-      showToast("复制颜色失败");
+      showToast(trUi("复制颜色失败", "Cannot copy color"));
     }
   }, [sampleAt]);
 
@@ -949,7 +950,7 @@ export function ScreenshotApp() {
       await openRecorder(getCurrentWindow(), invoke);
       resetCapture();
     } catch (error) {
-      showToast(`打开录屏失败 · ${String(error)}`);
+      showToast(trUi(`打开录屏失败 · ${String(error)}`, `Cannot open recorder · ${String(error)}`));
     }
   };
 
@@ -1008,7 +1009,7 @@ export function ScreenshotApp() {
       workflowRequestRef.current = request;
       resolvingRequest.current = false;
       if (failed) {
-        setCaptureError(payload || "截图失败");
+        setCaptureError(payload || trUi("截图失败", "Capture failed"));
         return;
       }
       // Wait for the native full-screen resize to reach WebKit.
@@ -1016,7 +1017,7 @@ export function ScreenshotApp() {
         if (version === captureVersion.current) loadScreenshotData(payload);
       }));
     } catch (error) {
-      if (version === captureVersion.current) setCaptureError(`读取截图请求失败 · ${String(error)}`);
+      if (version === captureVersion.current) setCaptureError(trUi(`读取截图请求失败 · ${String(error)}`, `Cannot read request · ${String(error)}`));
     }
   });
 
@@ -1041,7 +1042,7 @@ export function ScreenshotApp() {
         }
       } catch (error) {
         if (!disposed && version === captureVersion.current && phaseRef.current === "init") {
-          setCaptureError(`读取截图失败 · ${String(error)}`);
+          setCaptureError(trUi(`读取截图失败 · ${String(error)}`, `Cannot read screenshot · ${String(error)}`));
         }
       }
     };
@@ -1281,7 +1282,7 @@ export function ScreenshotApp() {
     const source = redo ? redoRef : undoRef;
     const dest = redo ? undoRef : redoRef;
     const next = source.current.pop();
-    if (!next) return showToast(redo ? "暂无可重做的标注" : "暂无可撤销的标注");
+    if (!next) return showToast(redo ? trUi("暂无可重做的标注", "Nothing to redo") : trUi("暂无可撤销的标注", "Nothing to undo"));
     clearOcr();
     dest.current.push(annsRef.current);
     annsRef.current = next;
@@ -1354,17 +1355,17 @@ export function ScreenshotApp() {
     commitTextInput();
     const out = buildResult();
     if (!out) {
-      showToast("没有可复制内容");
+      showToast(trUi("没有可复制内容", "Nothing to copy"));
       return false;
     }
     try {
       const data = await encodeImage(out);
       await invoke("set_clipboard_image", { data });
-      showToast("已复制，可继续编辑");
+      showToast(trUi("已复制，可继续编辑", "Copied. Continue editing."));
       return true;
     } catch (error) {
       console.error("copy failed", error);
-      showToast("复制失败，可重试或另存为 PNG");
+      showToast(trUi("复制失败，可重试或另存为 PNG", "Copy failed. Retry or save PNG."));
       return false;
     }
   };
@@ -1391,12 +1392,12 @@ export function ScreenshotApp() {
       });
       if (version !== captureVersion.current) return false;
       workflowRequestRef.current = null;
-      showToast("工作流截图已完成");
+      showToast(trUi("工作流截图已完成", "Workflow capture complete"));
       return true;
     } catch (error) {
       if (version !== captureVersion.current) return false;
       console.error("complete workflow screenshot failed", error);
-      showToast(`工作流截图失败：${String(error)}`);
+      showToast(trUi(`工作流截图失败：${String(error)}`, `Capture failed: ${String(error)}`));
       return false;
     }
   };
@@ -1407,20 +1408,20 @@ export function ScreenshotApp() {
     const out = buildResult("ocr");
     const selectedRect = selRef.current ? norm(selRef.current) : null;
     if (!out || !selectedRect) {
-      showToast("没有可识别截图");
+      showToast(trUi("没有可识别截图", "Nothing to recognize"));
       return;
     }
 
     const version = ++ocrVersion.current;
     setOcrBusy(true);
-    showToast("正在识别截图文字…");
+    showToast(trUi("正在识别截图文字…", "Reading text…"));
     try {
       const data = await encodeImage(out);
       if (version !== ocrVersion.current) return;
       const layout = await invoke<OcrLayout>("ocr_recognize_image_layout", { data });
       if (version !== ocrVersion.current) return;
       if (!layout.text.trim() || layout.lines.length === 0) {
-        showToast("未识别到文字");
+        showToast(trUi("未识别到文字", "No text found"));
         return;
       }
       setOcrTextLayer({
@@ -1432,7 +1433,7 @@ export function ScreenshotApp() {
     } catch (err) {
       if (version !== ocrVersion.current) return;
       console.error("ocr failed", err);
-      showToast(`OCR 失败：${String(err)}`);
+      showToast(trUi(`OCR 失败：${String(err)}`, `OCR failed: ${String(err)}`));
     } finally {
       if (version === ocrVersion.current) setOcrBusy(false);
     }
@@ -1465,42 +1466,42 @@ export function ScreenshotApp() {
     const languagePair = message.split(":").slice(1).join(":").trim();
     if (message.includes("LANGUAGE_PACK_REQUIRED")) {
       return languagePair
-        ? `需要先安装 macOS 系统翻译语言包（${languagePair}）。请打开“翻译”App下载对应语言后重试。`
-        : "需要先安装 macOS 系统翻译语言包。请打开“翻译”App下载对应语言后重试。";
+        ? trUi(`需要先安装 macOS 系统翻译语言包（${languagePair}）。请打开“翻译”App下载对应语言后重试。`, `Download ${languagePair} in Translate and retry.`)
+        : trUi("需要先安装 macOS 系统翻译语言包。请打开“翻译”App下载对应语言后重试。", "Download the languages in Translate and retry.");
     }
     if (message.includes("UNSUPPORTED_LANGUAGE_PAIR")) {
-      return languagePair ? `macOS 系统翻译暂不支持这个语言对（${languagePair}）。` : "macOS 系统翻译暂不支持这个语言对。";
+      return languagePair ? trUi(`macOS 系统翻译暂不支持这个语言对（${languagePair}）。`, `Unsupported pair (${languagePair}).`) : trUi("macOS 系统翻译暂不支持这个语言对。", "Unsupported language pair.");
     }
     if (message.includes("macOS system translation requires macOS 15")) {
-      return "系统翻译需要 macOS 15 或更高版本。";
+      return trUi("系统翻译需要 macOS 15 或更高版本。", "Requires macOS 15 or later.");
     }
     if (message.includes("TRANSLATION_TIMEOUT")) {
-      return "macOS 系统翻译响应超时。请先打开“翻译”App确认对应语言已下载，然后重试。";
+      return trUi("macOS 系统翻译响应超时。请先打开“翻译”App确认对应语言已下载，然后重试。", "Translation timed out. Check downloaded languages and retry.");
     }
     if (message.includes("unable to identify source language")) {
-      return "无法识别这段文字的语言，请多选一点文字再试。";
+      return trUi("无法识别这段文字的语言，请多选一点文字再试。", "Select more text for language detection.");
     }
-    return `翻译失败：${message}`;
+    return trUi(`翻译失败：${message}`, `Translation failed: ${message}`);
   };
 
   const copyOcrSelection = async () => {
     const text = getOcrLayerText();
     if (!text) {
-      showToast("没有可复制文字");
+      showToast(trUi("没有可复制文字", "No text to copy"));
       return;
     }
     try {
       await invoke("set_clipboard_text", { text });
-      showToast("已复制文字");
+      showToast(trUi("已复制文字", "Text copied"));
     } catch {
-      showToast("复制文字失败，请重试");
+      showToast(trUi("复制文字失败，请重试", "Copy failed. Retry."));
     }
   };
 
   const translateOcrSelection = async (targetLanguage: "zh-Hans" | "en-US") => {
     const text = getOcrLayerText();
     if (!text) {
-      showToast("没有可翻译文字");
+      showToast(trUi("没有可翻译文字", "No text to translate"));
       return;
     }
     const version = ocrVersion.current;
@@ -1509,12 +1510,12 @@ export function ScreenshotApp() {
       const result = await invoke<TranslateResponse>("translate_text", { text, targetLanguage });
       if (version !== ocrVersion.current) return;
       setOcrTextLayer(layer => layer ? { ...layer, translateBusy: false, translatedText: result.targetText, translateError: undefined } : layer);
-      showToast("已翻译");
+      showToast(trUi("已翻译", "Translated"));
     } catch (err) {
       if (version !== ocrVersion.current) return;
       const errorText = friendlyTranslateError(err);
       setOcrTextLayer(layer => layer ? { ...layer, translateBusy: false, translateError: errorText } : layer);
-      showToast("翻译暂不可用");
+      showToast(trUi("翻译暂不可用", "Translation unavailable"));
     }
   };
 
@@ -1555,7 +1556,7 @@ export function ScreenshotApp() {
     const data = await encodeImage(out);
     if (version !== captureVersion.current) return;
     await invoke("hub_stage_screenshot", { data });
-    if (version === captureVersion.current) showToast("已放入文件库暂存区，可继续编辑");
+    if (version === captureVersion.current) showToast(trUi("已放入文件库暂存区，可继续编辑", "Staged in File Library. Continue editing."));
   };
 
   const handleSave = async () => {
@@ -1574,10 +1575,10 @@ export function ScreenshotApp() {
         return;
       }
       await invoke("screenshot_write_file", { path, data: await encodeImage(out) });
-      showToast("已保存 PNG，可继续编辑");
+      showToast(trUi("已保存 PNG，可继续编辑", "PNG saved. Continue editing."));
     } catch (error) {
       console.error("save failed", error);
-      showToast("保存失败，请重试或选择其他目录");
+      showToast(trUi("保存失败，请重试或选择其他目录", "Save failed. Try another folder."));
     }
   };
 
@@ -1591,10 +1592,10 @@ export function ScreenshotApp() {
         width: out.width,
         height: out.height,
       });
-      showToast("已钉住到屏幕");
+      showToast(trUi("已钉住到屏幕", "Pinned"));
     } catch (error) {
       console.error("pin screenshot failed", error);
-      showToast("钉住失败，请重试");
+      showToast(trUi("钉住失败，请重试", "Pin failed. Retry."));
     }
   };
 
@@ -1613,7 +1614,7 @@ export function ScreenshotApp() {
     try {
       if (editingId) {
         if (!await updateScreenshot(editingId, { ...image, annotations })) {
-          showToast("原截图已不存在，可另存为 PNG");
+          showToast(trUi("原截图已不存在，可另存为 PNG", "Original missing. Save as PNG."));
           return;
         }
       } else if (image) {
@@ -1621,7 +1622,7 @@ export function ScreenshotApp() {
       }
     } catch (error) {
       console.error("store screenshot failed", error);
-      showToast("无法存入截图报告，请检查可用空间或另存为 PNG");
+      showToast(trUi("无法存入截图报告，请检查可用空间或另存为 PNG", "Cannot save report. Check storage or save PNG."));
       return;
     }
     try {
@@ -1629,7 +1630,7 @@ export function ScreenshotApp() {
       if (version === captureVersion.current) handleCancel();
     } catch (error) {
       console.error("open screenshot issue report failed", error);
-      showToast("已存入，可从截图问题报告中查看");
+      showToast(trUi("已存入，可从截图问题报告中查看", "Saved to screenshot report"));
     }
   };
 
@@ -1638,7 +1639,7 @@ export function ScreenshotApp() {
     if (workflowRequestRef.current) {
       const out = buildResult();
       if (!out) {
-        showToast("没有可确认内容");
+        showToast(trUi("没有可确认内容", "Nothing to confirm"));
         return;
       }
       if (await completeWorkflowCapture(out)) {
@@ -1893,24 +1894,24 @@ export function ScreenshotApp() {
           >
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap", position: "relative", zIndex: 2 }}>
               <div style={{ fontSize: 11, color: "var(--dl-muted)", marginRight: "auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 80 }}>
-                {ocrTextLayer.selectedText?.trim() ? "处理拖选文字" : "未拖选时处理全文"}
+                {ocrTextLayer.selectedText?.trim() ? trUi("处理拖选文字", "Use selected text") : trUi("未拖选时处理全文", "Use all text if unselected")}
               </div>
-              <Button density="compact" onClick={copyOcrSelection}>复制</Button>
+              <Button density="compact" onClick={copyOcrSelection}>{trUi("复制", "Copy")}</Button>
               <Button density="compact" onClick={() => translateOcrSelection("en-US")} disabled={ocrTextLayer.translateBusy || !ocrSelectedText}>
-                译成英文
+                {trUi("译成英文", "Translate to English")}
               </Button>
               <Button density="compact" onClick={() => translateOcrSelection("zh-Hans")} disabled={ocrTextLayer.translateBusy || !ocrSelectedText}>
-                译成中文
+                {trUi("译成中文", "Translate to Chinese")}
               </Button>
-              <Button density="compact" onClick={clearOcr}>关闭</Button>
+              <Button density="compact" onClick={clearOcr}>{trUi("关闭", "Close")}</Button>
             </div>
-            <div aria-label="识别原文" style={{
+            <div aria-label={trUi("识别原文", "Original")} style={{
               marginTop: 8, padding: "7px 8px", borderRadius: 6, background: "var(--dl-panel)",
               fontSize: 13, lineHeight: 1.5, maxHeight: 72, overflow: "auto",
               whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text", WebkitUserSelect: "text",
             }}>{ocrSelectedText}</div>
             {ocrTextLayer.translateBusy && (
-              <div style={{ marginTop: 8, fontSize: 12, color: "var(--dl-muted)", position: "relative", zIndex: 1 }}>正在调用系统翻译...</div>
+              <div style={{ marginTop: 8, fontSize: 12, color: "var(--dl-muted)", position: "relative", zIndex: 1 }}>{trUi("正在调用系统翻译...", "Translating…")}</div>
             )}
             {ocrTextLayer.translateError && (
               <div style={{
@@ -1960,33 +1961,33 @@ export function ScreenshotApp() {
           }}>
             {captureError ? (
               <div style={{ display: "grid", gap: 10 }}>
-                <div style={{ color: "var(--dl-text)", fontWeight: 700 }}>截图失败</div>
+                <div style={{ color: "var(--dl-text)", fontWeight: 700 }}>{trUi("截图失败", "Capture failed")}</div>
                 <div style={{ lineHeight: 1.45, wordBreak: "break-word" }}>
                   {captureError.includes("screencapture")
-                    ? "系统截图没有返回图片。请检查 macOS 屏幕录制权限后重试。"
+                    ? trUi("系统截图没有返回图片。请检查 macOS 屏幕录制权限后重试。", "Capture returned no image. Check Screen Recording permission.")
                     : captureError}
                 </div>
                 <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <Button onClick={handleCancel}>取消</Button>
-                  <Button variant="primary" onClick={() => void runAction(handleRetryCapture)}>重试</Button>
+                  <Button onClick={handleCancel}>{trUi("取消", "Cancel")}</Button>
+                  <Button variant="primary" onClick={() => void runAction(handleRetryCapture)}>{trUi("重试", "Retry")}</Button>
                 </div>
               </div>
-            ) : "正在截图..."}
+            ) : trUi("正在截图...", "Capturing…")}
           </div>
         </div>
       )}
 
       {phase === "selecting" && !selection && (
-        <div className="shot-start" role="group" aria-label="截图方式" inert={busy}>
-          <span>{workflow ? "工作流截图" : reselecting ? "重新框选" : "拖动框选"} · C 取色</span>
-          <Button onClick={selectFullScreenshot}><Maximize size={15} />全屏 <kbd>F</kbd></Button>
-          {!reselecting && <Button title="先把鼠标移到目标屏幕，再按空格重截" onClick={() => void runAction(handleRetryCapture)}>
-            <RetryIcon size={15} />重截鼠标所在屏 <kbd>空格</kbd>
+        <div className="shot-start" role="group" aria-label={trUi("截图方式", "Capture mode")} inert={busy}>
+          <span>{workflow ? trUi("工作流截图", "Workflow capture") : reselecting ? trUi("重新框选", "Select again") : trUi("拖动框选", "Drag to select")} {trUi("· C 取色", "· C Pick color")}</span>
+          <Button onClick={selectFullScreenshot}><Maximize size={15} />{trUi("全屏", "Full screen")} <kbd>F</kbd></Button>
+          {!reselecting && <Button title={trUi("先把鼠标移到目标屏幕，再按空格重截", "Move pointer to target screen and press Space")} onClick={() => void runAction(handleRetryCapture)}>
+            <RetryIcon size={15} />{trUi("重截鼠标所在屏", "Capture current display")} <kbd>{trUi("空格", "Space")}</kbd>
           </Button>}
           {!workflow && !editing && !reselecting && (
-            <Button onClick={() => void runAction(switchToRecorder)}><ThemedIcon kind="screenrecord" size={16} classic={<Video size={16} />} />录屏</Button>
+            <Button onClick={() => void runAction(switchToRecorder)}><ThemedIcon kind="screenrecord" size={16} classic={<Video size={16} />} />{trUi("录屏", "Screen Recording")}</Button>
           )}
-          <Button onClick={handleEscape}>{reselecting ? "返回选区" : "取消"} <kbd>Esc</kbd></Button>
+          <Button onClick={handleEscape}>{reselecting ? trUi("返回选区", "Back to selection") : trUi("取消", "Cancel")} <kbd>Esc</kbd></Button>
         </div>
       )}
 
@@ -2001,12 +2002,12 @@ export function ScreenshotApp() {
           padding: "6px 12px", pointerEvents: "none", zIndex: 9998,
           width: "max-content", maxWidth: "calc(100vw - 16px)", textAlign: "center",
         }}>
-          {busy ? "正在处理…" : selectedAnn ? "方向键微调标注 · Delete 删除 · Esc 取消选择"
-            : activeTool === "move" ? "拖动标注 · 双击修改文字或说明"
-            : activeTool === "rect" || activeTool === "ellipse" ? "按住 Shift 绘制正方形或正圆"
-            : activeTool === "arrow" ? "按住 Shift 锁定水平、垂直或 45°"
-            : activeTool === "text" ? "点击输入文字 · Shift + 回车换行"
-            : "V 移动标注 · 方向键微调选区 · D 重选 · " + (workflow ? "Enter 完成工作流" : "Enter 复制并退出")}
+          {busy ? trUi("正在处理…", "Processing…") : selectedAnn ? trUi("方向键微调标注 · Delete 删除 · Esc 取消选择", "Arrows Nudge · Delete Remove · Esc Deselect")
+            : activeTool === "move" ? trUi("拖动标注 · 双击修改文字或说明", "Drag to move · Double-click to edit")
+            : activeTool === "rect" || activeTool === "ellipse" ? trUi("按住 Shift 绘制正方形或正圆", "Shift for square or circle")
+            : activeTool === "arrow" ? trUi("按住 Shift 锁定水平、垂直或 45°", "Shift to snap to 45°")
+            : activeTool === "text" ? trUi("点击输入文字 · Shift + 回车换行", "Click to type · Shift+Enter New line")
+            : trUi("V 移动标注 · 方向键微调选区 · D 重选 · ", "V Move · Arrows Nudge · D Reselect · ") + (workflow ? trUi("Enter 完成工作流", "Enter Finish workflow") : trUi("Enter 复制并退出", "Enter Copy and exit"))}
         </div>
       )}
 
@@ -2069,7 +2070,7 @@ export function ScreenshotApp() {
           density="plain"
           className="shot-text-input"
           autoFocus
-          aria-label={note ? "标注说明" : "标注文字"}
+          aria-label={note ? trUi("标注说明", "Note") : trUi("标注文字", "Text")}
           value={textInput.val}
           onFocus={e => e.currentTarget.select()}
           onChange={e => setDraft({ ...textInput, val: e.target.value })}
@@ -2091,8 +2092,8 @@ export function ScreenshotApp() {
             }
           }}
           onBlur={commitTextInput}
-          placeholder={note ? "输入说明，可留空" : "输入文字"}
-          title="回车确认 · Shift + 回车换行 · Esc 放弃修改"
+          placeholder={note ? trUi("输入说明，可留空", "Optional note") : trUi("输入文字", "Enter text")}
+          title={trUi("回车确认 · Shift + 回车换行 · Esc 放弃修改", "Enter Confirm · Shift+Enter New line · Esc Cancel")}
           style={{
             left: textInputPlacement.point.x, top: textInputPlacement.point.y,
             width: textInputPlacement.width, height: inputHeight,

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { forwardRef, memo, type MouseEvent } from "react";
 import type { Action, KeyId } from "@/types/actions";
 import { Button } from "@/components/ui/controls";
@@ -42,7 +43,7 @@ export const KeyCell = memo(forwardRef<HTMLButtonElement, KeyCellProps>(function
       ref={ref}
       variant="plain"
       className={face.keycap ? "keyboard-key keycap" : "keyboard-key"}
-      aria-label={keyId + " " + (action?.name || "绑定动作")}
+      aria-label={keyId + " " + (action?.name || t("绑定动作", "Bind action"))}
       data-key={keyId}
       data-bound={!!action}
       data-hover={isHovered}

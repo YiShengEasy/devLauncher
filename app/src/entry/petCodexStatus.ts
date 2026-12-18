@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 export type PetCodexStatus =
   | "idle"
   | "thinking"
@@ -20,13 +21,13 @@ export const DEFAULT_PET_CODEX_STATUS: PetCodexStatusPayload = {
 };
 
 const PET_CODEX_STATUS_LABELS: Record<PetCodexStatus, string> = {
-  idle: "空闲",
-  thinking: "思考中",
-  working: "执行中",
-  waiting: "等待确认",
-  success: "已完成",
-  error: "失败",
-  disconnected: "未连接",
+  idle: tr("空闲", "Idle"),
+  thinking: tr("思考中", "Thinking"),
+  working: tr("执行中", "Working"),
+  waiting: tr("等待确认", "Awaiting approval"),
+  success: tr("已完成", "Done"),
+  error: tr("失败", "Failed"),
+  disconnected: tr("未连接", "Offline"),
 };
 
 const PET_CODEX_STATUS_COLORS: Record<PetCodexStatus, string> = {

@@ -112,7 +112,7 @@ export function BrowserPreviewApp() {
             }}
           >
             <span className="pet-siamese-frame" aria-hidden="true">
-              <img src="/pet/siamese/cozy-tail-ear-wiggle/0001.png" alt="" draggable={false} />
+              <img src="/pet/siamese/cozy-tail-ear-wiggle/0001.webp" alt="" draggable={false} />
             </span>
           </button>
         </section>

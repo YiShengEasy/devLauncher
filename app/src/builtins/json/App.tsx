@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
@@ -375,7 +376,7 @@ export function JsonHelperApp() {
   const generateOpenAI = () => {
     setError("");
     if (!oaiName.trim()) {
-      setError("请输入函数名称");
+      setError(trUi("请输入函数名称", "Enter a function name"));
       return;
     }
     const properties: Record<string, { type: string; description: string }> = {};
@@ -396,12 +397,12 @@ export function JsonHelperApp() {
   };
 
   const tabs: { key: JsonTab; label: string }[] = [
-    { key: "format", label: "格式化" },
-    { key: "query", label: "查询" },
-    { key: "convert", label: "转换" },
+    { key: "format", label: trUi("格式化", "Format") },
+    { key: "query", label: trUi("查询", "Query") },
+    { key: "convert", label: trUi("转换", "Convert") },
     { key: "diff", label: "Diff" },
     { key: "schema", label: "Schema" },
-    { key: "history", label: "历史" },
+    { key: "history", label: trUi("历史", "History") },
     { key: "openai", label: "OpenAI" },
   ];
 
@@ -426,13 +427,13 @@ export function JsonHelperApp() {
         <div data-tauri-drag-region style={{ height: 36, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 12px", borderBottom: "1px solid var(--dl-border)", cursor: "move" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
             <BuiltinIcon feature="json" size={16} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--dl-text)" }}>JSON 助手</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--dl-text)" }}>{trUi("JSON 助手", "JSON Tools")}</span>
           </div>
           <MacWindowControls
             onClose={() => getCurrentWindow().hide().catch(() => {})}
             onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
-            closeTitle="关闭 JSON 助手"
-            minimizeTitle="最小化 JSON 助手"
+            closeTitle={trUi("关闭 JSON 助手", "Close JSON Tools")}
+            minimizeTitle={trUi("最小化 JSON 助手", "Minimize JSON Tools")}
           />
         </div>
 
@@ -452,65 +453,65 @@ export function JsonHelperApp() {
         </div>
 
         <div style={{ padding: "10px 12px", display: "flex", gap: 8, borderBottom: "1px solid var(--dl-border)", flexWrap: "wrap" }}>
-          <Button onClick={pasteClipboard}>粘贴</Button>
-          <Button onClick={rememberInput}>保存历史</Button>
-          <Button onClick={() => { setInput(output); setOutput(""); }}>输出替换输入</Button>
-          <Button onClick={() => { const next = input; setInput(output); setOutput(next); }}>输入/输出互换</Button>
-          <Button variant="danger" onClick={() => { setInput(""); setOutput(""); setError(""); }}>清空</Button>
+          <Button onClick={pasteClipboard}>{trUi("粘贴", "Paste")}</Button>
+          <Button onClick={rememberInput}>{trUi("保存历史", "Save history")}</Button>
+          <Button onClick={() => { setInput(output); setOutput(""); }}>{trUi("输出替换输入", "Replace input with output")}</Button>
+          <Button onClick={() => { const next = input; setInput(output); setOutput(next); }}>{trUi("输入/输出互换", "Swap input and output")}</Button>
+          <Button variant="danger" onClick={() => { setInput(""); setOutput(""); setError(""); }}>{trUi("清空", "Clear")}</Button>
         </div>
 
         <div style={{ flex: 1, minHeight: 0, padding: 12, display: "grid", gridTemplateColumns: activeTab === "diff" ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>
           <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>{activeTab === "diff" ? "左侧 JSON" : "输入"}</span>
-            <TextArea aria-label={activeTab === "diff" ? "左侧 JSON" : "输入 JSON"} style={editorStyle} value={input} onChange={(e) => setInput(e.target.value)} placeholder={'粘贴 JSON，例如 {"name":"test"}'} />
+            <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>{activeTab === "diff" ? trUi("左侧 JSON", "Left JSON") : trUi("输入", "Input")}</span>
+            <TextArea aria-label={activeTab === "diff" ? trUi("左侧 JSON", "Left JSON") : trUi("输入 JSON", "Input JSON")} style={editorStyle} value={input} onChange={(e) => setInput(e.target.value)} placeholder={trUi("粘贴 JSON，例如 {\"name\":\"test\"}", "Paste JSON, e.g. {\"name\":\"test\"}")} />
           </div>
 
           {activeTab === "diff" && (
             <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>右侧 JSON</span>
-              <TextArea aria-label="右侧 JSON" style={editorStyle} value={diffInput} onChange={(e) => setDiffInput(e.target.value)} placeholder="粘贴要对比的 JSON" />
+              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>{trUi("右侧 JSON", "Right JSON")}</span>
+              <TextArea aria-label={trUi("右侧 JSON", "Right JSON")} style={editorStyle} value={diffInput} onChange={(e) => setDiffInput(e.target.value)} placeholder={trUi("粘贴要对比的 JSON", "Paste JSON to compare")} />
             </div>
           )}
 
           <div style={{ minHeight: 0, display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>输出</span>
-              <Button onClick={copyOutput} disabled={!output} density="compact">{copied ? "已复制" : "复制"}</Button>
+              <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>{trUi("输出", "Output")}</span>
+              <Button onClick={copyOutput} disabled={!output} density="compact">{copied ? trUi("已复制", "Copied") : trUi("复制", "Copy")}</Button>
             </div>
-            <TextArea aria-label="输出结果" style={editorStyle} value={output} readOnly placeholder="处理结果" />
+            <TextArea aria-label={trUi("输出结果", "Output")} style={editorStyle} value={output} readOnly placeholder={trUi("处理结果", "Result")} />
           </div>
         </div>
 
         <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
           {activeTab === "format" && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <Button variant="primary" onClick={() => runJson((v) => stringify(v))}>格式化</Button>
-              <Button onClick={() => runJson((v) => JSON.stringify(v))}>压缩</Button>
-              <Button onClick={() => runJson((v) => stringify(sortKeysDeep(v)))}>按 key 排序</Button>
-              <Button onClick={() => { setError(""); setOutput(JSON.stringify(input)); }}>转义字符串</Button>
-              <Button onClick={() => runJson((v) => typeof v === "string" ? v : stringify(v))}>去转义</Button>
+              <Button variant="primary" onClick={() => runJson((v) => stringify(v))}>{trUi("格式化", "Format")}</Button>
+              <Button onClick={() => runJson((v) => JSON.stringify(v))}>{trUi("压缩", "Minify")}</Button>
+              <Button onClick={() => runJson((v) => stringify(sortKeysDeep(v)))}>{trUi("按 key 排序", "Sort keys")}</Button>
+              <Button onClick={() => { setError(""); setOutput(JSON.stringify(input)); }}>{trUi("转义字符串", "Escape string")}</Button>
+              <Button onClick={() => runJson((v) => typeof v === "string" ? v : stringify(v))}>{trUi("去转义", "Unescape")}</Button>
             </div>
           )}
 
           {activeTab === "query" && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
               <div style={{ display: "flex", gap: 6 }}>
-                <Input aria-label="JSON 路径" style={{ flex: 1 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="$.data.items[0]" />
-                <Button onClick={() => runJson((v) => stringify(getByPath(v, query)))}>查询</Button>
+                <Input aria-label={trUi("JSON 路径", "JSON path")} style={{ flex: 1 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="$.data.items[0]" />
+                <Button onClick={() => runJson((v) => stringify(getByPath(v, query)))}>{trUi("查询", "Query")}</Button>
               </div>
               <div style={{ display: "flex", gap: 6 }}>
-                <Input aria-label="搜索键或值" style={{ flex: 1 }} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="搜索 key 或 value" />
-                <Button onClick={() => runJson((v) => collectMatches(v, searchTerm).join("\n") || "未找到")}>搜索</Button>
+                <Input aria-label={trUi("搜索键或值", "Find key or value")} style={{ flex: 1 }} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder={trUi("搜索 key 或 value", "Search keys or values")} />
+                <Button onClick={() => runJson((v) => collectMatches(v, searchTerm).join("\n") || trUi("未找到", "No match"))}>{trUi("搜索", "Search")}</Button>
               </div>
             </div>
           )}
 
           {activeTab === "convert" && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <Input aria-label="根类型名称" style={{ width: 150 }} value={typeRoot} onChange={(e) => setTypeRoot(e.target.value)} placeholder="Root type name" />
-              <Button variant="primary" onClick={() => runJson((v) => inferType(v, typeRoot || "Root"))}>生成 TypeScript 类型</Button>
-              <Button onClick={() => runJson((v) => jsonToYaml(v))}>JSON 转 YAML</Button>
-              <Button onClick={() => { setError(""); try { setOutput(stringify(yamlToJson(input))); } catch (e) { setError(String(e)); } }}>YAML 转 JSON</Button>
+              <Input aria-label={trUi("根类型名称", "Root type name")} style={{ width: 150 }} value={typeRoot} onChange={(e) => setTypeRoot(e.target.value)} placeholder="Root type name" />
+              <Button variant="primary" onClick={() => runJson((v) => inferType(v, typeRoot || "Root"))}>{trUi("生成 TypeScript 类型", "Generate TypeScript types")}</Button>
+              <Button onClick={() => runJson((v) => jsonToYaml(v))}>{trUi("JSON 转 YAML", "JSON to YAML")}</Button>
+              <Button onClick={() => { setError(""); try { setOutput(stringify(yamlToJson(input))); } catch (e) { setError(String(e)); } }}>{trUi("YAML 转 JSON", "YAML to JSON")}</Button>
             </div>
           )}
 
@@ -520,41 +521,41 @@ export function JsonHelperApp() {
                 setError("");
                 try {
                   const lines = diffValues(parseJsonText(input), parseJsonText(diffInput));
-                  setOutput(lines.length ? lines.join("\n") : "两个 JSON 一致");
+                  setOutput(lines.length ? lines.join("\n") : trUi("两个 JSON 一致", "Identical JSON"));
                 } catch (e) {
                   setOutput("");
                   setError(String(e));
                 }
-              }}>对比 JSON</Button>
-              <Button onClick={() => { const next = input; setInput(diffInput); setDiffInput(next); }}>左右互换</Button>
+              }}>{trUi("对比 JSON", "Compare JSON")}</Button>
+              <Button onClick={() => { const next = input; setInput(diffInput); setDiffInput(next); }}>{trUi("左右互换", "Swap sides")}</Button>
             </div>
           )}
 
           {activeTab === "schema" && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <Button variant="primary" onClick={() => runJson((v) => stringify(inferSchema(v)))}>生成 JSON Schema</Button>
-              <Button onClick={() => runJson((v) => stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", ...(inferSchema(v) as Record<string, unknown>) }))}>带 $schema</Button>
+              <Button variant="primary" onClick={() => runJson((v) => stringify(inferSchema(v)))}>{trUi("生成 JSON Schema", "Generate JSON Schema")}</Button>
+              <Button onClick={() => runJson((v) => stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", ...(inferSchema(v) as Record<string, unknown>) }))}>{trUi("带 $schema", "Include $schema")}</Button>
             </div>
           )}
 
           {activeTab === "history" && (
             <div ref={historyListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 104 }}>
-              {history.length === 0 && <span style={{ color: "var(--dl-muted)", fontSize: 12 }}>暂无历史，点击“保存历史”保存当前输入。</span>}
+              {history.length === 0 && <span style={{ color: "var(--dl-muted)", fontSize: 12 }}>{trUi("暂无历史，点击“保存历史”保存当前输入。", "No history. Save the current input to get started.")}</span>}
               {history.map((item, index) => (
                 <div key={`${item.slice(0, 24)}-${index}`} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 6, alignItems: "center" }}>
                   <Button density="compact" style={{ display: "block", minWidth: 0, textAlign: "left", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }} onClick={() => setInput(item)}>{previewValue(item)}</Button>
-                  <Button density="compact" onClick={() => { setInput(item); setActiveTab("format"); }}>载入</Button>
+                  <Button density="compact" onClick={() => { setInput(item); setActiveTab("format"); }}>{trUi("载入", "Load")}</Button>
                   <Button variant="danger" density="compact" onClick={async () => {
                     const confirmed = await confirmAction({
-                      title: "删除 JSON 历史",
-                      message: "将删除这条已保存的 JSON 历史记录。此操作无法撤销。",
-                      confirmLabel: "删除记录",
+                      title: trUi("删除 JSON 历史", "Delete JSON history"),
+                      message: trUi("将删除这条已保存的 JSON 历史记录。此操作无法撤销。", "This saved entry will be permanently deleted."),
+                      confirmLabel: trUi("删除记录", "Delete entry"),
                     });
                     if (!confirmed) return;
                     const next = history.filter((_, i) => i !== index);
                     setHistory(next);
                     saveHistory(next);
-                  }}>删除</Button>
+                  }}>{trUi("删除", "Delete")}</Button>
                 </div>
               ))}
             </div>
@@ -563,25 +564,25 @@ export function JsonHelperApp() {
           {activeTab === "openai" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 6 }}>
-                <Input aria-label="函数名" style={{ width: "100%" }} value={oaiName} onChange={(e) => setOaiName(e.target.value)} placeholder="函数名 get_weather" />
-                <Input aria-label="函数描述" style={{ width: "100%" }} value={oaiDesc} onChange={(e) => setOaiDesc(e.target.value)} placeholder="函数描述" />
+                <Input aria-label={trUi("函数名", "Function name")} style={{ width: "100%" }} value={oaiName} onChange={(e) => setOaiName(e.target.value)} placeholder={trUi("函数名 get_weather", "Function name, e.g. get_weather")} />
+                <Input aria-label={trUi("函数描述", "Function description")} style={{ width: "100%" }} value={oaiDesc} onChange={(e) => setOaiDesc(e.target.value)} placeholder={trUi("函数描述", "Function description")} />
               </div>
               <div ref={openAiListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 92 }}>
                 {oaiParams.map((p, i) => (
                   <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 102px minmax(0, 1.3fr) 54px 28px", gap: 4, alignItems: "center" }}>
-                    <Input aria-label={`参数 ${i + 1} 名称`} density="compact" style={{ width: "100%" }} value={p.name} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, name: e.target.value } : x))} placeholder="参数名" />
-                    <Select aria-label={`参数 ${i + 1} 类型`} density="compact" style={{ width: "100%" }} value={p.type} onValueChange={value => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, type: value } : x))}>
+                    <Input aria-label={trUi(`参数 ${i + 1} 名称`, `Parameter ${i + 1} name`)} density="compact" style={{ width: "100%" }} value={p.name} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, name: e.target.value } : x))} placeholder={trUi("参数名", "Name")} />
+                    <Select aria-label={trUi(`参数 ${i + 1} 类型`, `Parameter ${i + 1} type`)} density="compact" style={{ width: "100%" }} value={p.type} onValueChange={value => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, type: value } : x))}>
                       {["string", "number", "boolean", "array", "object"].map((t) => <option key={t} value={t}>{t}</option>)}
                     </Select>
-                    <Input aria-label={`参数 ${i + 1} 描述`} density="compact" style={{ width: "100%" }} value={p.desc} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, desc: e.target.value } : x))} placeholder="描述" />
-                    <label style={{ fontSize: 11, color: "var(--dl-muted)", display: "flex", gap: 3, alignItems: "center" }}><Input type="checkbox" checked={p.required} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, required: e.target.checked } : x))} />必填</label>
-                    <Button aria-label={`删除参数 ${i + 1}`} variant="danger" density="compact" style={{ padding: 0 }} onClick={() => setOaiParams(oaiParams.filter((_, n) => n !== i))}><DeleteIcon size={16} color="currentColor" decorative /></Button>
+                    <Input aria-label={trUi(`参数 ${i + 1} 描述`, `Parameter ${i + 1} description`)} density="compact" style={{ width: "100%" }} value={p.desc} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, desc: e.target.value } : x))} placeholder={trUi("描述", "Description")} />
+                    <label style={{ fontSize: 11, color: "var(--dl-muted)", display: "flex", gap: 3, alignItems: "center" }}><Input type="checkbox" checked={p.required} onChange={(e) => setOaiParams(oaiParams.map((x, n) => n === i ? { ...x, required: e.target.checked } : x))} />{trUi("必填", "Required")}</label>
+                    <Button aria-label={trUi(`删除参数 ${i + 1}`, `Remove parameter ${i + 1}`)} variant="danger" density="compact" style={{ padding: 0 }} onClick={() => setOaiParams(oaiParams.filter((_, n) => n !== i))}><DeleteIcon size={16} color="currentColor" decorative /></Button>
                   </div>
                 ))}
               </div>
               <div style={{ display: "flex", gap: 6 }}>
-                <Button onClick={() => setOaiParams([...oaiParams, { name: "", type: "string", desc: "", required: false }])}>添加参数</Button>
-                <Button variant="primary" onClick={generateOpenAI}>生成 OpenAI tool</Button>
+                <Button onClick={() => setOaiParams([...oaiParams, { name: "", type: "string", desc: "", required: false }])}>{trUi("添加参数", "Add parameter")}</Button>
+                <Button variant="primary" onClick={generateOpenAI}>{trUi("生成 OpenAI tool", "Generate OpenAI tool")}</Button>
               </div>
             </div>
           )}
@@ -592,7 +593,7 @@ export function JsonHelperApp() {
 
           {!error && parsed !== null && (
             <div style={{ color: "var(--dl-muted)", fontSize: 11 }}>
-              当前 JSON 有效，根类型：{Array.isArray(parsed) ? "array" : parsed === null ? "null" : typeof parsed}
+              {trUi("当前 JSON 有效，根类型：", "Valid JSON. Root type: ")}{Array.isArray(parsed) ? "array" : parsed === null ? "null" : typeof parsed}
             </div>
           )}
         </div>

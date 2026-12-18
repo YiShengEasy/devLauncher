@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useEffect, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -47,7 +48,7 @@ export function WindowPinButton({ style, density = "compact" }: WindowPinButtonP
 
   if (!state?.supported) return null;
 
-  const title = state.pinned ? "取消置顶" : "置顶";
+  const title = state.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin");
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     setWindowPinState(label, !state.pinned)
@@ -59,7 +60,7 @@ export function WindowPinButton({ style, density = "compact" }: WindowPinButtonP
     <Button
       className="window-pin-button"
       density={density}
-      aria-label="置顶"
+      aria-label={t("置顶", "Pin")}
       aria-pressed={state.pinned}
       title={title}
       data-tauri-drag-region="false"

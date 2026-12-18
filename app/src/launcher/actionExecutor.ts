@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { Action, BuiltinFeature } from "@/types/actions";
 import { isBuiltinFeature } from "@/builtins/catalog";
 import type { LauncherActionRecord } from "./actionIndex";
@@ -7,7 +8,7 @@ export interface ActionExecutorDeps {
 }
 
 export function builtinToggleCommand(feature: BuiltinFeature): string {
-  if (!isBuiltinFeature(feature)) throw new Error("该工具不可用，请重新绑定按键。");
+  if (!isBuiltinFeature(feature)) throw new Error(tr("该工具不可用，请重新绑定按键。", "Tool unavailable. Rebind this key."));
   if (feature === "operations") return "show_operations_window";
   if (feature === "clipboard") return "show_clipboard_window";
   if (feature === "screenshotai") return "show_screenshotai_window";
@@ -44,17 +45,17 @@ export async function executeLauncherAction(
   deps: ActionExecutorDeps,
 ): Promise<void> {
   if (record.actionKind === "copy-entry") {
-    if (!record.clipboardId) throw new Error("找不到剪贴记录");
+    if (!record.clipboardId) throw new Error(tr("找不到剪贴记录", "Clipboard item missing"));
     await deps.invoke("copy_clipboard_entry", { id: record.clipboardId });
     return;
   }
   if (record.actionKind === "copy-command") {
-    if (!record.copyValue) throw new Error("找不到命令内容");
+    if (!record.copyValue) throw new Error(tr("找不到命令内容", "Command missing"));
     await deps.invoke("set_clipboard_text", { text: record.copyValue, suppressHistory: true });
     return;
   }
   if (record.actionKind === "open-file") {
-    if (!record.fileId) throw new Error("找不到文件记录");
+    if (!record.fileId) throw new Error(tr("找不到文件记录", "File missing"));
     await deps.invoke("hub_action", { ids: [record.fileId], action: "open" });
     return;
   }

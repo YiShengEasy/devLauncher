@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -43,7 +44,7 @@ export function OperationsLogs({ run, preview, onMessage, focus }: {
           frame = 0;
           setOutputs(Object.fromEntries(Object.entries(text).map(([key, value]) => [key, cleanOutput(value)])));
         });
-      }, () => {}, () => setReadError("部分会话已结束，显示保留的输出"));
+      }, () => {}, () => setReadError(tr("部分会话已结束，显示保留的输出", "Some sessions ended. Showing saved output.")));
     });
     return () => { cancelAnimationFrame(frame); for (const stop of stops) stop(); };
   }, [sessionKey, preview, run?.id, selected?.stepId]);
@@ -52,11 +53,11 @@ export function OperationsLogs({ run, preview, onMessage, focus }: {
     return text ? `[${step.name}]\n${text}` : "";
   }).filter(Boolean).join("\n\n");
   return <section className="ops-terminal">
-    <header><div className="ops-terminal-tabs" role="tablist" aria-label="终端服务">
-      <Button variant="plain" density="compact" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>全部</Button>
-      {(preview ? ["前端", "后端", "数据库"].map((name) => ({ stepId: name, name })) : sessions).map((s) => <Button variant="plain" density="compact" key={s.stepId} role="tab" aria-selected={tab === s.stepId} onClick={() => setTab(s.stepId)}>{s.name}</Button>)}
-    </div><Button variant="ghost" density="compact" disabled={preview} aria-label="复制日志" title="复制日志" onClick={() => void invoke("set_clipboard_text", { text: tab === "all" ? aggregate : terminal.current?.getText() ?? "", suppressHistory: true }).then(() => onMessage("日志已复制")).catch((e) => onMessage(String(e)))}><Copy size={17} /></Button></header>
+    <header><div className="ops-terminal-tabs" role="tablist" aria-label={tr("终端服务", "Terminal service")}>
+      <Button variant="plain" density="compact" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>{tr("全部", "All")}</Button>
+      {(preview ? ["前端", "后端", tr("数据库", "Database")].map((name) => ({ stepId: name, name })) : sessions).map((s) => <Button variant="plain" density="compact" key={s.stepId} role="tab" aria-selected={tab === s.stepId} onClick={() => setTab(s.stepId)}>{s.name}</Button>)}
+    </div><Button variant="ghost" density="compact" disabled={preview} aria-label={tr("复制日志", "Copy logs")} title={tr("复制日志", "Copy logs")} onClick={() => void invoke("set_clipboard_text", { text: tab === "all" ? aggregate : terminal.current?.getText() ?? "", suppressHistory: true }).then(() => onMessage(tr("日志已复制", "Logs copied"))).catch((e) => onMessage(String(e)))}><Copy size={17} /></Button></header>
     {!selected && readError && <div role="alert" className="ops-log-error">{readError}</div>}
-    {selected && run && !preview ? <div className="ops-session-terminal"><Suspense fallback={<p>正在载入终端…</p>}><WorkflowRunTerminal key={`${run.id}-${tab}`} ref={terminal} sessionId={selected.terminalSessionId!} /></Suspense></div> : <pre className="ops-log-output"><LogText preview={preview} onError={onMessage} text={preview && tab !== "all" ? PREVIEW_LOG.split("\n").filter((line) => line.includes(`[${tab}]`)).join("\n") : aggregate || "暂无终端输出"} /></pre>}
+    {selected && run && !preview ? <div className="ops-session-terminal"><Suspense fallback={<p>{tr("正在载入终端…", "Loading terminal…")}</p>}><WorkflowRunTerminal key={`${run.id}-${tab}`} ref={terminal} sessionId={selected.terminalSessionId!} /></Suspense></div> : <pre className="ops-log-output"><LogText preview={preview} onError={onMessage} text={preview && tab !== "all" ? PREVIEW_LOG.split("\n").filter((line) => line.includes(`[${tab}]`)).join("\n") : aggregate || tr("暂无终端输出", "No output yet")} /></pre>}
   </section>;
 }

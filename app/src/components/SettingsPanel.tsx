@@ -1,3 +1,4 @@
+import { t, locale, setLocale } from "../i18n";
 import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer, ListChecks } from "lucide-react";
 import { EnvironmentPanel } from "./EnvironmentPanel";
 import "./settingsNav.css";
@@ -50,9 +51,9 @@ const PRESET_COLORS = [
 type VisualThemePreset = Pick<ThemeConfig, "bgColor" | "bgOpacity" | "blurRadius" | "borderColor" | "keyBgOpacity">;
 
 const KEYBOARD_SKINS = [
-  { id: "original", name: "原版" },
-  { id: "silver", name: "实体键帽 · 雾银" },
-  { id: "graphite", name: "实体键帽 · 石墨" },
+  { id: "original", name: t("原版", "Original") },
+  { id: "silver", name: t("实体键帽 · 雾银", "Silver") },
+  { id: "graphite", name: t("实体键帽 · 石墨", "Graphite") },
 ] as const;
 
 function resizeKeyboard(theme = DEFAULT_THEME) {
@@ -60,13 +61,13 @@ function resizeKeyboard(theme = DEFAULT_THEME) {
 }
 
 const ICON_SKINS = [
-  { id: "minimal", name: "简约" },
-  { id: "classic", name: "经典" },
+  { id: "minimal", name: t("简约", "Minimal") },
+  { id: "classic", name: t("经典", "Classic") },
 ] as const;
 
 const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
   {
-    name: "经典黑",
+    name: t("经典黑", "Classic black"),
     theme: {
       bgColor: DEFAULT_THEME.bgColor,
       bgOpacity: DEFAULT_THEME.bgOpacity,
@@ -76,7 +77,7 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
     },
   },
   {
-    name: "暖棕",
+    name: t("暖棕", "Warm brown"),
     theme: {
       bgColor: "#17130f",
       bgOpacity: 0.93,
@@ -86,7 +87,7 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
     },
   },
   {
-    name: "蓝紫",
+    name: t("蓝紫", "Violet"),
     theme: {
       bgColor: "#101622",
       bgOpacity: 0.93,
@@ -98,14 +99,14 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
 ];
 
 const sections = {
-  appearance: { title: "外观设置", label: "外观", icon: Palette },
-  environment: { title: "环境与权限", label: "环境检查", icon: ListChecks },
-  entries: { title: "入口设置", label: "入口", icon: SquareMousePointer },
-  widget: { title: "桌面小组件", label: "小组件", icon: LayoutGrid },
-  webaccounts: { title: "网页账号", label: "网页账号", icon: KeyRound, glyph: "webaccounts" },
-  cloudSync: { title: "云端同步", label: "云同步", icon: Cloud },
-  codexRemote: { title: "Codex 远程访问", label: "Codex 远程访问", icon: MonitorSmartphone, glyph: "codexremote" },
-  plugins: { title: "插件中心", label: "插件", icon: Puzzle, glyph: "plugin" },
+  appearance: { title: t("外观设置", "Appearance"), label: t("外观", "Appearance"), icon: Palette },
+  environment: { title: t("环境与权限", "Environment and permissions"), label: t("环境检查", "Environment"), icon: ListChecks },
+  entries: { title: t("入口设置", "Launch options"), label: t("入口", "Launch"), icon: SquareMousePointer },
+  widget: { title: t("桌面小组件", "Desktop widgets"), label: t("小组件", "Widgets"), icon: LayoutGrid },
+  webaccounts: { title: t("网页账号", "Web accounts"), label: t("网页账号", "Web accounts"), icon: KeyRound, glyph: "webaccounts" },
+  cloudSync: { title: t("云端同步", "Cloud sync"), label: t("云同步", "Cloud sync"), icon: Cloud },
+  codexRemote: { title: t("Codex 远程访问", "Codex Remote"), label: t("Codex 远程访问", "Codex Remote"), icon: MonitorSmartphone, glyph: "codexremote" },
+  plugins: { title: t("插件中心", "Plugin center"), label: t("插件", "Plugins"), icon: Puzzle, glyph: "plugin" },
 } as const;
 type SettingsSection = keyof typeof sections;
 
@@ -207,9 +208,9 @@ function editStateFromAction(action: UrlAction): EditState {
 }
 
 const KEYBOARD_SIZES = [
-  { name: "小", scale: 85 },
-  { name: "标准", scale: 100 },
-  { name: "大", scale: 115 },
+  { name: t("小", "Small"), scale: 85 },
+  { name: t("标准", "Default"), scale: 100 },
+  { name: t("大", "Large"), scale: 115 },
 ];
 
 // Drag locally so the window stays put and only the final value reaches disk.
@@ -246,8 +247,8 @@ function KeycapOpacity({ opacity, onChange }: { opacity: number; onChange: (opac
   const range = usePercentRange(opacity, onChange);
   return (
     <label style={{ ...ROW, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
-      面板不透明度
-      <Input {...range} min={35} max={100} aria-label="面板不透明度" style={{ flex: 1, minWidth: 60 }} />
+      {t("面板不透明度", "Panel opacity")}
+      <Input {...range} min={35} max={100} aria-label={t("面板不透明度", "Panel opacity")} style={{ flex: 1, minWidth: 60 }} />
       <span style={{ width: 40, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{range.value}%</span>
     </label>
   );
@@ -266,11 +267,11 @@ function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: nu
   }, []);
 
   return (
-    <div role="group" aria-label="键盘大小" style={{ marginBottom: 16 }}>
+    <div role="group" aria-label={t("键盘大小", "Keyboard size")} style={{ marginBottom: 16 }}>
       <div style={{ ...ROW, justifyContent: "space-between", marginBottom: 6 }}>
-        <span style={{ ...LABEL, marginBottom: 0 }}>键盘大小</span>
+        <span style={{ ...LABEL, marginBottom: 0 }}>{t("键盘大小", "Keyboard size")}</span>
         <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
-          当前 {dimensions} · 小屏幕自动适配
+          {t("当前", "Current")} {dimensions} {t("· 小屏幕自动适配", "· Fits smaller displays automatically")}
         </span>
       </div>
       <div style={{ ...ROW, flexWrap: "wrap", marginBottom: 0 }}>
@@ -283,8 +284,8 @@ function KeyboardSize({ scale, onChange }: { scale: number; onChange: (scale: nu
           </Button>
         ))}
         <label style={{ ...ROW, flex: "1 1 190px", margin: "0 0 0 6px", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
-          自定义
-          <Input {...range} min={80} max={130} aria-label="自定义键盘大小" style={{ flex: 1, minWidth: 60 }} />
+          {t("自定义", "Custom")}
+          <Input {...range} min={80} max={130} aria-label={t("自定义键盘大小", "Custom keyboard size")} style={{ flex: 1, minWidth: 60 }} />
           <span style={{ width: 40, fontVariantNumeric: "tabular-nums", color: "var(--dl-text)", textAlign: "right" }}>{value}%</span>
         </label>
       </div>
@@ -370,7 +371,7 @@ export function SettingsPanel({
         if (!cancelled) setDesktopEntries(settings);
       })
       .catch((error) => {
-        if (!cancelled) setEntryError(`读取桌面入口失败，${String(error)}`);
+        if (!cancelled) setEntryError(t(`读取桌面入口失败，${String(error)}`, `Failed to load launch options: ${String(error)}`));
       });
 
     isAutostartEnabledApi()
@@ -378,7 +379,7 @@ export function SettingsPanel({
         if (!cancelled) setIsAutostartEnabled(enabled);
       })
       .catch((error) => {
-        if (!cancelled) setStatus(`读取开机自启动状态失败：${String(error)}`);
+        if (!cancelled) setStatus(t(`读取开机自启动状态失败：${String(error)}`, `Failed to read login status: ${String(error)}`));
       })
       .finally(() => {
         if (!cancelled) setIsAutostartLoading(false);
@@ -399,10 +400,10 @@ export function SettingsPanel({
         setCloudSyncHasKey(syncStatus.hasSyncKey);
         setCloudSyncKey(syncStatus.syncKey ?? "");
         setCloudSyncLatest(syncStatus.latestSnapshot ?? null);
-        setCloudSyncMessage(syncStatus.hasSyncKey ? "已读取本机保存的同步密钥，可点击“刷新状态”检查服务器。" : "尚未保存同步密钥。");
+        setCloudSyncMessage(syncStatus.hasSyncKey ? t("已读取本机保存的同步密钥，可点击“刷新状态”检查服务器。", "Sync key loaded. Refresh status to check the server.") : t("尚未保存同步密钥。", "No sync key saved."));
       })
       .catch((error) => {
-        if (!cancelled) setCloudSyncMessage(`读取同步状态失败：${String(error)}`);
+        if (!cancelled) setCloudSyncMessage(t(`读取同步状态失败：${String(error)}`, `Failed to load sync status: ${String(error)}`));
       })
       .finally(() => {
         if (!cancelled) setCloudSyncLoading(null);
@@ -458,7 +459,7 @@ export function SettingsPanel({
 
     await persistKeyboardEdit(config, nextConfig);
     await emit("pet-menu-config-changed", nextActions);
-    setStatus(action ? "宠物菜单已更新。" : "宠物菜单绑定已清空。");
+    setStatus(action ? t("宠物菜单已更新。", "Pet menu updated.") : t("宠物菜单绑定已清空。", "Pet shortcut cleared."));
   }
 
   async function persistWidgetShortcuts(shortcuts: WidgetShortcut[]) {
@@ -467,7 +468,7 @@ export function SettingsPanel({
       ...config,
       widget: { shortcuts },
     });
-    setStatus("小组件快捷入口已更新，桌面可能需要约一分钟刷新。");
+    setStatus(t("小组件快捷入口已更新，桌面可能需要约一分钟刷新。", "Widget shortcuts updated. Allow a minute for the desktop to refresh."));
   }
 
   function toggleWidgetShortcut(pageIndex: number, keyId: KeyId) {
@@ -494,7 +495,7 @@ export function SettingsPanel({
     try {
       setDesktopEntries(await invoke<DesktopEntries>("set_desktop_entry", { entry, enabled }));
     } catch (error) {
-      setEntryError(`更改桌面入口失败，${String(error)}`);
+      setEntryError(t(`更改桌面入口失败，${String(error)}`, `Failed to change launch options: ${String(error)}`));
     } finally {
       setSavingEntry(false);
     }
@@ -507,7 +508,7 @@ export function SettingsPanel({
     try {
       await persistKeyboardEdit(config, { ...config, macCtrlShortcuts });
     } catch (error) {
-      setEntryError(`保存后台快捷键失败，${String(error)}`);
+      setEntryError(t(`保存后台快捷键失败，${String(error)}`, `Failed to save background shortcuts: ${String(error)}`));
     } finally {
       setSavingEntry(false);
     }
@@ -535,7 +536,7 @@ export function SettingsPanel({
     };
     await persistKeyboardEdit(config, next);
     writePetCodexEnabled(enabled);
-    setStatus(enabled ? "Codex 联动已开启。未检测到状态事件时，宠物会显示未连接。" : "Codex 联动已关闭。");
+    setStatus(enabled ? t("Codex 联动已开启。未检测到状态事件时，宠物会显示未连接。", "Codex enabled. The pet appears offline until it receives an event.") : t("Codex 联动已关闭。", "Codex disabled."));
   };
 
   const setAutostartEnabled = async (enabled: boolean) => {
@@ -548,9 +549,9 @@ export function SettingsPanel({
       }
       const nextEnabled = await isAutostartEnabledApi();
       setIsAutostartEnabled(nextEnabled);
-      setStatus(nextEnabled ? "开机自启动已开启。" : "开机自启动已关闭。");
+      setStatus(nextEnabled ? t("开机自启动已开启。", "Launch at login enabled.") : t("开机自启动已关闭。", "Launch at login disabled."));
     } catch (error) {
-      setStatus(`开机自启动设置失败：${String(error)}`);
+      setStatus(t(`开机自启动设置失败：${String(error)}`, `Failed to change login settings: ${String(error)}`));
     } finally {
       setIsAutostartLoading(false);
     }
@@ -564,9 +565,9 @@ export function SettingsPanel({
       setCloudSyncHasKey(syncStatus.hasSyncKey);
       setCloudSyncKey(syncStatus.syncKey ?? "");
       setCloudSyncLatest(syncStatus.latestSnapshot ?? null);
-      setCloudSyncMessage(syncStatus.hasSyncKey ? "云端同步状态已刷新。" : "尚未保存同步密钥。");
+      setCloudSyncMessage(syncStatus.hasSyncKey ? t("云端同步状态已刷新。", "Sync status refreshed.") : t("尚未保存同步密钥。", "No sync key saved."));
     } catch (error) {
-      setCloudSyncMessage(`读取同步状态失败：${String(error)}`);
+      setCloudSyncMessage(t(`读取同步状态失败：${String(error)}`, `Failed to load sync status: ${String(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -581,9 +582,9 @@ export function SettingsPanel({
       setCloudSyncHasKey(syncStatus.hasSyncKey);
       setCloudSyncKey(syncStatus.syncKey ?? cloudSyncKey);
       setCloudSyncLatest(syncStatus.latestSnapshot ?? null);
-      setCloudSyncMessage("同步密钥已保存到本机凭据存储，并会持续显示在输入框中，便于复制到新设备。");
+      setCloudSyncMessage(t("同步密钥已保存到本机凭据存储，并会持续显示在输入框中，便于复制到新设备。", "Sync key saved in local credential storage. It stays visible for copying to another device."));
     } catch (error) {
-      setCloudSyncMessage(`保存同步密钥失败：${String(error)}`);
+      setCloudSyncMessage(t(`保存同步密钥失败：${String(error)}`, `Failed to save sync key: ${String(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -598,9 +599,9 @@ export function SettingsPanel({
       setCloudSyncHasKey(generated.status.hasSyncKey);
       setCloudSyncLatest(generated.status.latestSnapshot ?? null);
       setCloudSyncKey(generated.syncKey);
-      setCloudSyncMessage("已生成并保存同步密钥。密钥会持续显示在输入框中，可复制到新设备恢复。");
+      setCloudSyncMessage(t("已生成并保存同步密钥。密钥会持续显示在输入框中，可复制到新设备恢复。", "Sync key generated and saved. Copy the visible key to restore on another device."));
     } catch (error) {
-      setCloudSyncMessage(`生成同步密钥失败：${String(error)}`);
+      setCloudSyncMessage(t(`生成同步密钥失败：${String(error)}`, `Failed to generate sync key: ${String(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -608,7 +609,7 @@ export function SettingsPanel({
 
   const uploadCloudSync = async () => {
     if (!cloudSyncHasKey) {
-      setCloudSyncMessage("请先输入同步密钥并点击“保存密钥”。");
+      setCloudSyncMessage(t("请先输入同步密钥并点击“保存密钥”。", "Enter your sync key and select Save key first."));
       return;
     }
 
@@ -618,9 +619,9 @@ export function SettingsPanel({
       const snapshot = await uploadCloudSyncSnapshot();
       setCloudSyncLatest(snapshot);
       setCloudSyncHasKey(true);
-      setCloudSyncMessage(`已上传云端快照：${new Date(snapshot.createdAt).toLocaleString()}`);
+      setCloudSyncMessage(t(`已上传云端快照：${new Date(snapshot.createdAt).toLocaleString(locale)}`, `Snapshot uploaded at ${new Date(snapshot.createdAt).toLocaleString(locale)}`));
     } catch (error) {
-      setCloudSyncMessage(`上传失败：${String(error)}`);
+      setCloudSyncMessage(t(`上传失败：${String(error)}`, `Upload failed: ${String(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -628,7 +629,7 @@ export function SettingsPanel({
 
   const performCloudSyncRestore = async () => {
     if (!cloudSyncHasKey) {
-      setCloudSyncMessage("请先输入同步密钥并点击“保存密钥”。");
+      setCloudSyncMessage(t("请先输入同步密钥并点击“保存密钥”。", "Enter your sync key and select Save key first."));
       return;
     }
 
@@ -646,10 +647,10 @@ export function SettingsPanel({
       setCloudSyncBackups(result.backupPaths);
       const tokens = result.snapshot.totpCount;
       setCloudSyncMessage(tokens == null
-        ? "配置已恢复。旧快照不含令牌，已保留本机令牌。"
-        : `配置已恢复，当前共有 ${tokens} 个令牌。`);
+        ? t("配置已恢复。旧快照不含令牌，已保留本机令牌。", "Settings restored. Local tokens kept because this snapshot predates token support.")
+        : t(`配置已恢复，当前共有 ${tokens} 个令牌。`, `Settings restored. Tokens: ${tokens}.`));
     } catch (error) {
-      setCloudSyncMessage(`恢复失败：${String(error)}`);
+      setCloudSyncMessage(t(`恢复失败：${String(error)}`, `Restore failed: ${String(error)}`));
     } finally {
       setCloudSyncLoading(null);
       setConfirmRequest(null);
@@ -658,13 +659,13 @@ export function SettingsPanel({
 
   const restoreCloudSync = () => {
     if (!cloudSyncHasKey) {
-      setCloudSyncMessage("请先输入同步密钥并点击“保存密钥”。");
+      setCloudSyncMessage(t("请先输入同步密钥并点击“保存密钥”。", "Enter your sync key and select Save key first."));
       return;
     }
     setConfirmRequest({
-      title: "从云端恢复配置",
-      message: "恢复前会自动备份本机配置。快照中的令牌列表会覆盖本机令牌，包括空列表。旧快照未包含令牌时保留本机令牌。网页与 SSH 密码仍需在本机录入。",
-      confirmLabel: "开始恢复",
+      title: t("从云端恢复配置", "Restore from cloud"),
+      message: t("恢复前会自动备份本机配置。快照中的令牌列表会覆盖本机令牌，包括空列表。旧快照未包含令牌时保留本机令牌。网页与 SSH 密码仍需在本机录入。", "Your settings will be backed up first. The snapshot replaces local tokens even if its list is empty. Older snapshots without token data preserve local tokens. Re-enter web and SSH passwords locally."),
+      confirmLabel: t("开始恢复", "Restore"),
       tone: "primary",
       onConfirm: performCloudSyncRestore,
     });
@@ -680,7 +681,7 @@ export function SettingsPanel({
     if (!config) return;
     const origin = getUrlOrigin(nextState.target);
     if (!origin) {
-      setStatus("请输入有效网址。");
+      setStatus(t("请输入有效网址。", "Enter a valid URL."));
       return;
     }
 
@@ -690,12 +691,12 @@ export function SettingsPanel({
     const willHavePassword = Boolean(entry.action.hasPassword || nextState.password);
 
     if (willHavePassword && !username) {
-      setStatus("保存密码需要账号名。");
+      setStatus(t("保存密码需要账号名。", "Enter an account to save a password."));
       return;
     }
 
     if (keyChanged && entry.action.hasPassword && !nextState.password) {
-      setStatus("修改网址或账号时，请重新输入密码。");
+      setStatus(t("修改网址或账号时，请重新输入密码。", "Re-enter the password after changing the URL or account."));
       return;
     }
 
@@ -736,7 +737,7 @@ export function SettingsPanel({
     pages[entry.pageIndex] = page;
     await persistKeyboardEdit(config, { ...config, pages });
     setEditState({ ...nextState, password: "" });
-    setStatus("已保存。");
+    setStatus(t("已保存。", "Saved."));
   };
 
   const performClearPassword = async (entry: WebAccountEntry) => {
@@ -748,7 +749,7 @@ export function SettingsPanel({
         username: entry.action.username,
       });
     } catch (error) {
-      setStatus(`清除密码失败：${String(error)}`);
+      setStatus(t(`清除密码失败：${String(error)}`, `Failed to clear password: ${String(error)}`));
       setConfirmRequest(null);
       return;
     }
@@ -760,15 +761,15 @@ export function SettingsPanel({
     page.keys[entry.keyId] = { action: nextAction };
     pages[entry.pageIndex] = page;
     await persistKeyboardEdit(config, { ...config, pages });
-    setStatus("密码已清除。");
+    setStatus(t("密码已清除。", "Password cleared."));
     setConfirmRequest(null);
   };
 
   const clearPassword = (entry: WebAccountEntry) => {
     setConfirmRequest({
-      title: "清除网页密码",
-      message: `将从系统凭据库中删除“${entry.action.name}”保存的密码，网址绑定仍会保留。`,
-      confirmLabel: "清除密码",
+      title: t("清除网页密码", "Clear web password"),
+      message: t(`将从系统凭据库中删除“${entry.action.name}”保存的密码，网址绑定仍会保留。`, `Delete the saved password for “${entry.action.name}” from system credentials? The URL binding will remain.`),
+      confirmLabel: t("清除密码", "Clear password"),
       onConfirm: () => performClearPassword(entry),
     });
   };
@@ -783,7 +784,7 @@ export function SettingsPanel({
           username: entry.action.username,
         });
       } catch (error) {
-        setStatus(`删除网页密码失败：${String(error)}`);
+        setStatus(t(`删除网页密码失败：${String(error)}`, `Failed to delete web password: ${String(error)}`));
         setConfirmRequest(null);
         return;
       }
@@ -796,15 +797,15 @@ export function SettingsPanel({
     await persistKeyboardEdit(config, { ...config, pages });
     setEditingId(null);
     setEditState(null);
-    setStatus("绑定已移除。");
+    setStatus(t("绑定已移除。", "Binding removed."));
     setConfirmRequest(null);
   };
 
   const removeBinding = (entry: WebAccountEntry) => {
     setConfirmRequest({
-      title: "移除网页账号绑定",
-      message: `将移除“${entry.action.name}”的按键绑定，并删除关联的已保存密码。`,
-      confirmLabel: "移除绑定",
+      title: t("移除网页账号绑定", "Remove web account binding"),
+      message: t(`将移除“${entry.action.name}”的按键绑定，并删除关联的已保存密码。`, `Remove the key binding for “${entry.action.name}” and delete its saved password?`),
+      confirmLabel: t("移除绑定", "Remove binding"),
       onConfirm: () => performRemoveBinding(entry),
     });
   };
@@ -830,8 +831,8 @@ export function SettingsPanel({
         boxSizing: "border-box",
       }}
     >
-      <aside className="dl-settings-nav" aria-label="设置分类">
-        <h2>设置</h2>
+      <aside className="dl-settings-nav" aria-label={t("设置分类", "Settings categories")}>
+        <h2>{t("设置", "Settings")}</h2>
         {(Object.keys(sections) as SettingsSection[]).map(id => {
           if (id === "environment" && !isMacPlatform()) return null;
           const section = sections[id];
@@ -862,7 +863,7 @@ export function SettingsPanel({
           <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 800, color: "var(--dl-text)" }}>
             {sections[activeSection].title}
           </div>
-          <MacWindowControls onClose={onClose} closeTitle="关闭设置" showPin={showWindowPin} />
+          <MacWindowControls onClose={onClose} closeTitle={t("关闭设置", "Close settings")} showPin={showWindowPin} />
         </header>
 
         <div ref={contentRef} className="motion-scroll-area" style={{ padding: 14, minHeight: 0 }}>
@@ -871,8 +872,22 @@ export function SettingsPanel({
           ) : activeSection === "appearance" ? (
             <>
               {status && <div role="status">{status}</div>}
-              <div style={LABEL}>键盘皮肤</div>
-              <div className="keyboard-skin-picker" role="group" aria-label="键盘皮肤">
+              <div style={LABEL}>{t("界面语言", "Language")}</div>
+              <div role="group" aria-label={t("界面语言", "Language")} style={ROW}>
+                {(["zh", "en"] as const).map(language => (
+                  <Button key={language} type="button" aria-pressed={locale === language}
+                    onClick={() => setLocale(language)}
+                    style={{ flex: 1, background: locale === language ? "var(--dl-highlight)" : undefined }}>
+                    {language === "zh" ? "简体中文" : "English"}
+                    <Check size={14} aria-hidden="true" style={{ visibility: locale === language ? "visible" : "hidden" }} />
+                  </Button>
+                ))}
+              </div>
+              <p style={{ color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
+                {t("切换后主窗口会刷新，其他工具重新打开后生效。", "Switching reloads this window. Reopen other tools to apply.")}
+              </p>
+              <div style={LABEL}>{t("键盘皮肤", "Keyboard skin")}</div>
+              <div className="keyboard-skin-picker" role="group" aria-label={t("键盘皮肤", "Keyboard skin")}>
                 {KEYBOARD_SKINS.map(({ id, name }) => {
                   const selected = theme.keyboardSkin === id;
                   return (
@@ -889,8 +904,8 @@ export function SettingsPanel({
                 <KeycapOpacity opacity={theme.keycapOpacity} onChange={keycapOpacity => persistTheme({ keycapOpacity })} />
               )}
               <KeyboardSize scale={theme.keyboardScale} onChange={keyboardScale => persistTheme({ keyboardScale })}/>
-              <div style={LABEL}>图标皮肤</div>
-              <div role="group" aria-label="图标皮肤" style={{ ...ROW, flexWrap: "wrap" }}>
+              <div style={LABEL}>{t("图标皮肤", "Icon style")}</div>
+              <div role="group" aria-label={t("图标皮肤", "Icon style")} style={{ ...ROW, flexWrap: "wrap" }}>
                 {ICON_SKINS.map(({ id, name }) => {
                   const selected = theme.iconSkin === id;
                   return (
@@ -914,7 +929,7 @@ export function SettingsPanel({
                 })}
               </div>
               {theme.keyboardSkin === "original" && <>
-              <div style={LABEL}>预设主题</div>
+              <div style={LABEL}>{t("预设主题", "Presets")}</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {THEME_PRESETS.map((preset) => (
                   <Button key={preset.name} onClick={() => persistTheme(preset.theme)}>
@@ -923,7 +938,7 @@ export function SettingsPanel({
                 ))}
               </div>
 
-              <div style={LABEL}>背景色</div>
+              <div style={LABEL}>{t("背景色", "Background color")}</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
                 {PRESET_COLORS.map((color) => (
                   <Button variant="plain" aria-pressed={theme.bgColor === color}
@@ -937,7 +952,7 @@ export function SettingsPanel({
                       border: theme.bgColor === color ? "2px solid var(--dl-focus)" : "1px solid var(--dl-border)",
                       cursor: "pointer",
                     }}
-                    aria-label={`背景色 ${color}`}
+                    aria-label={t(`背景色 ${color}`, `Background color ${color}`)}
                   />
                 ))}
                 <label
@@ -955,7 +970,7 @@ export function SettingsPanel({
                   }}
                 >
                   <span style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)" }}>+</span>
-                  <Input aria-label="自定义背景色"
+                  <Input aria-label={t("自定义背景色", "Custom background color")}
                     type="color"
                     value={theme.bgColor}
                     onChange={(event) => persistTheme({ bgColor: event.target.value })}
@@ -964,51 +979,51 @@ export function SettingsPanel({
                 </label>
               </div>
 
-              <div style={LABEL}>背景透明度</div>
+              <div style={LABEL}>{t("背景透明度", "Background opacity")}</div>
               <div style={ROW}>
-                <Input aria-label="背景透明度" type="range" min={0.1} max={1} step={0.02} value={theme.bgOpacity} onChange={(event) => persistTheme({ bgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <Input aria-label={t("背景透明度", "Background opacity")} type="range" min={0.1} max={1} step={0.02} value={theme.bgOpacity} onChange={(event) => persistTheme({ bgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
                 <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.bgOpacity * 100)}%</span>
               </div>
 
-              <div style={LABEL}>模糊强度</div>
+              <div style={LABEL}>{t("模糊强度", "Blur")}</div>
               <div style={ROW}>
-                <Input aria-label="模糊强度" type="range" min={0} max={60} step={2} value={theme.blurRadius} onChange={(event) => persistTheme({ blurRadius: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <Input aria-label={t("模糊强度", "Blur")} type="range" min={0} max={60} step={2} value={theme.blurRadius} onChange={(event) => persistTheme({ blurRadius: parseFloat(event.target.value) })} style={{ flex: 1 }} />
                 <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{theme.blurRadius}px</span>
               </div>
 
-              <div style={LABEL}>边框色</div>
+              <div style={LABEL}>{t("边框色", "Border color")}</div>
               <div style={{ ...ROW, marginBottom: 14 }}>
-                <Input aria-label="边框色" type="color" value={theme.borderColor.slice(0, 7)} onChange={(event) => persistTheme({ borderColor: event.target.value + "1a" })} style={{ width: 24, height: 24, borderRadius: 6 }} />
+                <Input aria-label={t("边框色", "Border color")} type="color" value={theme.borderColor.slice(0, 7)} onChange={(event) => persistTheme({ borderColor: event.target.value + "1a" })} style={{ width: 24, height: 24, borderRadius: 6 }} />
                 <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", fontFamily: "var(--dl-mono)" }}>{theme.borderColor.slice(0, 7)}</span>
               </div>
 
-              <div style={LABEL}>空键背景透明度</div>
+              <div style={LABEL}>{t("空键背景透明度", "Empty key opacity")}</div>
               <div style={ROW}>
-                <Input aria-label="空键背景透明度" type="range" min={0} max={0.3} step={0.01} value={theme.keyBgOpacity} onChange={(event) => persistTheme({ keyBgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
+                <Input aria-label={t("空键背景透明度", "Empty key opacity")} type="range" min={0} max={0.3} step={0.01} value={theme.keyBgOpacity} onChange={(event) => persistTheme({ keyBgOpacity: parseFloat(event.target.value) })} style={{ flex: 1 }} />
                 <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", width: 34, textAlign: "right", fontFamily: "var(--dl-mono)" }}>{Math.round(theme.keyBgOpacity * 100)}%</span>
               </div>
 
               </>}
-              <div style={LABEL}>按键图标文字</div>
+              <div style={LABEL}>{t("按键图标文字", "Key labels")}</div>
               <div style={{ ...ROW, justifyContent: "space-between", marginBottom: 2 }}>
-                <Switch label="显示图标下方的名称" checked={theme.showKeyLabels}
+                <Switch label={t("显示图标下方的名称", "Show names under icons")} checked={theme.showKeyLabels}
                   onCheckedChange={showKeyLabels => persistTheme({ showKeyLabels })} />
               </div>
             </>
           ) : activeSection === "widget" ? (
             <section className="motion-list" style={{ padding: 2 }}>
-              <h2 style={{ margin: "0 0 8px", fontSize: "var(--dl-title)" }}>小组件快捷入口</h2>
+              <h2 style={{ margin: "0 0 8px", fontSize: "var(--dl-title)" }}>{t("小组件快捷入口", "Widget shortcuts")}</h2>
               <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.65, marginBottom: 12 }}>
-                从虚拟键盘已有绑定中任意选择。小、中、大尺寸分别最多显示 4、8、16 个；超出部分仍会保存，可通过调整顺序决定优先显示。
+                {t("从虚拟键盘已有绑定中任意选择。小、中、大尺寸分别最多显示 4、8、16 个；超出部分仍会保存，可通过调整顺序决定优先显示。", "Choose keyboard bindings. Small, medium and large widgets show up to 4, 8 and 16 shortcuts. Extra shortcuts are saved. Reorder them to choose which appear first.")}
               </div>
 
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                 <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
-                  已选择 · {widgetShortcuts.length}
+                  {t("已选择 ·", "Selected ·")} {widgetShortcuts.length}
                 </div>
                 {widgetShortcuts.length === 0 ? (
                   <div style={{ padding: "12px 4px", fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>
-                    尚未选择。请从下方绑定列表添加。
+                    {t("尚未选择。请从下方绑定列表添加。", "Add a binding below to get started.")}
                   </div>
                 ) : (
                   <div style={{ display: "grid", gap: 7 }}>
@@ -1041,9 +1056,9 @@ export function SettingsPanel({
                             </div>
                           </div>
                           <div style={{ display: "flex", gap: 5 }}>
-                            <Button density="compact" type="button" aria-label="上移" disabled={index === 0} onClick={() => moveWidgetShortcut(index, -1)}>↑</Button>
-                            <Button density="compact" type="button" aria-label="下移" disabled={index === widgetShortcuts.length - 1} onClick={() => moveWidgetShortcut(index, 1)}>↓</Button>
-                            <Button density="compact" variant="danger" type="button" onClick={() => toggleWidgetShortcut(shortcut.pageIndex, shortcut.keyId)}>移除</Button>
+                            <Button density="compact" type="button" aria-label={t("上移", "Move up")} disabled={index === 0} onClick={() => moveWidgetShortcut(index, -1)}>↑</Button>
+                            <Button density="compact" type="button" aria-label={t("下移", "Move down")} disabled={index === widgetShortcuts.length - 1} onClick={() => moveWidgetShortcut(index, 1)}>↓</Button>
+                            <Button density="compact" variant="danger" type="button" onClick={() => toggleWidgetShortcut(shortcut.pageIndex, shortcut.keyId)}>{t("移除", "Remove")}</Button>
                           </div>
                         </div>
                       );
@@ -1054,10 +1069,10 @@ export function SettingsPanel({
 
               <div style={{ ...panelStyle, padding: 12 }}>
                 <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
-                  虚拟键盘绑定
+                  {t("虚拟键盘绑定", "Keyboard bindings")}
                 </div>
                 {keyboardActions.length === 0 ? (
-                  <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>当前没有可添加的绑定。</div>
+                  <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>{t("当前没有可添加的绑定。", "No bindings available.")}</div>
                 ) : (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7 }}>
                     {keyboardActions.map((record) => {
@@ -1099,52 +1114,52 @@ export function SettingsPanel({
                 )}
               </div>
               {status && (
-                <div style={{ marginTop: 10, color: status.includes("失败") ? "var(--dl-danger)" : "var(--dl-success)", fontSize: "var(--dl-caption)" }}>
+                <div style={{ marginTop: 10, color: status.toLowerCase().includes(t("失败", "failed")) ? "var(--dl-danger)" : "var(--dl-success)", fontSize: "var(--dl-caption)" }}>
                   {status}
                 </div>
               )}
             </section>
           ) : activeSection === "entries" ? (
             <section className="motion-list" style={{ padding: 2 }}>
-              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>入口</h2>
+              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>{t("入口", "Launch")}</h2>
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                   <div>
-                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>开机自启动</div>
+                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("开机自启动", "Launch at login")}</div>
                     <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
-                      登录系统后自动启动 DevLauncher，随时用快捷键打开虚拟键盘和搜索。
+                      {t("登录系统后自动启动 DevLauncher，随时用快捷键打开虚拟键盘和搜索。", "Start DevLauncher at login to access the keyboard and search with shortcuts.")}
                     </div>
                   </div>
-                  <Switch label={isAutostartLoading ? "读取中" : "随系统启动"} checked={isAutostartEnabled}
+                  <Switch label={isAutostartLoading ? t("读取中", "Loading") : t("随系统启动", "Launch at login")} checked={isAutostartEnabled}
                     disabled={isAutostartLoading} onCheckedChange={setAutostartEnabled} />
                 </div>
                 <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 8, lineHeight: 1.6 }}>
-                  macOS 使用 LaunchAgent 登录项；Windows/Linux 由 Tauri 自启动插件按平台处理。
+                  {t("macOS 使用 LaunchAgent 登录项；Windows/Linux 由 Tauri 自启动插件按平台处理。", "macOS uses a LaunchAgent. Windows and Linux use Tauri’s autostart plugin.")}
                 </div>
               </div>
               <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>虚拟键盘与搜索</div>
+                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("虚拟键盘与搜索", "Keyboard and search")}</div>
                 <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
-                  {shortcutLabels.keyboard} 打开虚拟键盘。按 {shortcutLabels.search} 搜索工具、按键绑定和最近动作。
+                  {shortcutLabels.keyboard} {t("打开虚拟键盘。按", "opens the keyboard. Press")} {shortcutLabels.search} {t("搜索工具、按键绑定和最近动作。", "to search tools, bindings and recent actions.")}
                 </div>
                 {shortcutIssue && (
                   <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
                     <span role="alert" style={{ flex: 1, color: "var(--dl-danger)", fontSize: "var(--dl-font-size-sm)" }}>
                       {shortcutIssue}
                     </span>
-                    <Button type="button" density="compact" onClick={retryShortcuts}>重新注册</Button>
+                    <Button type="button" density="compact" onClick={retryShortcuts}>{t("重新注册", "Register again")}</Button>
                   </div>
                 )}
                 {isMacPlatform() && <>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
-                    <strong>后台执行</strong>
-                    <Switch label="使用 Ctrl 两键快捷键" checked={config?.macCtrlShortcuts ?? true}
+                    <strong>{t("后台执行", "Background actions")}</strong>
+                    <Switch label={t("使用 Ctrl 两键快捷键", "Use Ctrl shortcuts")} checked={config?.macCtrlShortcuts ?? true}
                       disabled={!config || savingEntry} onCheckedChange={updateMacCtrlShortcuts} />
                   </div>
                   <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
                     {config?.macCtrlShortcuts === false
-                      ? "按 ⌘ + ⌥ + 字母或数字执行当前页绑定。"
-                      : "按 Ctrl + 字母或数字执行当前页绑定。绑定 C、D 等键会占用终端的 Ctrl+C、Ctrl+D 等组合。关闭后改用 ⌘ + ⌥ + 按键。"}
+                      ? t("按 ⌘ + ⌥ + 字母或数字执行当前页绑定。", "Press ⌘ + ⌥ and a letter or number to run a binding on this page.")
+                      : t("按 Ctrl + 字母或数字执行当前页绑定。绑定 C、D 等键会占用终端的 Ctrl+C、Ctrl+D 等组合。关闭后改用 ⌘ + ⌥ + 按键。", "Press Ctrl and a letter or number to run a binding. Binding C or D overrides terminal shortcuts such as Ctrl+C and Ctrl+D. Turn off to use ⌘ + ⌥ instead.")}
                   </div>
                 </>}
               </div>
@@ -1152,30 +1167,30 @@ export function SettingsPanel({
               {isMacPlatform() && (
                 <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>Mac 灵动岛</div>
-                    {entrySwitch("island", "显示灵动岛")}
+                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("Mac 灵动岛", "Mac Dynamic Island")}</div>
+                    {entrySwitch("island", t("显示灵动岛", "Show Dynamic Island"))}
                   </div>
                   <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", lineHeight: 1.6, marginTop: 6 }}>
-                    鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。
+                    {t("鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。", "Hover near the top center of the main display or over the keyboard icon to expand tools. Click the icon to open the keyboard.")}
                   </div>
                 </div>
               )}
               <div style={{ ...panelStyle, padding: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700, marginRight: "auto" }}>桌面宠物</div>
-                  {entrySwitch("petOnStartup", "启动时显示桌宠")}
-                  <Switch label="Codex 联动" checked={Boolean(config?.pet?.codex?.enabled)} disabled={!config}
+                  <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700, marginRight: "auto" }}>{t("桌面宠物", "Desktop pet")}</div>
+                  {entrySwitch("petOnStartup", t("启动时显示桌宠", "Show pet at launch"))}
+                  <Switch label={t("Codex 联动", "Connect Codex")} checked={Boolean(config?.pet?.codex?.enabled)} disabled={!config}
                     onCheckedChange={enabled => setPetCodexEnabled(enabled).catch(error => setStatus(String(error)))} />
                 </div>
                 <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
-                  按 {shortcutLabels.pet} 临时显示或隐藏桌宠。拖动可调整位置，单击展开菜单。
+                  {t("按", "Press")} {shortcutLabels.pet} {t("临时显示或隐藏桌宠。拖动可调整位置，单击展开菜单。", "to toggle the pet. Drag to move or click to open its menu.")}
                 </div>
                 <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 8, lineHeight: 1.6 }}>
-                  开启 Codex 联动后，桌宠会在显示期间接收任务状态。
+                  {t("开启 Codex 联动后，桌宠会在显示期间接收任务状态。", "The pet receives Codex task updates while visible.")}
                 </div>
                 <div style={{ marginTop: 14, borderTop: "1px solid var(--dl-border)", paddingTop: 12 }}>
                   <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, color: "var(--dl-text)", marginBottom: 8 }}>
-                    菜单快捷入口
+                    {t("菜单快捷入口", "Menu shortcuts")}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
                     {petMenuActions.map((action, index) => (
@@ -1184,7 +1199,7 @@ export function SettingsPanel({
                         type="button"
                         onClick={() => setPetMenuEditIndex(index)}
                         disabled={!config}
-                        title={action ? `${action.name} / ${ACTION_TYPE_META[action.type].label}` : `添加宠物菜单 ${index + 1}`}
+                        title={action ? `${action.name} / ${ACTION_TYPE_META[action.type].label}` : t(`添加宠物菜单 ${index + 1}`, `Add pet shortcut ${index + 1}`)}
                         style={{
                           minHeight: 72,
                           borderRadius: 9,
@@ -1213,18 +1228,18 @@ export function SettingsPanel({
                         ) : (
                           <>
                             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-                            <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>添加</span>
+                            <span style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)" }}>{t("添加", "Add")}</span>
                           </>
                         )}
                       </Button>
                     ))}
                   </div>
                   <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.6 }}>
-                    宠物菜单固定保留键盘模式；这里最多添加 3 个自定义入口。
+                    {t("宠物菜单固定保留键盘模式；这里最多添加 3 个自定义入口。", "Keyboard mode stays in the menu. Add up to three custom shortcuts.")}
                   </div>
                 </div>
                 {status && (
-                  <div style={{ marginTop: 8, color: status.includes("已") ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
+                  <div style={{ marginTop: 8, color: (locale === "zh" ? status.includes("已") : /^(Saved|Password cleared|Binding removed|Pet |Launch at login |Codex )/.test(status)) ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
                     {status}
                   </div>
                 )}
@@ -1232,28 +1247,28 @@ export function SettingsPanel({
             </section>
 	          ) : activeSection === "cloudSync" ? (
 	            <section className="motion-list" style={{ padding: 2 }}>
-	              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>云端同步</h2>
+	              <h2 style={{ margin: "0 0 12px", fontSize: "var(--dl-title)" }}>{t("云端同步", "Cloud sync")}</h2>
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
-	                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>同步密钥</div>
+	                <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("同步密钥", "Sync key")}</div>
 	                <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
-	                  用同步密钥连接你的私有同步服务。网页和 SSH 密码、私钥及本地文件内容不会上传。
+	                  {t("用同步密钥连接你的私有同步服务。网页和 SSH 密码、私钥及本地文件内容不会上传。", "Use your sync key to connect to your private server. Web and SSH passwords, private keys and local file contents stay on this device.")}
 	                </div>
 	                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10, marginTop: 12 }}>
 	                  <div>
-	                    <div style={LABEL}>服务地址</div>
-	                    <Input aria-label="服务地址" className="w-full"
+	                    <div style={LABEL}>{t("服务地址", "Server URL")}</div>
+	                    <Input aria-label={t("服务地址", "Server URL")} className="w-full"
 	                      value={cloudSyncBaseUrl}
 	                      onChange={(event) => setCloudSyncBaseUrl(event.target.value)}
 	                      placeholder="http://127.0.0.1:8787"
 	                    />
 	                  </div>
 	                  <div>
-	                    <div style={LABEL}>同步密钥</div>
-	                    <Input aria-label="同步密钥" className="w-full"
+	                    <div style={LABEL}>{t("同步密钥", "Sync key")}</div>
+	                    <Input aria-label={t("同步密钥", "Sync key")} className="w-full"
 	                      type="text"
 	                      value={cloudSyncKey}
 	                      onChange={(event) => setCloudSyncKey(event.target.value)}
-	                      placeholder="输入或生成 dlsk_..."
+	                      placeholder={t("输入或生成 dlsk_...", "Enter or generate dlsk_…")}
 	                      autoComplete="off"
 	                      spellCheck={false}
 	                    />
@@ -1265,21 +1280,21 @@ export function SettingsPanel({
 	                    onClick={generateCloudSyncConnection}
 	                    disabled={cloudSyncLoading !== null}
 	                  >
-	                    {cloudSyncLoading === "generate" ? "生成中" : "生成并保存密钥"}
+	                    {cloudSyncLoading === "generate" ? t("生成中", "Generating") : t("生成并保存密钥", "Generate and save key")}
 	                  </Button>
 	                  <Button
 	                    type="button"
 	                    onClick={saveCloudSyncConnection}
 	                    disabled={cloudSyncLoading !== null || !cloudSyncKey.trim()}
 	                  >
-	                    {cloudSyncLoading === "save" ? "保存中" : "保存密钥"}
+	                    {cloudSyncLoading === "save" ? t("保存中", "Saving") : t("保存密钥", "Save key")}
 	                  </Button>
 	                  <Button
 	                    type="button"
 	                    onClick={refreshCloudSyncStatus}
 	                    disabled={cloudSyncLoading !== null}
 	                  >
-	                    {cloudSyncLoading === "status" ? "刷新中" : "刷新状态"}
+	                    {cloudSyncLoading === "status" ? t("刷新中", "Refreshing") : t("刷新状态", "Refresh status")}
 	                  </Button>
 	                </div>
 	              </div>
@@ -1287,9 +1302,9 @@ export function SettingsPanel({
 	              <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
 	                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
 	                  <div>
-	                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>配置快照</div>
+	                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("配置快照", "Settings snapshot")}</div>
 	                    <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
-	                      上传键盘配置、快捷记忆和令牌（含密钥）。恢复时会先备份本机文件再覆盖。
+	                      {t("上传键盘配置、快捷记忆和令牌（含密钥）。恢复时会先备份本机文件再覆盖。", "Upload keyboard settings, quick notes and tokens including secrets. Restoring backs up local files before replacing them.")}
 	                    </div>
 	                  </div>
 	                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
@@ -1298,37 +1313,37 @@ export function SettingsPanel({
 	                      onClick={uploadCloudSync}
 	                      disabled={cloudSyncLoading !== null}
 	                    >
-	                      {cloudSyncLoading === "upload" ? "上传中" : "上传当前配置"}
+	                      {cloudSyncLoading === "upload" ? t("上传中", "Uploading") : t("上传当前配置", "Upload settings")}
 	                    </Button>
 	                    <Button variant="danger"
 	                      type="button"
 	                      onClick={restoreCloudSync}
 	                      disabled={cloudSyncLoading !== null}
 	                    >
-	                      {cloudSyncLoading === "restore" ? "恢复中" : "从云端恢复"}
+	                      {cloudSyncLoading === "restore" ? t("恢复中", "Restoring") : t("从云端恢复", "Restore from cloud")}
 	                    </Button>
 	                  </div>
 	                </div>
 	                <div style={{ marginTop: 12, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.7 }}>
 	                  {cloudSyncLatest ? (
 	                    <>
-	                      最近快照：{new Date(cloudSyncLatest.createdAt).toLocaleString()}
+	                      {t("最近快照：", "Latest snapshot: ")}{new Date(cloudSyncLatest.createdAt).toLocaleString(locale)}
 	                      {cloudSyncLatest.deviceName ? ` / ${cloudSyncLatest.deviceName}` : ""}
 	                      {cloudSyncLatest.appVersion ? ` / v${cloudSyncLatest.appVersion}` : ""}
-	                      {cloudSyncLatest.totpCount != null ? ` / ${cloudSyncLatest.totpCount} 个令牌` : " / 未包含令牌"}
+	                      {cloudSyncLatest.totpCount != null ? t(` / ${cloudSyncLatest.totpCount} 个令牌`, ` / ${cloudSyncLatest.totpCount} tokens`) : t(" / 未包含令牌", " / No tokens")}
 	                    </>
 	                  ) : (
-	                    "暂无云端快照。"
+	                    t("暂无云端快照。", "No cloud snapshots yet.")
 	                  )}
 	                </div>
 	                {cloudSyncBackups.length > 0 && (
 	                  <div style={{ marginTop: 8, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", lineHeight: 1.7 }}>
-	                    本机备份：{cloudSyncBackups.join(" / ")}
+	                    {t("本机备份：", "Local backups: ")}{cloudSyncBackups.join(" / ")}
 	                  </div>
 	                )}
 	              </div>
 
-	              <div style={{ fontSize: "var(--dl-caption)", color: cloudSyncMessage.includes("失败") ? "var(--dl-danger)" : "var(--dl-success)", lineHeight: 1.7 }}>
+	              <div style={{ fontSize: "var(--dl-caption)", color: cloudSyncMessage.toLowerCase().includes(t("失败", "failed")) ? "var(--dl-danger)" : "var(--dl-success)", lineHeight: 1.7 }}>
 	                {cloudSyncMessage}
 	              </div>
 	            </section>
@@ -1339,14 +1354,14 @@ export function SettingsPanel({
           ) : (
             webAccounts.length === 0 ? (
               <section className="dl-account-empty">
-                <h2>尚未绑定网页账号</h2>
-                <p>右键点击虚拟键盘上的按键，选择「网址」并启用 Chrome 自动填入。保存后就能在这里管理账号。</p>
+                <h2>{t("尚未绑定网页账号", "No web accounts linked")}</h2>
+                <p>{t("右键点击虚拟键盘上的按键，选择「网址」并启用 Chrome 自动填入。保存后就能在这里管理账号。", "Right-click a key, select URL and turn on Chrome autofill. Save to manage your account here.")}</p>
                 <WebAccountHelp />
               </section>
             ) : <div style={{ display: "grid", gridTemplateColumns: "minmax(190px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0 }}>
               <section style={{ border: "1px solid var(--dl-border)", borderRadius: 10, overflow: "hidden", minHeight: 0 }}>
                 <div style={{ padding: "9px 10px", borderBottom: "1px solid var(--dl-border)", color: "var(--dl-text)", fontSize: "var(--dl-font-size-sm)", fontWeight: 800 }}>
-                  已绑定账号
+                  {t("已绑定账号", "Linked accounts")}
                 </div>
                 <WebAccountHelp />
                 <div className="motion-list motion-scroll-area" style={{ maxHeight: 420 }}>
@@ -1367,7 +1382,7 @@ export function SettingsPanel({
                     >
                       <div style={{ fontSize: "var(--dl-font-size-sm)", fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{entry.action.name}</div>
                       <div style={{ marginTop: 5, fontSize: "var(--dl-caption)", color: "var(--dl-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {entry.pageName} / {entry.keyId} / {entry.action.username || "未设置账号"}
+                        {entry.pageName} / {entry.keyId} / {entry.action.username || t("未设置账号", "No account set")}
                       </div>
                     </Button>
                   ))}
@@ -1376,58 +1391,58 @@ export function SettingsPanel({
 
               <section className="motion-scroll-area" style={{ border: "1px solid var(--dl-border)", borderRadius: 10, padding: 12, minHeight: 0 }}>
                 {!editingEntry || !editState ? (
-                  <div style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>选择左侧账号进行管理。</div>
+                  <div style={{ color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>{t("选择左侧账号进行管理。", "Select an account on the left.")}</div>
                 ) : (
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
                       <div>
                         <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-text)", fontWeight: 800 }}>{editingEntry.pageName} / {editingEntry.keyId}</div>
-                        <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>{editingEntry.origin || "无有效 origin"}</div>
+                        <div style={{ fontSize: "var(--dl-caption)", color: "var(--dl-muted)", marginTop: 4 }}>{editingEntry.origin || t("无有效 origin", "Invalid origin")}</div>
                       </div>
-                      <Button variant="danger" onClick={() => removeBinding(editingEntry)}>移除</Button>
+                      <Button variant="danger" onClick={() => removeBinding(editingEntry)}>{t("移除", "Remove")}</Button>
                     </div>
 
-                    <div style={LABEL}>名称</div>
-                    <Input aria-label="名称" className="w-full" style={{ marginBottom: 10 }} value={editState.name} onChange={(event) => setEditState({ ...editState, name: event.target.value })} />
-                    <div style={LABEL}>网址</div>
-                    <Input aria-label="网址" className="w-full" style={{ marginBottom: 10 }} value={editState.target} onChange={(event) => setEditState({ ...editState, target: event.target.value })} />
-                    <div style={LABEL}>账号</div>
-                    <Input aria-label="账号" className="w-full" style={{ marginBottom: 10 }} value={editState.username} onChange={(event) => setEditState({ ...editState, username: event.target.value })} />
-                    <div style={LABEL}>重设密码</div>
-                    <Input aria-label="重设密码" className="w-full"
+                    <div style={LABEL}>{t("名称", "Name")}</div>
+                    <Input aria-label={t("名称", "Name")} className="w-full" style={{ marginBottom: 10 }} value={editState.name} onChange={(event) => setEditState({ ...editState, name: event.target.value })} />
+                    <div style={LABEL}>{t("网址", "URL")}</div>
+                    <Input aria-label={t("网址", "URL")} className="w-full" style={{ marginBottom: 10 }} value={editState.target} onChange={(event) => setEditState({ ...editState, target: event.target.value })} />
+                    <div style={LABEL}>{t("账号", "Account")}</div>
+                    <Input aria-label={t("账号", "Account")} className="w-full" style={{ marginBottom: 10 }} value={editState.username} onChange={(event) => setEditState({ ...editState, username: event.target.value })} />
+                    <div style={LABEL}>{t("重设密码", "Reset password")}</div>
+                    <Input aria-label={t("重设密码", "Reset password")} className="w-full"
                       style={{ marginBottom: 10 }}
                       type="password"
                       value={editState.password}
-                      placeholder={editingEntry.action.hasPassword ? "已保存，留空不修改" : "输入后保存到系统凭据"}
+                      placeholder={editingEntry.action.hasPassword ? t("已保存，留空不修改", "Saved. Leave blank to keep.") : t("输入后保存到系统凭据", "Save in system credentials")}
                       onChange={(event) => setEditState({ ...editState, password: event.target.value })}
                     />
 
                     <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", marginBottom: 8 }}>
                       <Input type="checkbox" checked={editState.autofill} onChange={(event) => setEditState({ ...editState, autofill: event.target.checked })} />
-                      启用 Chrome 自动填入
+                      {t("启用 Chrome 自动填入", "Enable Chrome autofill")}
                     </label>
                     <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", marginBottom: 10 }}>
                       <Input type="checkbox" checked={editState.autoSubmit} onChange={(event) => setEditState({ ...editState, autoSubmit: event.target.checked })} />
-                      填入后自动提交
+                      {t("填入后自动提交", "Submit after autofill")}
                     </label>
 
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                       <div>
-                        <div style={LABEL}>账号选择器</div>
-                        <Input aria-label="账号选择器" className="w-full" value={editState.usernameSelector} onChange={(event) => setEditState({ ...editState, usernameSelector: event.target.value })} placeholder="可选" />
+                        <div style={LABEL}>{t("账号选择器", "Account selector")}</div>
+                        <Input aria-label={t("账号选择器", "Account selector")} className="w-full" value={editState.usernameSelector} onChange={(event) => setEditState({ ...editState, usernameSelector: event.target.value })} placeholder={t("可选", "Optional")} />
                       </div>
                       <div>
-                        <div style={LABEL}>密码选择器</div>
-                        <Input aria-label="密码选择器" className="w-full" value={editState.passwordSelector} onChange={(event) => setEditState({ ...editState, passwordSelector: event.target.value })} placeholder="可选" />
+                        <div style={LABEL}>{t("密码选择器", "Password selector")}</div>
+                        <Input aria-label={t("密码选择器", "Password selector")} className="w-full" value={editState.passwordSelector} onChange={(event) => setEditState({ ...editState, passwordSelector: event.target.value })} placeholder={t("可选", "Optional")} />
                       </div>
                     </div>
 
                     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
-                      {editingEntry.action.hasPassword && <Button variant="danger" onClick={() => clearPassword(editingEntry)}>清除密码</Button>}
-                      <Button variant="primary" onClick={() => updateEntry(editingEntry, editState)}>保存</Button>
+                      {editingEntry.action.hasPassword && <Button variant="danger" onClick={() => clearPassword(editingEntry)}>{t("清除密码", "Clear password")}</Button>}
+                      <Button variant="primary" onClick={() => updateEntry(editingEntry, editState)}>{t("保存", "Save")}</Button>
                     </div>
                     {status && (
-                      <div style={{ marginTop: 10, color: status.includes("已") ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
+                      <div style={{ marginTop: 10, color: (locale === "zh" ? status.includes("已") : /^(Saved|Password cleared|Binding removed|Pet |Launch at login |Codex )/.test(status)) ? "var(--dl-success)" : "var(--dl-danger)", fontSize: "var(--dl-caption)" }}>
                         {status}
                       </div>
                     )}
@@ -1442,7 +1457,7 @@ export function SettingsPanel({
     {petMenuEditIndex !== null && (
       <BindingModal
         keyId={`pet-menu-${petMenuEditIndex + 1}`}
-        bindingLabel={`宠物菜单 ${petMenuEditIndex + 1}`}
+        bindingLabel={t(`宠物菜单 ${petMenuEditIndex + 1}`, `Pet shortcut ${petMenuEditIndex + 1}`)}
         initialAction={petMenuActions[petMenuEditIndex]}
         onClose={() => setPetMenuEditIndex(null)}
         onSave={(action) => {

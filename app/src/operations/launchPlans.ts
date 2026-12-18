@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { WorkflowDefinition, WorkflowRun } from "@/types/actions";
 import type { OperationsProject } from "./model";
 
@@ -11,7 +12,7 @@ export const ORIGINAL_PLAN = "original";
 
 export function projectPlans(project: OperationsProject): LaunchPlan[] {
   const original: LaunchPlan[] = project.workflowId ? [{
-    id: ORIGINAL_PLAN, name: "原启动工作流", target: { type: "workflow", workflowId: project.workflowId },
+    id: ORIGINAL_PLAN, name: tr("原启动工作流", "Original workflow"), target: { type: "workflow", workflowId: project.workflowId },
   }] : [];
   return [...original, ...(project.launchPlans ?? [])];
 }
