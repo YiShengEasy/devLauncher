@@ -5,12 +5,26 @@ import { createConnection, createServer } from 'node:net'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { agentPlist, prepareRuntime, validatePreset } from '../service.mjs'
 import { presetOrigin } from '../local-control.mjs'
 import { fileURLToPath } from 'node:url'
+
+test('the production pairing module renders the same offline page without React packages', async () => {
+  const original = await import('../pair-page.mjs')
+  const packed = await import('../runtime/pair-page.mjs')
+  const normalize = html => html.replace(/nonce-[^']+/g, 'nonce-fixed').replace(/nonce="[^"]+"/g, 'nonce="fixed"')
+  for (const pair of [null, ...[true, false].map(readOnly => ({
+    code: 'AAAA2222BBBB', url: 'https://remote.invalid/#pair=AAAA2222BBBB',
+    expiresAt: Date.now() + 60000, readOnly,
+  }))]) {
+    const html = packed.renderPairPage(pair)
+    assert.equal(html.includes('<svg'), !!pair)
+    assert.equal(normalize(html), normalize(original.renderPairPage(pair)))
+  }
+})
 
 test('login job is user-scoped, supervised and contains no credentials', () => {
   const xml = agentPlist()
@@ -67,6 +81,7 @@ test('isolated launcher restores a failed tunnel without restarting Codex or cha
   mkdirSync(frp, { recursive: true, mode: 0o700 })
   const source = fileURLToPath(new URL('../', import.meta.url))
   const snapshot = prepareRuntime(source, work)
+  assert.equal(existsSync(join(snapshot, 'node_modules', 'react-dom')), false)
   const env = { HOME: home, CODEX_HOME: join(home, '.codex'), PATH: process.env.PATH,
     CODEX_APP_RUNTIME_CLI_PATH: join(home, 'mock-codex'), NODE_ENV: 'production' }
   assert.equal(spawnSync(process.execPath, ['-p', 'require("node:os").homedir()'], { env, encoding: 'utf8' }).stdout.trim(), home)

@@ -1098,7 +1098,13 @@ test('only an authenticated personal device with its matching identity may negot
     return { sdp: 'test answer' }
   }
   assert.equal((await send('ping')).status, 401)
-  assert.deepEqual((await send('ping', personal)).data, { route: 'public' })
+  gateway.peers.available = () => false
+  assert.deepEqual((await send('ping', personal)).data, { route: 'public', directAvailable: false })
+  assert.equal((await call(personal.cookie, personal.id)).status, 503)
+  assert.equal(calls.length, 0)
+  gateway.peers.available = () => true
+  assert.deepEqual((await send('ping', personal)).data, { route: 'public', directAvailable: true })
+  assert.deepEqual((await send('ping', guest)).data, { route: 'public', directAvailable: false })
   assert.equal((await send('state', personal)).data.transport, 'public')
   assert.equal((await call(undefined, personal.id)).status, 401)
   assert.equal((await send('direct', { cookie: personal.cookie, data: {} })).status, 403)

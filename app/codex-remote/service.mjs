@@ -1,3 +1,4 @@
+import { preserveAcceleration } from './server/acceleration.mjs'
 // User-level Mac login item. Install a private snapshot so changing the
 // checkout, cleaning dist/ or closing Terminal cannot break a running job.
 import { spawnSync } from 'node:child_process'
@@ -18,8 +19,7 @@ const devices = join(dir, 'devices.json')
 const owned = 'DevLauncher Codex Remote v1'
 const rootFiles = ['console.mjs', 'service.mjs', 'local-control.mjs', 'pair-page.mjs', 'frp-supervisor.mjs',
   'workbuddy-login.mjs', '登录 WorkBuddy.command']
-const dependencies = ['react', 'react-dom', 'qrcode.react', 'ws', '@roamhq/wrtc',
-  '@roamhq/wrtc-' + process.platform + '-' + process.arch]
+const dependencies = ['ws']
 
 function stableNode() {
   for (const bin of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
@@ -101,14 +101,18 @@ export function prepareRuntime(source, parent) {
   const stage = mkdtempSync(join(parent, '.agent-'))
   try {
     for (const item of [...rootFiles, 'server', 'dist']) {
-      cpSync(join(source, item), join(stage, item), { recursive: true })
+      // Development builds keep the standalone renderer under runtime/.
+      // Installed apps and their login snapshots already have it at the root.
+      const renderer = join(source, 'runtime', 'pair-page.mjs')
+      const input = item === 'pair-page.mjs' && existsSync(renderer) ? renderer : join(source, item)
+      cpSync(input, join(stage, item), { recursive: true })
     }
+    const wrapper = existsSync(join(source, 'wrtc.cjs')) ? 'wrtc.cjs' : 'runtime/wrtc.cjs'
+    cpSync(join(source, wrapper), join(stage, 'wrtc.cjs'))
     const require = createRequire(join(source, 'console.mjs'))
     for (const pkg of dependencies) {
       const packagePath = require.resolve.paths(pkg).map(p => join(p, pkg))
         .find(p => existsSync(join(p, 'package.json')))
-      // Keep HTTPS usable even on platforms with no native WebRTC build.
-      if (!packagePath && pkg.startsWith('@roamhq/wrtc-')) continue
       if (!packagePath) throw Error('缺少后台组件 ' + pkg)
       cpSync(realpathSync(packagePath), join(stage, 'node_modules', pkg), { recursive: true })
     }
@@ -129,6 +133,7 @@ function installSnapshot(updating = false) {
   if (updating && !prior) throw Error('未找到已安装的后台服务')
   if (prior && (!prior.isDirectory() || prior.uid !== process.getuid() ||
       readFileSync(join(runtime, '.owner'), 'utf8') !== owned)) throw Error('后台服务目录已被其他应用占用')
+  if (prior) preserveAcceleration()
   const stage = prepareRuntime(base, dir)
   const backup = stage + '.previous'
   if (prior) renameSync(runtime, backup)

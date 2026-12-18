@@ -300,7 +300,6 @@ mod mac {
         results.extend(remote(node));
         results.extend([
             python,
-            Check::found("runme", tool("runme"), "已找到 Runme CLI"),
             docker,
             Check::found(
                 "podman",

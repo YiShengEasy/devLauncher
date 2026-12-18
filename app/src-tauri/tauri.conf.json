@@ -29,6 +29,7 @@
       },
       {
         "label": "clipboard",
+        "create": false,
         "url": "index.html?view=clipboard",
         "title": "DevLauncher Clipboard",
         "width": 1440,
@@ -187,6 +188,7 @@
       },
       {
         "label": "search",
+        "create": false,
         "url": "index.html?entry=search",
         "title": "DevLauncher Search",
         "width": 860,
@@ -233,12 +235,8 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../node_modules/@roamhq/": "codex-remote/node_modules/@roamhq/",
       "../node_modules/ws/": "codex-remote/node_modules/ws/",
-      "../node_modules/react/": "codex-remote/node_modules/react/",
-      "../node_modules/react-dom/": "codex-remote/node_modules/react-dom/",
-      "../node_modules/qrcode.react/": "codex-remote/node_modules/qrcode.react/",
-      "../codex-remote/*.mjs": "codex-remote/",
+      "../codex-remote/runtime/": "codex-remote/",
       "../codex-remote/登录 WorkBuddy.command": "codex-remote/登录 WorkBuddy.command",
       "../codex-remote/server/*.mjs": "codex-remote/server/",
       "../codex-remote/dist": "codex-remote/dist/"

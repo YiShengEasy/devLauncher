@@ -69,6 +69,7 @@ function mockDesktop({ label, visible = true }) {
         case "sync_global_binding_shortcuts":
         case "list_installed_plugins": return [];
         case "get_rdp_capabilities": return { recommendedClient: null };
+        case "get_pending_screenshot":
         case "terminal_take_pending_cmd": return null;
         case "get_default_shell": return ["/bin/zsh", []];
         case "terminal_resize":

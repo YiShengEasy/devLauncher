@@ -38,6 +38,17 @@
   background: var(--dl-panel);
 }
 .cr-checks > summary { color: var(--dl-text); font-weight: 600; }
+.cr-acceleration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  background: var(--dl-panel);
+  border: 1px solid var(--cr-line);
+  border-radius: var(--dl-radius);
+  padding: 9px 12px;
+}
+.cr-acceleration > .cr-error { grid-column: 1 / -1; }
 .cr-start { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .cr-background .cr-top > div:first-child { min-width: 0; }
 .cr-service-actions { flex-shrink: 0; }

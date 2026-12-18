@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { isMacPlatform } from "@/platform/shortcuts";
 import { DependencyHelp } from "@/components/DependencyHelp";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -301,6 +302,7 @@ function RdpTab({ active }: { active: boolean }) {
     invoke<RdpCapabilities>("get_rdp_capabilities")
       .then(next => { if (!stale) setRdpCaps(next); })
       .catch(() => { if (!stale) setRdpCaps(null); });
+    if (isMacPlatform()) return () => { stale = true; };
     poll();
     const timer = rdpStatus.running ? window.setInterval(poll, 3000) : undefined;
     return () => {
@@ -356,7 +358,7 @@ function RdpTab({ active }: { active: boolean }) {
   return (
     <div className="rd-page">
       <RdpProfiles rdpCaps={rdpCaps} />
-      <section className="rd-stack rd-separated">
+      {!isMacPlatform() && <section className="rd-stack rd-separated">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--dl-text)" }}>
@@ -417,7 +419,7 @@ function RdpTab({ active }: { active: boolean }) {
             )}
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

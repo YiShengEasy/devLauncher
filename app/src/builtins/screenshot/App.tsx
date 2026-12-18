@@ -848,8 +848,13 @@ export function ScreenshotApp() {
     img.src = (data.startsWith("/9j/") ? "data:image/jpeg;base64," : "data:image/png;base64,") + data;
   }, [resizeCanvas, clearOcr, doRender]);
 
-  const loadPendingEdit = useCallback(() => {
-    const pending = takePendingScreenshotEdit();
+  const loadPendingEdit = useCallback(async () => {
+    const version = captureVersion.current;
+    const pending = await takePendingScreenshotEdit().catch(() => {
+      showToast("读取截图失败，请重新编辑");
+      return null;
+    });
+    if (version !== captureVersion.current) return;
     if (!pending) return;
     if (workflowRequestRef.current || resolvingRequest.current) return;
     loadScreenshotData(pending.data, {
@@ -1607,12 +1612,12 @@ export function ScreenshotApp() {
     if (version !== captureVersion.current) return;
     try {
       if (editingId) {
-        if (!updateScreenshot(editingId, { ...image, annotations })) {
+        if (!await updateScreenshot(editingId, { ...image, annotations })) {
           showToast("原截图已不存在，可另存为 PNG");
           return;
         }
       } else if (image) {
-        addScreenshot({ ...image, annotations });
+        await addScreenshot({ ...image, annotations });
       }
     } catch (error) {
       console.error("store screenshot failed", error);

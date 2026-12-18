@@ -45,7 +45,7 @@ try {
           case "check_environment": {
             (window.scopes ??= []).push(args.scope);
             const ids = args.scope === "startup" ? ["node", "codex"] : ["node", "npm", "codex", "workbuddy"];
-            if (args.scope === "all") ids.push("screen", "accessibility", "input", "python", "runme", "docker",
+            if (args.scope === "all") ids.push("screen", "accessibility", "input", "python", "docker",
               "podman", "chrome", "translation", "freerdp", "ffmpeg", "ngrok");
             return ids.map(id => {
               if (window.installed?.includes(id)) return { id, state: "ready", detail: "已安装" };
@@ -57,6 +57,14 @@ try {
           }
           case "open_macos_permission_settings": window.granted = args.permission === "screenRecording"; return;
           case "plugin:opener|open_url": window.opened = args.url; return;
+          case "codex_lan_acceleration": {
+            (window.accelerationCalls ??= []).push(args.install);
+            if (args.install) {
+              if (!localStorage.preset && window.accelerationCalls.filter(Boolean).length === 1) throw "下载失败";
+              window.accelerationInstalled = true;
+            }
+            return { installed: !!window.accelerationInstalled, legacy: !!localStorage.preset, arch: "arm64" };
+          }
           case "codex_remote_control":
             if (args.request.action === "start") {
               (window.starts ??= []).push(args.request.options);
@@ -413,7 +421,7 @@ try {
   await shot("welcome");
   await button("检查环境与权限").click();
   await page.locator('[data-check="node"][data-state="outdated"]').waitFor();
-  assert.equal(await page.locator("[data-check]").count(), 16);
+  assert.equal(await page.locator("[data-check]").count(), 15);
   await page.waitForTimeout(300);
   await shot("environment");
   await page.locator('[data-check="node"] button').click();
@@ -424,9 +432,23 @@ try {
   await button("配置连接 →").click();
   await page.waitForFunction(() => document.querySelector("#cr-ip")?.value === "192.168.1.8");
   await shot("local-network");
+  assert.equal(await page.evaluate(() => window.accelerationCalls), undefined);
+  assert.equal(await page.locator(".cr-acceleration").count(), 0);
   await button("公网 HTTPS").click();
   assert.ok(await page.locator(".cr-start button").isDisabled());
   await page.locator("#cr-origin").fill("https://demo.invalid");
+  await button("安装直连组件").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.accelerationCalls), [false]);
+  await button("安装直连组件").click();
+  await page.locator(".cr-acceleration [role=alert]").waitFor();
+  assert.ok(await button("开启服务").isEnabled());
+  await button("重试安装").click();
+  await page.locator(".cr-acceleration .cr-ok").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.accelerationCalls), [false, true, true]);
+  assert.equal(await page.evaluate(() => window.starts), undefined);
+  assert.equal(await page.evaluate(() => localStorage.getItem("codex-remote-settings-v1")), null);
+  assert.equal(await page.locator("#cr-origin").inputValue(), "https://demo.invalid");
+  await shot("lan-acceleration");
   assert.ok(await page.locator(".cr-start button").isEnabled());
   assert.ok(await page.evaluate(() => window.scopes.every(scope => scope === "all")));
   await button("开启服务").click();
@@ -458,6 +480,10 @@ try {
   await button("Codex 远程访问").click();
   await page.locator(".cr-background").waitFor();
   assert.equal(await page.locator("#cr-origin").inputValue(), "https://custom.invalid");
+  await button("复用已有组件").click();
+  await page.locator(".cr-acceleration .cr-ok").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.accelerationCalls), [false, true]);
+  assert.equal(await page.evaluate(() => window.starts), undefined);
   assert.ok((await page.locator("input").evaluateAll(inputs => inputs.map(i => i.value))).includes("/demo/custom.toml"));
   assert.equal(await page.evaluate(() => localStorage.getItem("codex-remote-settings-v1")), savedRemote);
   assert.equal(await page.evaluate(() => window.scopes), undefined);

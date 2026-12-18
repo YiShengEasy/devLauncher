@@ -8,6 +8,8 @@ use std::process::Command;
 fn main() {
     // A clean checkout may run cargo test before the frontend build.
     std::fs::create_dir_all("../codex-remote/dist").expect("prepare Codex Remote asset directory");
+    std::fs::create_dir_all("../codex-remote/runtime").expect("prepare remote pairing module");
+    println!("cargo:rerun-if-changed=../codex-remote/runtime");
     println!("cargo:rerun-if-changed=../codex-remote/dist");
     println!("cargo:rerun-if-changed=../codex-remote/server");
     for name in [

@@ -422,13 +422,10 @@ fn position_clipboard_dock(
 
 #[cfg(target_os = "macos")]
 fn show_clipboard_dock(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindow;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    let ns_window =
-        (unsafe { ns_window.as_ref() }).ok_or_else(|| "clipboard ns_window is null".to_string())?;
-    ns_window.orderFrontRegardless();
-    Ok(())
+    crate::main_window_control::run_on_main_thread_sync(win, |win| {
+        crate::main_window_control::ns_window(win)?.orderFrontRegardless();
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -691,34 +688,30 @@ pub fn preview_clipboard_favorite(
     }
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("clipboard") {
-        if win.is_visible().unwrap_or(false) {
+        if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
             #[cfg(target_os = "macos")]
             preview::dismiss();
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            apply_pin_state(&app, "clipboard");
-            position_clipboard_dock(&app, &win)?;
-            show_clipboard_dock(&win)?;
-            win.set_focus().map_err(|e| e.to_string())?;
-            let _ = app.emit_to("clipboard", "clipboard-refresh", ());
+            return win.hide().map_err(|e| e.to_string());
         }
     }
-    Ok(())
+    show_clipboard_window(app)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("clipboard") {
-        apply_pin_state(&app, "clipboard");
-        position_clipboard_dock(&app, &win)?;
-        show_clipboard_dock(&win)?;
-        win.unminimize().map_err(|e| e.to_string())?;
-        win.set_focus().map_err(|e| e.to_string())?;
-        let _ = app.emit_to("clipboard", "clipboard-refresh", ());
-    }
+    let win = super::configured_window(&app, "clipboard")?;
+    apply_pin_state(&app, "clipboard");
+    position_clipboard_dock(&app, &win)?;
+    show_clipboard_dock(&win)?;
+    win.unminimize().map_err(|e| e.to_string())?;
+    win.set_focus().map_err(|e| e.to_string())?;
+    // On first mount the frontend loads history itself, before the listener is ready.
+    let _ = app.emit_to("clipboard", "clipboard-refresh", ());
     Ok(())
 }
 

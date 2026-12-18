@@ -212,7 +212,11 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let _ = builtins::clipboard::show_clipboard_window(app.clone());
+                        let handle = app.clone();
+                        #[cfg(target_os = "windows")]
+                        tauri::async_runtime::spawn_blocking(move || builtins::clipboard::show_clipboard_window(handle));
+                        #[cfg(not(target_os = "windows"))]
+                        let _ = builtins::clipboard::show_clipboard_window(handle);
                         return;
                     }
 
@@ -222,13 +226,18 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let _ = entries::show_search_window(app.clone());
+                        let handle = app.clone();
+                        #[cfg(target_os = "windows")]
+                        tauri::async_runtime::spawn_blocking(move || entries::show_search_window(handle));
+                        #[cfg(not(target_os = "windows"))]
+                        let _ = entries::show_search_window(handle);
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             codex_remote::codex_remote_control,
+            codex_remote::codex_lan_acceleration,
             codex_remote::codex_shared_request,
             builtins::codexremote::show_codexshared_window,
             builtins::codexremote::show_codexremote_window,

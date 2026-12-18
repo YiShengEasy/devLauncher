@@ -978,12 +978,49 @@ fn unix_time_millis() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+fn schedule_stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+fn scheduler_delay(next: Option<u64>, now: u64, watching: bool) -> Duration {
+    // Bound the delay on platforms whose monotonic clock pauses during sleep.
+    // With no watcher, keep the original one-second responsiveness via stat only.
+    let limit = if !watching {
+        1_000
+    } else if next.is_some() {
+        5_000
+    } else {
+        30_000
+    };
+    Duration::from_millis(next.map_or(limit, |at| at.saturating_sub(now).min(limit)))
+}
+
 pub fn setup_scheduler(app: AppHandle) {
     let inner = app.state::<WorkflowEngineState>().inner.clone();
     tauri::async_runtime::spawn(async move {
+        let path = config::config_path(&app);
+        let changed = Arc::new(tokio::sync::Notify::new());
+        let watcher = crate::entries::watch_app_data(&app, &path, changed.clone());
+        let mut stamp = schedule_stamp(&path);
+        let mut next = None;
+        let mut reload = true;
         loop {
-            scheduler_tick(&app, inner.clone()).await;
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            let now = unix_time_millis();
+            let current = schedule_stamp(&path);
+            if reload || current != stamp || next.is_some_and(|at| at <= now) {
+                stamp = current;
+                // Re-read before dispatch so an externally removed or disabled workflow
+                // cannot run from an old snapshot, even if the OS lost its notification.
+                next = scheduler_tick(&app, inner.clone());
+            }
+            let delay = scheduler_delay(next, unix_time_millis(), watcher.is_some());
+            reload = tokio::time::timeout(delay, changed.notified())
+                .await
+                .is_ok();
+            if watcher.is_none() {
+                crate::entries::notify_pending_pet_events(&app);
+            }
         }
     });
 }
@@ -1082,9 +1119,10 @@ fn daily_schedule_due(
     )
 }
 
-async fn scheduler_tick(app: &AppHandle, inner: Arc<WorkflowEngineInner>) {
+fn scheduler_tick(app: &AppHandle, inner: Arc<WorkflowEngineInner>) -> Option<u64> {
     let Ok(config) = config::load_config(app.clone()) else {
-        return;
+        // A non-atomic external edit may be temporarily unreadable.
+        return Some(unix_time_millis().saturating_add(5_000));
     };
     let now = unix_time_millis();
     let mut due = Vec::new();
@@ -1103,7 +1141,6 @@ async fn scheduler_tick(app: &AppHandle, inner: Arc<WorkflowEngineInner>) {
                 continue;
             }
 
-            configured.insert(workflow.id.clone());
             let is_due = match schedule.mode.as_str() {
                 "interval"
                     if (MIN_SCHEDULE_INTERVAL_MINUTES..=MAX_SCHEDULE_INTERVAL_MINUTES)
@@ -1114,8 +1151,9 @@ async fn scheduler_tick(app: &AppHandle, inner: Arc<WorkflowEngineInner>) {
                 "daily" if parse_daily_time(&schedule.daily_time).is_some() => {
                     daily_schedule_due(&mut schedules, &workflow.id, &schedule.daily_time, now)
                 }
-                _ => false,
+                _ => continue,
             };
+            configured.insert(workflow.id.clone());
             if is_due {
                 due.push(workflow);
             }
@@ -1132,6 +1170,8 @@ async fn scheduler_tick(app: &AppHandle, inner: Arc<WorkflowEngineInner>) {
             None,
         );
     }
+    let schedules = inner.schedules.lock().ok()?;
+    schedules.values().map(|schedule| schedule.next_run_at).min()
 }
 
 fn update_run<F>(app: &AppHandle, inner: &WorkflowEngineInner, run_id: &str, update: F)
@@ -3346,6 +3386,16 @@ mod tests {
             "09:00",
             now
         ));
+    }
+
+    #[test]
+    fn scheduler_waits_for_deadline_and_bounds_sleep_and_watcher_fallback() {
+        let delay = super::scheduler_delay;
+        assert_eq!(delay(None, 10, true), Duration::from_secs(30));
+        assert_eq!(delay(None, 10, false), Duration::from_secs(1));
+        assert_eq!(delay(Some(220), 10, true), Duration::from_millis(210));
+        assert_eq!(delay(Some(90000), 10, true), Duration::from_secs(5));
+        assert_eq!(delay(Some(10), 220, true), Duration::ZERO);
     }
 
     #[test]

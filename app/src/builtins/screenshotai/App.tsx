@@ -15,7 +15,9 @@ import {
   clearScreenshots,
   deleteScreenshot,
   loadScreenshots,
-  saveScreenshots,
+  updateScreenshot,
+  loadScreenshot,
+  type ScreenshotPreview,
   setPendingScreenshotEdit,
   type StoredScreenshot,
 } from "../screenshotStore";
@@ -152,7 +154,7 @@ export function ScreenshotAiApp() {
   const editInFlight = useRef(false);
   const [openingEditor, setOpeningEditor] = useState(false);
   const [editorError, setEditorError] = useState("");
-  const [items, setItems] = useState<StoredScreenshot[]>([]);
+  const [items, setItems] = useState<ScreenshotPreview[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [appName, setAppName] = useState("");
   const [page, setPage] = useState("");
@@ -166,7 +168,20 @@ export function ScreenshotAiApp() {
   const reducedMotion = useReducedMotion();
   const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
 
-  const selected = items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  const current = items.find(item => item.id === selectedId) ?? items[0];
+  const [original, setOriginal] = useState<{ id: string; revision: number; data: string } | null>(null);
+  const selected = current && original?.id === current.id && original.revision === current.revision
+    ? { ...current, data: original.data } : null;
+  const pendingWrites = useRef(0);
+  useEffect(() => {
+    if (!current) { setOriginal(null); return; }
+    let active = true;
+    const { id, revision } = current;
+    void loadScreenshot(id).then(item => {
+      if (active && item) setOriginal({ id, revision, data: item.data });
+    }).catch(() => { if (active) setStatus("读取截图失败，请重新打开报告"); });
+    return () => { active = false; };
+  }, [current?.id, current?.revision]);
 
   useGsapContext(rootRef, () => {
     if (!rootRef.current) return;
@@ -184,8 +199,12 @@ export function ScreenshotAiApp() {
   }, [annotations.length, reducedMotion]);
 
   useEffect(() => {
-    const refresh = () => {
-      const loaded = loadScreenshots();
+    let generation = 0;
+    const refresh = async () => {
+      const token = ++generation;
+      const loaded = await loadScreenshots().catch(() => null);
+      if (generation !== token || pendingWrites.current) return;
+      if (!loaded) { setStatus("读取截图历史失败，请重新打开报告"); return; }
       setItems(loaded);
       setSelectedId((current) => current && loaded.some((item) => item.id === current) ? current : loaded[0]?.id ?? null);
     };
@@ -215,6 +234,7 @@ export function ScreenshotAiApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      generation++;
       window.removeEventListener("storage", refresh);
       window.removeEventListener("devlauncher-screenshots-updated", refresh);
       window.removeEventListener("focus", refresh);
@@ -256,7 +276,10 @@ export function ScreenshotAiApp() {
       item.id === selected.id ? { ...item, annotations: next } : item
     ));
     setItems(nextItems);
-    saveScreenshots(nextItems);
+    pendingWrites.current++;
+    void updateScreenshot(selected.id, { annotations: next })
+      .catch(() => setStatus("保存标注失败，请检查可用空间"))
+      .finally(() => { pendingWrites.current--; });
   }
 
   function updateAnnotation(id: number, patch: Partial<Annotation>) {
@@ -278,12 +301,7 @@ export function ScreenshotAiApp() {
       confirmLabel: "删除截图",
     });
     if (!confirmed) return;
-    const next = deleteScreenshot(id);
-    setItems(next);
-    setSelectedId((current) => {
-      if (current !== id) return current;
-      return next[0]?.id ?? null;
-    });
+    await deleteScreenshot(id).catch(() => setStatus("删除截图失败，请重试"));
   }
 
   async function clearItems() {
@@ -294,10 +312,7 @@ export function ScreenshotAiApp() {
       confirmLabel: "全部清空",
     });
     if (!confirmed) return;
-    clearScreenshots();
-    setItems([]);
-    setSelectedId(null);
-    setAnnotations([]);
+    await clearScreenshots().catch(() => setStatus("清空截图失败，请重试"));
   }
 
   async function editSelectedScreenshot() {
@@ -426,7 +441,7 @@ export function ScreenshotAiApp() {
                       variant="plain" aria-pressed={active}
                       style={{ display: "grid", textAlign: "left", gridTemplateColumns: "72px 1fr", gap: 8, width: "100%", cursor: "pointer", alignItems: "center" }}
                     >
-                      <img src={`data:image/jpeg;base64,${item.data}`} alt="" style={{ width: 72, height: 54, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid var(--dl-border)" }} />
+                      <img loading="lazy" src={item.thumbnail} alt="" style={{ width: 72, height: 54, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid var(--dl-border)" }} />
                       <div style={{ minWidth: 0, paddingRight: 28 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--dl-text)" }}>{item.width} x {item.height}</div>
                         <div style={{ ...mutedStyle, marginTop: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>

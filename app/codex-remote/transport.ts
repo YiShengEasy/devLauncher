@@ -76,8 +76,14 @@ export function monitor(identity: string, route: Route, guest: boolean, change: 
         await fetch("/api/ping", { credentials: "same-origin", redirect: "error", cache: "no-store",
           headers: { "X-Codex-Identity": identity }, signal: probe.signal });
       const expected = current ? "lan" : route;
-      if (!response.ok || (await response.json()).route !== expected) throw Error();
-      if (!disposed && current === active) publish({ route: expected, ms: performance.now() - start });
+      if (!response.ok) throw Error();
+      const pong = await response.json();
+      if (pong.route !== expected) throw Error();
+      if (!disposed && current === active) {
+        publish({ route: expected, ms: performance.now() - start });
+        // Older servers only return the route and still support negotiation.
+        if (!current && !document.hidden && pong.directAvailable !== false) void tryLan();
+      }
     } catch {
       if (!disposed && current === active) {
         publish({ route: "reconnecting" });
@@ -93,7 +99,6 @@ export function monitor(identity: string, route: Route, guest: boolean, change: 
   function check() {
     if (document.hidden || disposed) return;
     void ping();
-    void tryLan();
   }
   function resume() {
     if (!document.hidden) {

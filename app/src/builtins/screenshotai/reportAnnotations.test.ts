@@ -21,7 +21,7 @@ const annotation: StoredScreenshotAnnotation = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("editable report callouts", () => {
-  it("keeps the rectangle, badge and stroke across the report, a note edit and a scaled editor", () => {
+  it("keeps the rectangle, badge and stroke across the report, a note edit and a scaled editor", async () => {
     const values = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => values.get(key) ?? null,
@@ -29,15 +29,15 @@ describe("editable report callouts", () => {
       removeItem: (key: string) => values.delete(key),
     });
     vi.stubGlobal("window", { dispatchEvent: vi.fn() });
-    const saved = addScreenshot({ data: "base", width: 1600, height: 800, annotations: [annotation] });
-    const report = reportAnnotation(loadScreenshots()[0].annotations![0]);
+    const saved = await addScreenshot({ data: "base", width: 1600, height: 800, annotations: [annotation] });
+    const report = reportAnnotation((await loadScreenshots())[0].annotations![0]);
     const edited = { ...report, label: "新说明", tone: "expected" as const, color: "#34c759" };
-    updateScreenshot(saved.id, { annotations: [edited] });
-    setPendingScreenshotEdit(loadScreenshots()[0]);
+    await updateScreenshot(saved.id, { annotations: [edited] });
+    setPendingScreenshotEdit((await loadScreenshots())[0]);
     expect(JSON.parse(values.get(PENDING_SCREENSHOT_EDIT_KEY)!)).toEqual({ id: saved.id });
-    const pending = takePendingScreenshotEdit()!;
+    const pending = (await takePendingScreenshotEdit())!;
     expect(pending.data).toBe("base");
-    expect(takePendingScreenshotEdit()).toBeNull();
+    expect(await takePendingScreenshotEdit()).toBeNull();
     expect(pending.annotations?.[0]).toEqual(edited);
     expect(report.kind).toBe("boxCallout");
     expect(describePosition(report)).toBe("框选区域约 (13%, 25%) 至 (38%, 50%)");

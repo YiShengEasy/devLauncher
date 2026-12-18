@@ -652,20 +652,33 @@ export function PetEntryApp() {
     if (!codexEnabled) return;
 
     let stopped = false;
-    const pollMcpEvents = () => {
-      invoke<PetCodexStatusPayload[]>("take_pet_mcp_events")
-        .then((events) => {
-          if (stopped || events.length === 0) return;
-          const next = events[events.length - 1];
-          applyCodexStatus(next);
-        })
-        .catch(() => {});
+    let pending = false;
+    let reading = false;
+    let unsubscribe: (() => void) | undefined;
+    const drain = async () => {
+      if (stopped) return;
+      if (reading) { pending = true; return; }
+      reading = true;
+      do {
+        pending = false;
+        try {
+          const events = await invoke<PetCodexStatusPayload[]>("take_pet_mcp_events");
+          if (!stopped && events.length) applyCodexStatus(events[events.length - 1]);
+        } catch { /* Retry on the next notification or fallback check. */ }
+      } while (!stopped && pending);
+      reading = false;
     };
 
-    pollMcpEvents();
-    const timer = window.setInterval(pollMcpEvents, 1000);
+    // Subscribe before reading anything queued while the pet was closed.
+    void listen("pet-mcp-ready", drain).then(unlisten => {
+      if (stopped) return unlisten();
+      unsubscribe = unlisten;
+      void drain();
+    }).catch(() => void drain());
+    const timer = window.setInterval(drain, 15_000);
     return () => {
       stopped = true;
+      unsubscribe?.();
       window.clearInterval(timer);
     };
   }, [applyCodexStatus, codexEnabled]);

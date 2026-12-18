@@ -1,5 +1,4 @@
 import { Button, Input } from "@/components/ui/controls";
-import { DependencyHelp } from "@/components/DependencyHelp";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -99,7 +98,6 @@ export function TaskList({ source, data, save, workflows, busy, onBusy, onMessag
     {source.warnings.length > 0 && <details className="ops-task-warning">
       <summary>扫描提示 · {source.warnings.length}</summary>
       {source.warnings.map(warning => <p key={warning}>{warning}</p>)}
-      {source.runmeAvailable === false && source.tasks.some(task => task.provider === "runme") && <DependencyHelp id="runme" />}
     </details>}
     {source.tasks.length ? <div className="ops-task-filter">
       <Input type="search" aria-label="筛选任务" placeholder="搜索任务、文件或命令" value={query} onChange={e => setQuery(e.target.value)}/>

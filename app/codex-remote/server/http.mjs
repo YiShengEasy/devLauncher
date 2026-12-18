@@ -446,9 +446,13 @@ export class Gateway extends EventEmitter {
     verify()
     check(headers['x-codex-identity'] === undefined || headers['x-codex-identity'] === device.id,
       '请重新配对', 401)
-    if (method === 'GET' && path === '/api/ping') return json(res, { route: direct ? 'lan' : this.route })
+    if (method === 'GET' && path === '/api/ping') {
+      const directAvailable = !direct && !device.guest && this.peers?.available() === true
+      return json(res, { route: direct ? 'lan' : this.route, directAvailable })
+    }
     if (method === 'POST' && path === '/api/direct') {
       check(!direct && this.peers && !device.guest && headers['x-codex-identity'] === device.id, '无法建立直连', 403)
+      check(this.peers.available(), '局域网直连暂不可用', 503)
       const offer = await body(req, 1024)
       verify()
       const answer = await this.peers.answer(device, offer)

@@ -4,8 +4,28 @@ import assert from "node:assert/strict";
 export async function testScreenshotReport({ page, drag, key }) {
   const toolbar = page.locator(".shot-toolbar");
   const note = page.getByLabel("标注说明", { exact: true });
-  const records = () => page.evaluate(() => JSON.parse(localStorage.getItem("devlauncher_screenshots") ?? "[]")
-    .map(({ id, annotations }) => ({ id, annotations })));
+  await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 16;
+    canvas.height = 16;
+    localStorage.setItem("devlauncher_screenshots", JSON.stringify([{
+      id: "legacy", createdAt: 1, title: "旧报告", width: 16, height: 16, data: canvas.toDataURL("image/jpeg").split(",")[1],
+    }]));
+  });
+  const records = () => page.evaluate(async () => {
+    const read = request => new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const db = await read(indexedDB.open("devlauncher-reports"));
+    try {
+      const transaction = db.transaction(["reports", "images"]);
+      const [rows, images] = await Promise.all(["reports", "images"].map(key => read(transaction.objectStore(key).getAll())));
+      return Promise.all(rows.map(async (row, i) => ({
+        ...row, blob: images[i] instanceof Blob, image: Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await images[i].arrayBuffer()))),
+      })));
+    } finally { db.close(); }
+  });
   const copies = () => page.evaluate(() => window.shot.calls.filter(cmd => cmd === "set_clipboard_image").length);
   const before = await copies();
   await page.evaluate(() => window.shot.ready());
@@ -18,10 +38,11 @@ export async function testScreenshotReport({ page, drag, key }) {
   await note.press("Enter");
   await page.getByTitle("存入截图问题报告", { exact: true }).click();
   await toolbar.waitFor({ state: "detached" });
-  const [original] = await records();
-  await page.evaluate(() => {
-    window.shot.firstReportImage = JSON.parse(localStorage.getItem("devlauncher_screenshots"))[0].data;
-  });
+  const initial = await records();
+  const original = initial.find(row => row.id !== "legacy");
+  assert.equal(initial.length, 2);
+  assert.ok(initial.every(row => row.blob && !row.data && row.thumbnail.startsWith("data:image/jpeg;")));
+  assert.equal(await page.evaluate(() => localStorage.getItem("devlauncher_screenshots")), null);
   const [box] = original.annotations;
   assert.equal(box.kind, "boxCallout");
   assert.deepEqual(box.rect, { x: 0.125, y: 0.25, w: 0.375, h: 0.25 });
@@ -60,8 +81,8 @@ export async function testScreenshotReport({ page, drag, key }) {
   await toolbar.waitFor({ state: "detached" });
   assert.equal(await copies(), before);
   const saved = await records();
-  assert.equal(saved.length, 1);
-  assert.equal(saved[0].id, original.id);
-  assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem("devlauncher_screenshots"))[0].data === window.shot.firstReportImage));
-  assert.deepEqual(saved[0].annotations, [{ ...box, label: "重新编辑" }]);
+  assert.equal(saved.length, 2);
+  const edited = saved.find(row => row.id === original.id);
+  assert.deepEqual(edited.image, original.image);
+  assert.deepEqual(edited.annotations, [{ ...box, label: "重新编辑" }]);
 }

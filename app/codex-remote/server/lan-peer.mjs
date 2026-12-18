@@ -1,13 +1,12 @@
-import { createRequire } from 'node:module'
 import { networkInterfaces } from 'node:os'
 import { isIPv4 } from 'node:net'
+import { accelerationAvailable, loadWebRTC } from './acceleration.mjs'
 import { check, Problem } from './messages.mjs'
 
-const require = createRequire(import.meta.url)
 const unavailable = () => new Problem('局域网直连暂不可用', 503)
 
 function createNativePeer() {
-  const { RTCPeerConnection } = require('@roamhq/wrtc')
+  const { RTCPeerConnection } = loadWebRTC()
   return new RTCPeerConnection({ iceServers: [] })
 }
 
@@ -71,6 +70,13 @@ export class LanPeers {
     this.onChannel = onChannel
     this.createPeer = createPeer
     this.addresses = addresses
+  }
+
+  available() {
+    // Re-check on each HTTPS heartbeat so installing the optional component
+    // can enable direct connections without restarting the gateway.
+    try { return this.createPeer !== createNativePeer || accelerationAvailable() }
+    catch { return false }
   }
 
   async answer(device, offer) {

@@ -370,6 +370,47 @@ fn can_manage_remote(label: &str) -> bool {
     matches!(label, "main" | crate::builtins::codexremote::LABEL)
 }
 
+// Separate from the service lock so downloading an optional accelerator cannot
+// block stop, revoke, pairing or ordinary HTTPS requests.
+#[tauri::command]
+pub async fn codex_lan_acceleration(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    install: bool,
+) -> Result<Value, String> {
+    if !cfg!(target_os = "macos") || !can_manage_remote(window.label()) {
+        return Err("仅允许从 Mac 远程访问设置管理直连组件".into());
+    }
+    static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = if install {
+        Some(INSTALL.try_lock().map_err(|_| "正在安装直连组件，请稍后重试")?)
+    } else {
+        None
+    };
+    let base = service_base(&app)?;
+    let mut node = program(executable("node").map_err(|_| "请先安装 Node.js 22.13 或更高版本")?);
+    node.current_dir(&base)
+        .arg(base.join("server/acceleration.mjs"))
+        .arg(if install { "install" } else { "status" })
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = tokio::time::timeout(
+        Duration::from_secs(if install { 105 } else { 6 }),
+        node.output(),
+    )
+    .await
+    .map_err(|_| "直连组件操作超时")?
+    .map_err(|_| "无法启动直连组件管理程序")?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(detail.lines().find(|line| line.contains("直连"))
+            .unwrap_or("直连组件暂不可用，请检查 Node.js 版本").chars().take(120).collect());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|_| "未能读取直连组件状态".into())
+}
+
 #[tauri::command]
 pub async fn codex_shared_request(
     app: tauri::AppHandle,

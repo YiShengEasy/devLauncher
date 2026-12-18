@@ -28,7 +28,6 @@ export const remote: Item[] = [
 ];
 export const development: Item[] = [
   { id: "python", name: "Python 3", usage: "运行本机启动方案需要 3.10+、启动清单和配套的 launch.py", url: "https://www.python.org/downloads/macos/" },
-  { id: "runme", name: "Runme CLI", usage: "可选，用于发现更多 Markdown 任务", url: "https://docs.runme.dev/installation/cli/", action: "安装指南" },
   { id: "docker", name: "Docker", usage: "管理 Docker 容器，安装后需启动引擎", url: "https://docs.docker.com/desktop/setup/install/mac-install/" },
   { id: "podman", name: "Podman", usage: "管理 Podman 容器，需配置可用连接", url: "https://podman.io/docs/installation", action: "安装指南" },
 ];

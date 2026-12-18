@@ -76,6 +76,56 @@ function readSettings(): { options: Options; ca?: Certificate } {
   } catch { return { options: defaultOptions }; }
 }
 
+type Acceleration = { installed: boolean; legacy: boolean; arch: string };
+
+function LanAcceleration({ visible }: { visible: boolean }) {
+  const [component, setComponent] = useState<Acceleration>();
+  const [pending, setPending] = useState<"check" | "install" | null>(null);
+  const [failure, setFailure] = useState("");
+  const checking = useRef(false);
+
+  async function check(install: boolean) {
+    if (checking.current) return;
+    checking.current = true;
+    setPending(install ? "install" : "check");
+    setFailure("");
+    try {
+      const next = await invoke<Acceleration>("codex_lan_acceleration", { install });
+      if (!next || (install && !next.installed)) throw Error("直连组件暂不可用");
+      setComponent(next);
+    } catch (error) {
+      setFailure(String(error));
+    } finally {
+      checking.current = false;
+      setPending(null);
+    }
+  }
+
+  useEffect(() => {
+    if (visible) void check(false);
+  }, [visible]);
+
+  if (!visible) return null;
+  const installed = component?.installed;
+  const action = pending === "install" ? "正在安装…" : pending === "check" ? "检测中…" :
+    failure ? (component ? "重试安装" : "重新检测") :
+    component?.legacy ? "复用已有组件" : "安装直连组件";
+  return <section className="cr-acceleration" aria-label="局域网直连加速">
+    <div>
+      <strong>局域网直连加速</strong>
+      <p>{installed ? "个人设备在同一网络下会尝试直连，无法直连时继续使用 HTTPS。" :
+        component?.legacy ? "可复用旧版组件。同一网络下，个人设备可通过直连传输文件。" :
+        "可选。个人设备在同一网络下可直连，未安装时继续使用公网 HTTPS。"}</p>
+    </div>
+    <div role="status">
+      {installed ? <span className="cr-ok">已安装</span> :
+        <Button type="button" density="compact" disabled={!!pending || (!component && !failure)}
+          onClick={() => void check(!!component)}>{action}</Button>}
+    </div>
+    {failure && <p role="alert" className="cr-error">{failure}。公网 HTTPS 仍可使用。</p>}
+  </section>;
+}
+
 function RemoteChecks() {
   const [expanded, setExpanded] = useState(false);
   return <details className="cr-checks" onToggle={e => setExpanded(e.currentTarget.open)}>
@@ -596,6 +646,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
         </div>
       </fieldset>}
 
+      {isMacPlatform() && <LanAcceleration visible={!!status && (independent || effectiveOptions.mode === "public")} />}
       {!independent && effectiveOptions.mode === "lan" && generated && <details open={!running}>
         <summary>在手机上信任此局域网证书</summary>
         <p>仅将 <code>{ca.name}</code> 通过可信渠道传到手机，核对下方 SHA-256 指纹。请勿传输服务器私钥。停止使用后请移除证书。</p>

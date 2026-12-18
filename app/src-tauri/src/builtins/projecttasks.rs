@@ -558,10 +558,6 @@ pub fn discover_project_tasks_blocking(root: &str) -> Result<RunmeDiscovery, Str
             )),
         }
     }
-    if !runme_available && !tasks.is_empty() {
-        warnings
-            .push("已使用内置 Markdown 扫描。若缺少任务，可安装 Runme CLI 并加入 PATH 后重新扫描。".to_string());
-    }
     let package_tasks = discover_package_scripts(&root_path, &mut warnings)?;
     let has_package_tasks = !package_tasks.is_empty();
     tasks.extend(package_tasks);
