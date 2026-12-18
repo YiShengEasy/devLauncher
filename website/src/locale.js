@@ -133,7 +133,7 @@ const siteText = (() => {
     "切换项目": "Switch project",
     "选择启动环境": "Choose environment",
     "服务状态": "Service status",
-    "下载 DevLauncher v0.3.0": "Download DevLauncher v0.3.0",
+    "下载 DevLauncher v0.4.0": "Download DevLauncher v0.4.0",
     "macOS 压缩包 (ZIP)": "macOS archive (ZIP)",
     "SHA256 校验值": "SHA256 checksums",
     "版本说明 ↗": "Release notes ↗",
