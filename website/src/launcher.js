@@ -1,86 +1,179 @@
 const workbench = (() => {
-  const scenarios = {
-    商城前后端: ['接口服务','8080','端口 8080 已被占用','8081'],
-    管理后台: ['接口服务','3000','缺少项目依赖','3000'],
-    组件库: ['预览服务','6006','依赖版本不匹配','6006'],
+  const cases = {
+    商城前后端: ['接口服务','8080','端口 8080 已被占用','8081','换用 8081 端口'],
+    管理后台: ['接口服务','3000','缺少项目依赖','3000','安装缺失的依赖'],
+    组件库: ['预览服务','6006','依赖版本不匹配','6006','切换到兼容的依赖版本'],
   };
-  const fixes = {
-    商城前后端:'数据库和前端都在运行。把接口服务换到 8081 端口，再检查一次。',
-    管理后台:'数据库已复用，前端也启动了。补齐接口服务缺少的依赖，再试一次。',
-    组件库:'预览服务需要另一版依赖。切到兼容版本，再检查预览服务。'
-  };
-  const steps = {
-    idle:['等待准备环境','准备环境','failed'],
-    failed:['','模拟修复后复验','ready'],
-    ready:['复验通过 · 3 个服务可用','查看原失败','failed'],
-  };
-  let timer;
-  let active = false;
-  function report(text) {
-    active = true;
-    document.dispatchEvent(new CustomEvent('work-status',{detail:text}));
+  const labels = {idle:'待启动',starting:'启动中',ready:'运行中',failed:'启动失败',stopped:'已停止'};
+  const projects = Object.entries(cases).map(([name,[service,port,error,alternate,fix]]) => ({
+    name, service, port, error, alternate, fix, state:'idle', plan:'full', records:[], log:'等待准备环境',
+  }));
+  let current = projects[0];
+  const live = p => p.state === 'ready' || p.state === 'starting';
+  const planName = plan => plan === 'lite' ? '仅前端' : '完整环境';
+
+  function output(history) {
+    $('work-terminal').setAttribute('aria-pressed',!history);
+    $('work-history').setAttribute('aria-pressed',history);
+    $('log').hidden = history;
+    $('work-records').hidden = !history;
+    $('work-records').textContent = current.records.join('\n') || '暂无运行记录';
   }
-  function run(project,next,step = 1) {
-    clearTimeout(timer);
-    if (reducedMotion.matches || step > 3) return render(project,next);
-    report('执行 ' + step + '/3');
-    $('retry').disabled = true;
-    $('retry').textContent = '检查中 ' + step + '/3';
-    $('log').textContent = '正在核对服务状态…';
-    [...$('services').querySelectorAll('b')].forEach((badge,i) => {
-      badge.dataset.state = i+1 < step ? 'ready' : 'waiting';
-      badge.textContent = i+1 < step ? '已就绪' : i+1 === step ? '检查中' : '待检查';
-    });
-    timer = setTimeout(() => run(project,next,step+1),350);
-  }
-  function render(project,step) {
-    clearTimeout(timer);
-    $('retry').disabled = false;
-    const [service,port,failure,newPort] = scenarios[project];
-    const [message,label,next] = steps[step];
-    const ready = step === 'ready';
-    $('project').textContent = project;
-    $('case-title').textContent = {
-      idle:'启动' + project, failed:failure, ready:project + '的三个服务都已就绪'
-    }[step];
-    $('case-detail').textContent = {
-      idle:'点「准备环境」，工作台会逐项检查服务，并复用已经运行的实例。',
-      failed:fixes[project], ready:'可以回看修复前的记录，也可以切换项目，看看其他启动问题。'
-    }[step];
-    for (const button of $('cases').children) {
-      button.setAttribute('aria-pressed',button.dataset.case === project);
-    }
-    $('services').innerHTML = [
-      ['数据库','5432','已复用'],['前端','5173',ready ? '已复用' : '已启动'],
-      [service,ready ? newPort : port,ready ? '已启动' : '启动失败'],
-    ].map(([name,number,status],i) => `<div class="line">${name} <code>${number}</code>
-      <b data-state="${step === 'idle' ? 'waiting' : i === 2 ? step : 'ready'}">
-        ${step === 'idle' ? '待检查' : status}</b></div>`).join('');
-    $('log').textContent = message || failure;
-    $('retry').textContent = label;
-    $('retry').onclick = () => next === 'failed' && ready ? render(project,next) : run(project,next);
-    if (active) report({failed:'失败 1',ready:'运行中',idle:'待启动'}[step]);
+  function services(p) {
+    const plan = live(p) ? p.running : p.plan;
+    const front = ['前端','5173','npm run dev'];
+    return plan === 'lite' ? [front] : [
+      ['数据库','5432','PostgreSQL · 外部服务'],front,
+      [p.service,p.fixed ? p.alternate : p.port,p.port === '6006' ? 'npm run storybook' : 'npm run server'],
+    ];
   }
 
-  for (const button of $('cases').children) {
-    button.onclick = () => {
-      active = true;
-      render(button.dataset.case,'failed');
+  function view(key) {
+    for (const button of document.querySelectorAll('.work-steps button')) {
+      button.setAttribute('aria-pressed',button.dataset.viewKey === key);
+    }
+    const panel = $('project-view');
+    panel.hidden = key === 'services';
+    $('services').hidden = !panel.hidden;
+    if (panel.hidden) return;
+    const p = current;
+    const port = p.fixed ? p.alternate : p.port;
+    const rows = {
+      steps:services(p).map(([name,number,command],index) =>
+        [index+1 + ' · ' + name,number === '5432' ? '先检查端口，复用已有数据库' : command + ' → :' + number]),
+      tasks:[
+        ['检查代码','npm run lint'],['运行测试','npm test'],['构建' + p.name,'npm run build'],
+      ],
+      files:[
+        ['.env.local', 'PORT=' + port],['package.json',p.service + ' · ' + (port === '6006' ? 'storybook' : 'server')],
+        ['README.md',p.name + ' · 本地开发说明'],
+      ],
     };
+    panel.innerHTML = rows[key].map(([label,value]) =>
+      '<div class="line"><strong>' + label + '</strong><code>' + value + '</code></div>').join('');
   }
-  render('商城前后端','failed');
+  for (const button of document.querySelectorAll('.work-steps button')) {
+    button.onclick = () => view(button.dataset.viewKey);
+  }
+
+  function render() {
+    const p = current;
+    const failed = p.state === 'failed';
+    const busy = p.state === 'starting';
+    const ready = p.state === 'ready';
+    const changed = live(p) && p.plan !== p.running;
+    const list = services(p);
+    for (const button of $('cases').children) {
+      const project = projects.find(item => item.name === button.dataset.case);
+      button.setAttribute('aria-pressed',p === project);
+      button.querySelector('small').textContent = labels[project.state];
+    }
+    $('project').textContent = p.name;
+    $('work-state').textContent = '本地 · ' + labels[p.state];
+    $('plan-label').textContent = live(p) ? '下次启动' : '启动方案';
+    $('work-plan').value = p.plan;
+    $('work-plan').disabled = busy;
+    $('retry').disabled = $('work-fail').disabled = busy;
+    $('retry').textContent = busy ? '处理中…' : ready ? '重启当前' : failed ? '修复后复验' : '准备环境';
+    $('work-stop').hidden = !live(p);
+    view(document.querySelector('.work-steps [aria-pressed=true]')?.dataset.viewKey || 'services');
+    $('services').innerHTML = list.map(([name,port,command],index) => {
+      const external = port === '5432';
+      const error = failed && index === list.length-1;
+      const done = ready || failed || (busy && index < p.index);
+      const status = error ? '启动失败' : done ? (external ? '已复用' : '已启动') :
+        busy && index === p.index ? (external ? '检查中' : '启动中') : external ? '已在运行' : p.state === 'stopped' ? '已停止' : '待启动';
+      return '<div class="line"><strong>' + name + '</strong><code>:' + port + '</code><small>' + command +
+        '</small><b data-state="' + (error ? 'failed' : done ? 'ready' : busy && index === p.index ? 'active' : 'waiting') + '">' + status + '</b></div>';
+    }).join('');
+    $('log').textContent = p.log;
+    $('case-title').textContent = failed ? p.error : ready ? '服务已就绪' : '服务复用';
+    $('case-detail').textContent = failed ? '点「修复后复验」模拟' + p.fix + '，再次检查失败步骤。' :
+      changed ? '下次方案已保存。停止当前服务后再准备环境，即可切换。' :
+      '已运行的数据库会直接复用。点「停止」只关闭本次启动的服务，外部数据库会继续运行。';
+    output(!$('work-records').hidden);
+    document.dispatchEvent(new CustomEvent('work-status',{detail:labels[p.state]}));
+  }
+
+  function record(p,message) {
+    p.records.unshift(planName(p.running) + ' · ' + message);
+    p.records.length = Math.min(12,p.records.length);
+  }
+  function fail(p) {
+    clearTimeout(p.timer);
+    p.plan = p.running = 'full';
+    p.fixed = false;
+    p.state = 'failed';
+    p.log = p.service + ' · ' + p.error + '\n建议：' + p.fix + '，然后复验。';
+    record(p,p.error);
+    view('services');
+    output(false);
+    render();
+  }
+  function start(p,instant = false) {
+    clearTimeout(p.timer);
+    const retry = p.state === 'failed';
+    if (!live(p)) p.running = p.plan;
+    if (retry) p.fixed = true;
+    p.state = 'starting';
+    p.index = 0;
+    const list = services(p);
+    view('services');
+    output(false);
+    function advance() {
+      const row = list[p.index];
+      if (!row) {
+        p.state = 'ready';
+        p.log = (retry ? '复验通过' : '启动完成') + ' · ' + list.length + ' 个服务可用\n' +
+          list.map(([name,port]) => name + ' :' + port).join('  ·  ');
+        record(p,p.log.split('\n')[0]);
+      } else {
+        p.log = '步骤 ' + (p.index+1) + '/' + list.length + ' · ' + row[0] + '\n' +
+          (row[1] === '5432' ? '检测到已有进程，复用端口 5432' : row[2] + '  →  localhost:' + row[1]);
+        p.timer = setTimeout(() => { p.index++; advance(); },650);
+      }
+      render();
+    }
+    if (instant || reducedMotion.matches) p.index = list.length;
+    advance();
+  }
+  function select(p) {
+    current = p;
+    view('services');
+    output(false);
+    render();
+  }
+  for (const button of $('cases').children) button.onclick = () => select(projects.find(p => p.name === button.dataset.case));
+  $('work-history').onclick = () => output(true);
+  $('work-terminal').onclick = () => output(false);
+  $('work-fail').onclick = () => fail(current);
+  $('retry').onclick = () => start(current);
+  $('work-stop').onclick = () => {
+    clearTimeout(current.timer);
+    current.state = 'stopped';
+    current.log = '已停止本次启动的服务' + (current.running === 'full' ? ' · 外部数据库继续运行' : '');
+    record(current,current.log);
+    select(current);
+  };
+  $('work-plan').onchange = event => {
+    current.plan = event.target.value;
+    if (!live(current)) {
+      current.state = 'idle';
+      current.log = '等待准备环境';
+    }
+    select(current);
+  };
+  render();
   return {
-    resume() {
-      if (!active) run('商城前后端','failed',2);
-      goTo('operations');
-    },
+    resume() { goTo('operations'); },
     fromPhone() {
-      active = true;
-      render('商城前后端','ready');
+      current = projects[0];
+      fail(current);
+      start(current,true);
     },
     open(project = '商城前后端',step = 'idle') {
-      active = true;
-      render(project,step);
+      select(projects.find(p => p.name === project));
+      if (step === 'failed') fail(current);
       goTo('operations');
     },
   };

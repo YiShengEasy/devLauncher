@@ -55,9 +55,13 @@ async fn list() -> Result<Vec<podman::Container>, String> {
 
 #[tauri::command]
 pub async fn operations_docker_connections() -> Result<podman::Connections, String> {
-    // Reuse the UI contract; a Docker target is always the local socket.
-    let installed = process::executable("docker").is_ok() && local_args().is_ok();
-    Ok(podman::Connections { installed, message: if installed { String::new() } else { "未找到本机 Docker，请安装并启动 Docker Desktop".into() }, connections: vec![] })
+    // A stopped engine still has a CLI. The subsequent list call checks the socket.
+    let cli = process::executable("docker");
+    Ok(podman::Connections {
+        installed: cli.is_ok(),
+        message: cli.err().unwrap_or_default(),
+        connections: vec![],
+    })
 }
 
 #[tauri::command]

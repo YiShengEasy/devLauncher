@@ -558,9 +558,9 @@ pub fn discover_project_tasks_blocking(root: &str) -> Result<RunmeDiscovery, Str
             )),
         }
     }
-    if !runme_available {
+    if !runme_available && !tasks.is_empty() {
         warnings
-            .push("未检测到 Runme CLI；仍可查看任务，但执行前需要安装并加入 PATH。".to_string());
+            .push("已使用内置 Markdown 扫描。若缺少任务，可安装 Runme CLI 并加入 PATH 后重新扫描。".to_string());
     }
     let package_tasks = discover_package_scripts(&root_path, &mut warnings)?;
     let has_package_tasks = !package_tasks.is_empty();

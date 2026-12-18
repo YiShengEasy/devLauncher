@@ -21,6 +21,7 @@ export interface TaskDiscovery {
   root: string;
   projectName: string;
   scannedFiles: number;
+  runmeAvailable?: boolean;
   tasks: ProjectTask[];
   warnings: string[];
 }

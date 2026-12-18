@@ -1,4 +1,4 @@
-﻿import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState, useCallback } from "react";
 import { Button, TextArea } from "@/components/ui/controls";
 import type { PointerEvent as CanvasPointer } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -961,6 +961,7 @@ export function ScreenshotApp() {
       case "cancel": return handleEscape();
       case "copy": return void runAction(handleCopy);
       case "save": return void runAction(handleSave);
+      case "stage": return void runAction(handleStage);
       case "confirm": return void runAction(handleConfirm);
       case "color": return void copyPickedColor();
       case "undo": return handleUndo();
@@ -1015,7 +1016,8 @@ export function ScreenshotApp() {
   });
 
   const onWorkflowEnded = useEffectEvent((requestId: string) => {
-    if (resolvingRequest.current || workflowRequestRef.current?.requestId === requestId) resetCapture();
+    const active = workflowRequestRef.current;
+    if ((!active && phaseRef.current === "init") || active?.requestId === requestId) resetCapture();
   });
 
   useEffect(() => {
@@ -1024,15 +1026,35 @@ export function ScreenshotApp() {
     window.addEventListener("resize", syncCaptureViewport);
     window.addEventListener("keydown", onKey, true);
 
+    let disposed = false;
+    const takeFrame = async () => {
+      const version = captureVersion.current;
+      try {
+        const frame = await invoke<{ payload: string; failed: boolean } | null>("get_pending_screenshot");
+        if (frame && !disposed && version === captureVersion.current) {
+          await onCaptureFrame(frame.payload, frame.failed);
+        }
+      } catch (error) {
+        if (!disposed && version === captureVersion.current && phaseRef.current === "init") {
+          setCaptureError(`读取截图失败 · ${String(error)}`);
+        }
+      }
+    };
     const subscriptions = [
-      listen<string>("screenshot-ready", ({ payload }) => { if (payload) void onCaptureFrame(payload, false); }),
-      listen<string>("screenshot-error", ({ payload }) => { void onCaptureFrame(payload, true); }),
+      listen<string | null>("screenshot-ready", ({ payload }) => payload ? onCaptureFrame(payload, false) : takeFrame()),
+      listen<string | null>("screenshot-error", ({ payload }) => payload ? onCaptureFrame(payload, true) : takeFrame()),
       listen<string>("screenshot-workflow-ended", ({ payload }) => onWorkflowEnded(payload)),
     ];
+    // Subscribe before checking for a frame that arrived while WebKit loaded.
+    // The native side hands each frame out only once, including after refocus.
+    window.addEventListener("focus", takeFrame);
+    void Promise.allSettled(subscriptions).then(() => { if (!disposed) void takeFrame(); });
     window.addEventListener("storage", loadPendingEdit);
     window.addEventListener("devlauncher-pending-screenshot-edit", loadPendingEdit);
 
     return () => {
+      disposed = true;
+      window.removeEventListener("focus", takeFrame);
       window.clearTimeout(toastTimer.current);
       if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
@@ -1040,7 +1062,7 @@ export function ScreenshotApp() {
       window.removeEventListener("resize", syncCaptureViewport);
       window.removeEventListener("storage", loadPendingEdit);
       window.removeEventListener("devlauncher-pending-screenshot-edit", loadPendingEdit);
-      for (const subscription of subscriptions) void subscription.then(unlisten => unlisten());
+      for (const subscription of subscriptions) void subscription.then(unlisten => unlisten(), () => {});
     };
   }, [resizeCanvas, syncCaptureViewport, loadPendingEdit]);
 
@@ -1519,6 +1541,18 @@ export function ScreenshotApp() {
     doRender();
   };
 
+  const handleStage = async () => {
+    if (workflowRequestRef.current) return;
+    commitTextInput();
+    const version = captureVersion.current;
+    const out = buildResult();
+    if (!out) return;
+    const data = await encodeImage(out);
+    if (version !== captureVersion.current) return;
+    await invoke("hub_stage_screenshot", { data });
+    if (version === captureVersion.current) showToast("已放入文件库暂存区，可继续编辑");
+  };
+
   const handleSave = async () => {
     commitTextInput();
     const out = buildResult();
@@ -1616,7 +1650,7 @@ export function ScreenshotApp() {
 
   const handleCancel = async () => {
     let request = workflowRequestRef.current;
-    if (resolvingRequest.current) {
+    if (resolvingRequest.current || (!request && phaseRef.current === "init")) {
       // Invalidate the outstanding frame lookup before waiting for the cancellation ID.
       const version = ++captureVersion.current;
       try {
@@ -1995,6 +2029,7 @@ export function ScreenshotApp() {
           onCopy={() => void runAction(handleCopy)}
           onOcr={handleOcr}
           onSave={() => void runAction(handleSave)}
+          onStage={() => void runAction(handleStage)}
           onPin={() => void runAction(handlePin)}
           onCancel={handleCancel}
           onConfirm={() => void runAction(handleConfirm)}

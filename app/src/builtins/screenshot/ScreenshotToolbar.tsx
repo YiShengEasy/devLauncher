@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import {
   Check, Circle, CircleDot, Copy, Download, Grid2X2, GripVertical, Maximize, MessageSquarePlus,
-  Move, MoveUpRight, NotebookPen, Pencil, Pin, Redo2, Scan, ScanText, Square, Trash2, Type, Undo2, X,
+  Inbox, Move, MoveUpRight, NotebookPen, Pencil, Pin, Redo2, Scan, ScanText, Square, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import type { Tool } from "./captureActions";
 import { clamp, placeFloatingPanel, type Pt, type Rect } from "./geometry";
@@ -44,6 +44,7 @@ interface ToolbarProps {
   onCopy: () => void;
   onOcr: () => void;
   onSave: () => void;
+  onStage: () => void;
   onPin: () => void;
   onCancel: () => void;
   onConfirm: () => void;
@@ -137,6 +138,7 @@ export function ScreenshotToolbar(props: ToolbarProps) {
             <Button variant="ghost" density="compact" title={ocrBusy ? "正在识别截图文字" : "识别截图文字"} disabled={ocrBusy} onClick={props.onOcr}><ScanText /></Button>
             <Button variant="ghost" density="compact" title="钉住到屏幕" onClick={props.onPinScreenshot}><Pin /></Button>
             {!workflow && !editing && <Button variant="ghost" density="compact" title="存入截图问题报告" onClick={props.onPin}><NotebookPen /></Button>}
+            {!workflow && <Button variant="ghost" density="compact" className="shot-stage" title={`放入文件库暂存区 (${modifier}J)`} onClick={props.onStage}><Inbox />暂存</Button>}
             <Button variant="ghost" density="compact" title={`保存 PNG${workflow ? "并完成工作流" : "并继续编辑"} (${modifier}S)`} onClick={props.onSave}><Download /></Button>
             <Button variant="ghost" density="compact" title={`复制并继续编辑 (${modifier}C)`} onClick={props.onCopy}><Copy /></Button>
           </div>

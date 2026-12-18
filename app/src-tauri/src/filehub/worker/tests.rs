@@ -40,6 +40,52 @@ impl Fixture {
     }
 }
 #[test]
+fn screenshot_staging_keeps_the_png_and_does_not_archive_it() -> Res<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let f = Fixture::new()?;
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(80, 40).write_to(&mut image, image::ImageFormat::Png)?;
+    let data = STANDARD.encode(image.get_ref());
+    assert!(stage_screenshot(&f.h, &f.db, "bm90IHBuZw==").is_err());
+    assert!(search::find(&f.db, "", false)?.is_empty());
+    for _ in 0..2 {
+        stage_screenshot(&f.h, &f.db, &data)?;
+        assert!(matches!(f.rx.try_recv(), Ok(Job::Index)));
+    }
+    let staged = search::find(&f.db, "来源:截图", true)?;
+    assert_eq!(staged.len(), 2);
+    for file in staged {
+        assert!(file.temporary && !file.archived && !file.favorite);
+        let path = store::checked(&file)?;
+        assert!(path.starts_with(f.h.root.join("Temporary").canonicalize()?));
+        assert_eq!(fs::read(path)?, *image.get_ref());
+    }
+    Ok(())
+}
+
+#[test]
+fn phone_screenshot_enters_tray_once_and_respects_later_edits() -> Res<()> {
+    let mut f = Fixture::new()?;
+    let dir = f.dir.path().canonicalize()?.join("inbox");
+    f.h.inbox = Some(Arc::new(Inbox::new(dir)));
+    let name = "inbox/手机截图-20261218-083000-012345abcdef.png";
+    f.write(name, "image")?;
+    f.write("inbox/手机截图.png", "normal upload")?;
+    sync_inbox(&f.h, &f.db, true)?;
+    let files = search::find(&f.db, "来源:手机上传", false)?;
+    assert_eq!(files.len(), 2);
+    let mut staged = files.into_iter().filter(|f| f.temporary);
+    let mut file = staged.next().unwrap();
+    assert!(name.ends_with(&file.name) && staged.next().is_none());
+    file.temporary = false;
+    store::save(&f.db, &file)?;
+    f.write(name, "updated")?;
+    sync_inbox(&f.h, &f.db, true)?;
+    assert!(!store::get(&f.db, file.id)?.temporary);
+    Ok(())
+}
+
+#[test]
 fn phone_uploads_are_searchable_without_watching_downloads() -> Res<()> {
     let mut f = Fixture::new()?;
     let inbox = f.dir.path().canonicalize()?.join("inbox");

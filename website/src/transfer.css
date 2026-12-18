@@ -1,0 +1,75 @@
+#remote .remote-info>p a {font-weight:600;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+#transfer {
+  display:grid;grid-template-columns:38% minmax(0,1fr);gap:4%;align-items:center;
+  margin-top:24px;padding:3.6%;border-radius:24px;border:1px solid var(--line);
+  background:linear-gradient(120deg,var(--panel),var(--pale));overflow:hidden;
+}
+.transfer-copy p {max-width:23em;font-size:15px}
+.transfer-actions {display:flex;gap:8px;margin-top:20px}
+.transfer-actions button {
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  transition:none;height:38px;padding:0 13px;box-shadow:0 2px 3px #0001;font-size:14px;font-weight:550;
+}
+.transfer-actions button:hover {border-color:var(--gray)}
+.transfer-actions [aria-current] {background:var(--accent);color:var(--on-accent)}
+#transfer-play {width:38px;padding:0}
+#transfer-status {color:var(--gray);font-size:13px;margin-top:10px;min-height:1.6em}
+.transfer-scene {position:relative;container-type:inline-size;aspect-ratio:2.35;isolation:isolate}
+.transfer-mac,.transfer-phone {
+  position:absolute;top:50%;transform:translateY(-50%);background:#101115;
+  border:1px solid #767981;box-shadow:0 2cqw 3cqw -1.4cqw #0005;
+}
+.transfer-mac {left:3%;width:54%;padding:.9cqw;border-radius:2cqw 2cqw 0 0}
+.transfer-mac::after {
+  content:"";position:absolute;top:100%;left:-6%;width:112%;height:1.7cqw;
+  border-radius:0 0 4cqw 4cqw;background:linear-gradient(#dedfe1,#909398);
+}
+.transfer-screen {position:relative;overflow:hidden;border-radius:1.1cqw;aspect-ratio:1.63;background:linear-gradient(#0001,#0004),var(--wall) center/cover}
+.transfer-bar {display:flex;align-items:center;gap:4.8cqw;color:#232323;font-size:1.8cqw;background:#fffc;padding:.4cqw 1.5cqw;font-weight:600}
+.transfer-bar span {width:1.1cqw;aspect-ratio:1;border-radius:50%;background:#ff6159;box-shadow:1.6cqw 0 #ffbd2e,3.2cqw 0 #28c941}
+.transfer-phone {right:2%;width:20%;padding:.9cqw;border-radius:4cqw}
+.transfer-phone .transfer-screen {border-radius:3.1cqw;aspect-ratio:.49;background:var(--panel)}
+.transfer-phone .transfer-screen::before {content:"";position:absolute;left:34%;right:34%;height:1.5cqw;top:1cqw;background:#08090b;border-radius:2cqw}
+.transfer-items {position:absolute;inset:10% 0 0;display:flex;align-items:center;justify-content:center;gap:2.5cqw}
+.transfer-phone .transfer-items {flex-direction:column;inset:8% 0 2%}
+.transfer-tile {position:relative;display:grid;justify-items:center;gap:.9cqw;font-size:1.86cqw;font-weight:550}
+.transfer-mac .transfer-tile {color:white;text-shadow:0 1px 3px #000}
+.transfer-scene .paper,.transfer-scene .photo {font-size:2cqw}
+.transfer-scene .received::after {
+  content:"✓";position:absolute;top:-.9cqw;right:.5cqw;background:#127a54;color:white;border:1px solid white;
+  border-radius:50%;width:3.2cqw;line-height:3.2cqw;text-align:center;font-size:2cqw;text-shadow:none;
+}
+.transfer-link {position:absolute;left:61%;width:15%;top:50%;border-top:2px dashed var(--gray);color:var(--gray);text-align:center;font-size:3cqw}
+.transfer-link i {position:absolute;left:50%;top:2cqw;transform:translateX(-50%)}
+#transfer-parcel {position:absolute;inset:0;pointer-events:none}
+#transfer-parcel>* {position:absolute;left:30%;top:50%;animation:send-file 2.2s cubic-bezier(.42,0,.32,1) both}
+[data-direction=mac] #transfer-parcel>* {animation-direction:reverse}
+@keyframes send-file {
+  0%,100% {opacity:0}
+  0% {transform:translate(-50%,-50%) scale(.7)}
+  16%,83% {opacity:1}
+  50% {transform:translate(calc(30cqw - 50%),calc(-50% - 8cqw)) scale(1.28) rotate(6deg)}
+  100% {transform:translate(calc(58cqw - 50%),-50%) scale(.7)}
+}
+@media(max-width:1000px) {
+  #transfer {grid-template-columns:42% 1fr;gap:2%}
+  .transfer-actions button {padding:0 8px;font-size:13px}
+}
+@media(max-width:820px) {
+  #transfer {grid-template-columns:100%;gap:18px;padding:22px 4%;border-radius:16px;margin-top:16px}
+  .transfer-copy p {max-width:none;font-size:14px}
+  .transfer-actions {margin-top:14px;gap:5px}
+  .transfer-actions button {min-width:0;gap:3px;flex:1;padding:0 4px}
+  #transfer-play {flex:none}
+  #transfer-status {font-size:12px}
+  .transfer-tile {font-size:max(1.86cqw,8px)}
+}
+@media(max-width:440px) {
+  .transfer-tile>span:last-child {display:none}
+  .transfer-scene .paper,.transfer-scene .photo {font-size:2.6cqw}
+  .transfer-bar {font-size:2.5cqw}
+}
+@media(prefers-reduced-motion:reduce) {
+  #transfer-parcel>* {animation:none}
+}

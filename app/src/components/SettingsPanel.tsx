@@ -1,4 +1,5 @@
-import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer } from "lucide-react";
+import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer, ListChecks } from "lucide-react";
+import { EnvironmentPanel } from "./EnvironmentPanel";
 import "./settingsNav.css";
 import { WebAccountHelp } from "@/builtins/webaccounts/Help";
 import { Button, Input, Switch, isSelectPopupTarget } from "@/components/ui/controls";
@@ -98,6 +99,7 @@ const THEME_PRESETS: { name: string; theme: VisualThemePreset }[] = [
 
 const sections = {
   appearance: { title: "外观设置", label: "外观", icon: Palette },
+  environment: { title: "环境与权限", label: "环境检查", icon: ListChecks },
   entries: { title: "入口设置", label: "入口", icon: SquareMousePointer },
   widget: { title: "桌面小组件", label: "小组件", icon: LayoutGrid },
   webaccounts: { title: "网页账号", label: "网页账号", icon: KeyRound, glyph: "webaccounts" },
@@ -294,15 +296,23 @@ export function SettingsPanel({
   onClose,
   showWindowPin = true,
   accountRequest = 0,
+  initialSetup = false,
+  shortcutIssue,
+  retryShortcuts,
 }: {
   onClose: () => void;
   showWindowPin?: boolean;
   accountRequest?: number;
+  initialSetup?: boolean;
+  shortcutIssue?: string;
+  retryShortcuts?: () => void;
 }) {
   const config = useKeyboardStore((s) => s.config);
   const theme = useKeyboardStore((s) => s.theme);
   const shortcutLabels = getGlobalShortcutLabels();
-  const [activeSection, setActiveSection] = useState<SettingsSection>(accountRequest ? "webaccounts" : "appearance");
+  const [activeSection, setActiveSection] = useState<SettingsSection>(
+    accountRequest ? "webaccounts" : initialSetup && isMacPlatform() ? "environment" : "appearance",
+  );
   useEffect(() => {
     if (accountRequest) setActiveSection("webaccounts");
   }, [accountRequest]);
@@ -823,6 +833,7 @@ export function SettingsPanel({
       <aside className="dl-settings-nav" aria-label="设置分类">
         <h2>设置</h2>
         {(Object.keys(sections) as SettingsSection[]).map(id => {
+          if (id === "environment" && !isMacPlatform()) return null;
           const section = sections[id];
           const { label, icon: Icon } = section;
           return (
@@ -855,7 +866,9 @@ export function SettingsPanel({
         </header>
 
         <div ref={contentRef} className="motion-scroll-area" style={{ padding: 14, minHeight: 0 }}>
-          {activeSection === "appearance" ? (
+          {activeSection === "environment" ? (
+            <EnvironmentPanel onConfigureRemote={() => setActiveSection("codexRemote")} />
+          ) : activeSection === "appearance" ? (
             <>
               {status && <div role="status">{status}</div>}
               <div style={LABEL}>键盘皮肤</div>
@@ -1114,6 +1127,14 @@ export function SettingsPanel({
                 <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
                   {shortcutLabels.keyboard} 打开虚拟键盘。按 {shortcutLabels.search} 搜索工具、按键绑定和最近动作。
                 </div>
+                {shortcutIssue && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+                    <span role="alert" style={{ flex: 1, color: "var(--dl-danger)", fontSize: "var(--dl-font-size-sm)" }}>
+                      {shortcutIssue}
+                    </span>
+                    <Button type="button" density="compact" onClick={retryShortcuts}>重新注册</Button>
+                  </div>
+                )}
                 {isMacPlatform() && <>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
                     <strong>后台执行</strong>

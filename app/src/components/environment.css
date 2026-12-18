@@ -1,0 +1,13 @@
+.env-panel { display:grid; gap:10px; font-size:var(--dl-font-size-sm); color:var(--dl-text); line-height:1.55; }
+.env-top,.env-panel h3 { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.env-panel h3 { margin-top:6px; font-size:var(--dl-font-size); font-weight:600; }
+.env-panel .env-list { background:var(--dl-panel); border:1px solid var(--dl-border); border-radius:10px; }
+.env-row { display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:10px; padding:10px 12px; }
+.env-row + .env-row { border-top:1px solid var(--dl-border); }
+.env-row strong { font-weight:600; font-size:var(--dl-font-size); margin-right:8px; }
+.env-row span,.env-panel p,.env-row>svg { color:var(--dl-muted); }
+.env-panel p { font-size:var(--dl-font-size-sm); margin:0; line-height:1.6; }
+.env-row[data-state=ready]>svg { color:var(--dl-success); }
+.env-row[data-state=outdated]>svg { color:var(--dl-warning); }
+.env-panel [role=alert] { color:var(--dl-danger); overflow-wrap:anywhere; }
+.env-panel p .dl-button { color:var(--dl-focus); padding:0 4px; text-decoration:underline; }

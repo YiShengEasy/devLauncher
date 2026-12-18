@@ -17,7 +17,8 @@
   <link rel="stylesheet" href="./src/styles.css?v=9">
   <link rel="stylesheet" href="./src/desktop.css?v=8">
   <link rel="stylesheet" href="./src/remote.css?v=8">
-  <link rel="stylesheet" href="./src/launcher.css?v=8">
+  <link rel="stylesheet" href="./src/transfer.css?v=1">
+  <link rel="stylesheet" href="./src/launcher.css?v=9">
   <script defer src="./src/key-icons.js?v=8"></script>
   <script defer src="./src/keyboard.js?v=8"></script>
   <script defer src="./src/main.js?v=8"></script>
@@ -25,7 +26,8 @@
   <script defer src="./src/island.js?v=8"></script>
   <script defer src="./src/pairing.js?v=9"></script>
   <script defer src="./src/remote.js?v=8"></script>
-  <script defer src="./src/launcher.js?v=8"></script>
+  <script defer src="./src/transfer.js?v=1"></script>
+  <script defer src="./src/launcher.js?v=9"></script>
   <script defer src="./src/guide.js?v=8"></script>
 </head>
 <body id="top">
@@ -150,7 +152,7 @@
         <div class="remote-info">
           <div class="feature"><i data-icon="phone"></i>手机远程会话 · macOS</div>
           <h2>离开电脑，继续原来的对话</h2>
-          <p>手机扫码连接 Mac，在浏览器里打开 Codex 原始会话，查看之前的消息和命令输出，接着处理手头的任务。</p>
+          <p>手机扫码连接 Mac，在浏览器里继续 Codex 会话、查看命令输出，也能<a href="#transfer">在两台设备间互传文件 ↓</a>。</p>
           <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
             <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
           </div>
@@ -223,6 +225,30 @@
           <div class="phone-help"><a href="#pairing" class="back-to-pair">配对与权限 ↑</a><span id="phone-hint" role="status"></span><button id="phone-reset"></button></div>
         </div>
       </div>
+      <section id="transfer" aria-labelledby="transfer-title">
+        <div class="transfer-copy">
+          <div class="feature"><i data-icon="wifi"></i>文件互传 · 离线演示</div>
+          <h2 id="transfer-title">电脑和手机，双向传文件</h2>
+          <p>手机上取一份电脑里的方案，再把相册里的照片传回 Mac。</p>
+          <div class="transfer-actions">
+            <button id="send-pdf">Mac <i data-icon="arrow"></i> 手机</button>
+            <button id="send-photo">手机 <i data-icon="arrow"></i> Mac</button>
+            <button id="transfer-play" aria-label="播放双向互传演示" title="播放双向互传演示"><i data-icon="play"></i></button>
+          </div>
+          <div id="transfer-status" role="status">选择传送方向，或播放完整演示</div>
+        </div>
+        <div class="transfer-scene" aria-hidden="true">
+          <div class="transfer-mac"><div class="transfer-screen">
+            <div class="transfer-bar"><span></span>文件库</div>
+            <div class="transfer-items"></div>
+          </div></div>
+          <div class="transfer-link"><i data-icon="wifi"></i></div>
+          <div class="transfer-phone"><div class="transfer-screen">
+            <div class="transfer-items"></div>
+          </div></div>
+          <div id="transfer-parcel"></div>
+        </div>
+      </section>
     </section>
     <section class="wrap chapter" id="keyboard">
       <div class="scene-head" id="tools">
@@ -266,26 +292,43 @@
       </div>
     </section>
     <section class="wrap chapter" id="operations">
+      <div class="feature"><i data-icon="work"></i>项目工作台</div>
+      <h2>选好项目，一次启动整套开发环境</h2>
+      <p>把数据库、前端和接口编排成启动方案。点「准备环境」逐步启动，再在同一窗口查看服务、项目任务、配置和运行记录。</p>
       <div class="work-stage">
-        <div class="work-copy">
-          <div class="feature"><i data-icon="work"></i>项目工作台</div>
-          <h2>每个服务的状态，一目了然</h2>
-          <p>启动项目时自动复用已运行的服务。遇到故障，工作台会标出失败的步骤，保留日志供你复查。</p>
-          <div id="cases" role="group" aria-label="切换排障示例">
-              <button aria-pressed="true" data-case="商城前后端">商城前后端<small>端口占用</small></button>
-              <button aria-pressed="false" data-case="管理后台">管理后台<small>缺少依赖</small></button>
-              <button aria-pressed="false" data-case="组件库">组件库<small>版本不匹配</small></button>
-            </div>
+        <div class="work-title"><span class="traffic"></span>项目工作台<small>离线演示</small></div>
+        <div id="cases" role="group" aria-label="切换演示项目">
+          <button data-case="商城前后端">商城前后端<small></small></button>
+          <button data-case="管理后台">管理后台<small></small></button>
+          <button data-case="组件库">组件库<small></small></button>
         </div>
-        <div class="console-stage">
-          <div class="console">
-            <div class="line"><span class="traffic"></span><strong id="project">商城前后端</strong><span>本地环境</span></div>
-            <div id="services"></div>
-            <div class="line"><samp role="status" id="log"></samp><button id="retry"></button></div>
+        <div class="console">
+          <div class="work-actions">
+            <div><strong id="project"></strong><small id="work-state"></small></div>
+            <label><span id="plan-label">启动方案</span><select id="work-plan">
+              <option value="full">完整环境</option><option value="lite">仅前端</option>
+            </select></label>
+            <button id="retry"></button>
+            <button id="work-stop" hidden>停止</button>
           </div>
-          <div class="case-notes"><strong id="case-title"></strong><span id="case-detail"></span></div>
+          <div class="work-steps" role="group" aria-label="项目视图">
+            <button data-view-key="services"><i data-icon="activity"></i>服务</button>
+            <button data-view-key="tasks"><i data-icon="list"></i>项目任务</button>
+            <button data-view-key="files"><i data-icon="folder"></i>文件与配置</button>
+            <button data-view-key="steps"><i data-icon="play"></i>启动步骤</button>
+          </div>
+          <div id="project-view" hidden></div>
+          <div id="services"></div>
+          <div class="work-dock">
+            <button id="work-terminal"><i data-icon="terminal"></i>运行终端</button>
+            <button id="work-history"><i data-icon="clock"></i>运行历史</button>
+            <button id="work-fail">模拟启动失败</button>
+          </div>
+          <samp id="log" role="status"></samp>
+          <div id="work-records" hidden></div>
         </div>
       </div>
+      <div class="case-notes"><strong id="case-title"></strong><span id="case-detail"></span></div>
     </section>
     <section class="closing" id="downloads">
       <img src="./public/devlauncher-icon.png" alt="" width="58" height="58">

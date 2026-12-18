@@ -72,9 +72,15 @@ pub fn open_macos_permission_settings(permission: String) -> Result<(), String> 
             "screenRecording" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
             }
+            "accessibility" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            }
+            "input" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+            }
             _ => return Err(format!("unsupported macOS permission: {permission}")),
         };
-        Command::new("open")
+        Command::new("/usr/bin/open")
             .arg(pane)
             .spawn()
             .map_err(|e| e.to_string())?;

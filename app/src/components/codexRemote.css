@@ -31,6 +31,14 @@
 .cr-top, .cr-row, .cr-check { display: flex; align-items: center; gap: 8px; }
 .cr-top { justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--cr-line); }
 .cr-background, .cr-service-actions { display: grid; gap: 6px; }
+.codex-remote > .cr-checks {
+  border: 1px solid var(--cr-line);
+  padding: 9px 12px;
+  border-radius: var(--dl-radius);
+  background: var(--dl-panel);
+}
+.cr-checks > summary { color: var(--dl-text); font-weight: 600; }
+.cr-start { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .cr-background .cr-top > div:first-child { min-width: 0; }
 .cr-service-actions { flex-shrink: 0; }
 .cr-tunnel { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
@@ -72,3 +80,5 @@
 .cr-files button { flex-shrink: 0; }
 .cr-files footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--cr-line); padding-top: 14px; }
 .cr-files footer [data-variant=danger] { margin-right: auto; }
+.cr-requirements { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--cr-line); border-radius: var(--dl-radius); background: var(--dl-panel); }
+.cr-requirements > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }

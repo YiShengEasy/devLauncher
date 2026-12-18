@@ -52,8 +52,8 @@
 .shot-color[aria-pressed="true"] span { outline: 2px solid var(--dl-text); outline-offset: 1px; }
 .shot-stroke { width: 16px; border-radius: 3px; background: currentColor; }
 
-@media (max-width: 1000px) {
-  .shot-toolbar { max-width: min(560px, 100vw - 16px); }
+@media (max-width: 1160px) {
+  .shot-toolbar { max-width: min(584px, 100vw - 16px); }
   .shot-rows { flex-direction: column; }
   .shot-row + .shot-row { border: 0; padding: 4px 0 0; border-top: 1px solid var(--dl-border); }
 }
@@ -63,7 +63,8 @@
   .shot-row { display: contents; }
   .shot-group { gap: 0; }
   .shot-group + .shot-group { padding: 0; border: 0; }
-  .shot-group button:not(.shot-confirm):not(.shot-color) { padding: 0 5px; }
+  .shot-group button:not(.shot-confirm):not(.shot-color) { padding: 0 4px; }
+  .shot-stage svg { display: none; }
 }
 
 .shot-text-input {

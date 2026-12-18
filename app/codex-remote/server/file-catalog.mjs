@@ -14,7 +14,7 @@ const sections = new Map([['recent', ''], ['favorite', 'favorite'], ['temporary'
 const types = {
   文档: 'pdf txt doc docx ppt pptx md rtf pages odt',
   表格: 'xls xlsx csv numbers tsv ods',
-  图片: 'png jpg jpeg webp heic avif tif gif bmp svg',
+  图片: 'png jpg jpeg webp heic heif avif tif gif bmp svg',
   视频: 'mp4 mov mkv avi webm m4v',
   音频: 'mp3 wav aac flac m4a',
   压缩包: 'zip tar gz rar 7z dmg apk pkg jar',
@@ -136,14 +136,19 @@ async function inboxFiles(dir) {
   return files.sort((a, b) => b.time - a.time || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
-function* recent(db, uploads, offset, indexed, inbox) {
+// Reserved by FileTransfers. The Mac checks this only at first import.
+export const stagedScreenshot = /^手机截图-\d{8}-\d{6}-[a-f0-9]{12}\.(?:png|jpe?g|webp|heic|heif)$/
+
+function* merged(db, uploads, offset, indexed, inbox, section) {
   // Only supplement the index. A row marked private or missing must never
   // reappear via the inbox, and indexed files keep their project metadata.
-  const extra = uploads.filter(item => indexed(item.path) === 0)
-  if (!extra.length) return yield* library(db, '', offset, inbox, true)
+  const ignored = section === 'temporary' && db?.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ignored'").get()
+    ? db.prepare('SELECT 1 FROM ignored WHERE path=?') : null
+  const extra = uploads.filter(item => indexed(item.path) === 0 && !ignored?.get(item.path))
+  if (!extra.length) return yield* library(db, section, offset, inbox, true)
   let i = 0
   let cursor = 0
-  for (const row of library(db, '', 0, inbox, true)) {
+  for (const row of library(db, section, 0, inbox, true)) {
     while (row && i < extra.length && extra[i].time >= row.time) {
       const file = extra[i++]
       if (cursor++ >= offset) yield file
@@ -227,12 +232,13 @@ export class FileCatalog {
     const inbox = files.upload === true && !device.readOnly && inboxPath
     if (view !== 'folders') check(files.library === true, '未授权文件库', 403)
     const searchRoots = view === 'folders' && !folder && (query.trim() || kind)
-    const uploads = inbox && (view === 'recent' || searchRoots) ? await inboxFiles(inbox) : []
+    const uploads = inbox && (view === 'recent' || view === 'temporary' || searchRoots) ? await inboxFiles(inbox) : []
     check(this.#access(device) === state, missing, 404)
-    if (view === 'recent' && uploads.length) {
+    if ((view === 'recent' || view === 'temporary') && uploads.length) {
       return withIndex(this.db, db => {
         const indexed = lookup(db)
-        return select(recent(db, uploads, offset, indexed, inbox), criteria, indexed, remember)
+        const pending = view === 'temporary' ? uploads.filter(item => stagedScreenshot.test(basename(item.path))) : uploads
+        return select(merged(db, pending, offset, indexed, inbox, sections.get(view)), criteria, indexed, remember)
       })
     }
     if (view !== 'folders') {

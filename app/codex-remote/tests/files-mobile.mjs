@@ -31,6 +31,9 @@ const folder = { ...fixture("项目资料", "目录", ""), folder: true };
 const nested = fixture("只在子目录.txt", "文档", "子目录内容");
 const picked = Buffer.alloc(550000, 71);
 const parts = [];
+const lastChunk = Promise.withResolvers();
+const staged = [];
+const imageParts = [];
 let uploaded;
 const errors = [];
 const requests = [];
@@ -60,7 +63,7 @@ try {
     if (op === "files") {
       requests.push(params);
       const views = {
-        recent: uploaded ? [uploaded, a, b, c] : [a, b, c], favorite: [b], temporary: [], archive: [a],
+        recent: uploaded ? [uploaded, a, b, c] : [a, b, c], favorite: [b], temporary: staged, archive: [a],
         folders: params.folder === folder.ref ? [nested] : [folder],
       };
       if (params.query === "错误") return route.fulfill({ status: 403, json: { error: "此文件夹不可用" } });
@@ -77,23 +80,38 @@ try {
     }
     assert.equal(op, "upload");
     assert(state.files.upload);
-    const { name, size, offset, data } = req.postDataJSON();
+    const { name, size, offset, data, temporary } = req.postDataJSON();
     assert.equal(req.method(), "POST");
+    if (temporary === true) {
+      assert(state.files.library);
+      assert.equal(offset, Buffer.concat(imageParts).length);
+      imageParts.push(Buffer.from(data, "base64"));
+      const end = offset + imageParts.at(-1).length;
+      const saved = "手机截图-" + (staged.length + 1) + "." + name.split(".").at(-1).toLowerCase();
+      if (end === size) staged.unshift(fixture(saved, "图片", Buffer.concat(imageParts.splice(0)), ""));
+      return route.fulfill({ json: { token: "i".repeat(43), offset: end, done: end === size, name: saved } });
+    }
+    assert.equal(temporary, undefined);
     assert.equal(name, "手机资料.txt");
     assert.equal(size, picked.length);
     assert.equal(offset, Buffer.concat(parts).length);
     parts.push(Buffer.from(data, "base64"));
     const end = offset + parts.at(-1).length;
-    if (end === size) uploaded = { ...fixture(name, "文档", picked, ""), inbox: true };
+    if (end === size) {
+      // Hold the final receipt until the test has left the file page and reopened the panel.
+      await lastChunk.promise;
+      uploaded = { ...fixture(name, "文档", picked, ""), inbox: true };
+    }
     return route.fulfill({ json: { token: "k".repeat(43), offset: end, done: end === size } });
   });
 
   const button = name => page.getByRole("button", { name, exact: true });
+  const upload = button("传到 Mac");
   const label = name => page.getByText(name, { exact: true });
   const search = page.getByRole("searchbox");
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
   const fits = async () => assert.deepEqual(await page.evaluate(() =>
-    [...document.querySelectorAll("body, header, main, nav, .file-library, .files-toolbar, .files-selection, .ant-drawer-body")]
+    [...document.querySelectorAll("body, header, main, nav, dialog, .file-library, .files-toolbar, .files-selection, .ant-drawer-body")]
       .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)), []);
   const fetchDownload = async trigger => {
     const [dl] = await Promise.all([page.waitForEvent("download"), trigger.click()]);
@@ -102,6 +120,7 @@ try {
   await page.goto(origin);
   await button("文件").click();
   await label(a.name).waitFor();
+  assert.equal(await upload.count(), 0);
   assert.equal(await page.locator("input[type=file]").count(), 0);
   await button("加载更多").click();
   await label(c.name).waitFor();
@@ -125,6 +144,8 @@ try {
   assert(zip.data.includes(Buffer.from(a.name)) && zip.data.includes(Buffer.from(b.name)));
   await label("暂存").click();
   await label("暂无文件").waitFor();
+  assert.equal(await button("粘贴截图").count(), 0);
+  assert.equal(await button("从相册选图").count(), 0);
   await label("收藏").click();
   await label(b.name).waitFor();
   await label("归档").click();
@@ -151,27 +172,100 @@ try {
   await label("此文件夹不可用").waitFor();
   state.files = { ...state.files, version: "2", upload: true };
   await refresh();
-  await button("上传到 Mac").waitFor();
+  await upload.click();
+  await button("选择文件").waitFor();
   await fits();
-  await page.locator("input[type=file]").setInputFiles({ name: "手机资料.txt", mimeType: "text/plain", buffer: picked });
-  await page.getByText(/已上传至 Mac/).waitFor();
+  const [picker] = await Promise.all([page.waitForEvent("filechooser"), button("选择文件").click()]);
+  const finalRequest = page.waitForRequest(req => req.url() === origin + "/api/upload" && req.postDataJSON().offset > 0);
+  await picker.setFiles({ name: "手机资料.txt", mimeType: "text/plain", buffer: picked });
+  await finalRequest;
+  await button("收起").click();
+  await button("项目").click();
+  await label("全部项目 · 0").waitFor();
+  await upload.filter({ hasText: "95" }).waitFor();
+  await upload.click();
+  await button("收起").waitFor();
+  await fits();
+  lastChunk.resolve();
+  await label("已存入收件夹").waitFor();
+  await button("完成").click();
+  assert.equal(parts.length, 2);
   assert(Buffer.concat(parts).equals(picked));
+  await button("文件").click();
   await label("手机资料.txt").waitFor();
   await search.fill("手机资料");
-  await label("收件夹").waitFor();
+  await page.locator(".file-library").getByText("收件夹", { exact: true }).waitFor();
   assert.equal(requests.at(-1).view, "recent");
   assert.equal(requests.at(-1).query, "手机资料");
   await fits();
+  await page.evaluate(() => {
+    window.reads = 0;
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async read() {
+        if (++window.reads === 1) throw new DOMException("denied", "NotAllowedError");
+        return [{ types: ["text/plain", "image/png"], async getType(type) {
+          if (type !== "image/png") throw new Error("Unexpected clipboard format");
+          return new Blob(["screenshot"], { type });
+        } }];
+      },
+    } });
+  });
+  await label("暂存").click();
+  await label("暂无文件").waitFor();
+  await search.fill("截图");
+  await label("没有匹配的文件").waitFor();
+  await upload.click();
+  await button("粘贴截图").waitFor();
+  await fits();
+  assert.equal(await page.evaluate(() => window.reads), 0);
+  await button("粘贴截图").click();
+  await page.getByText(/无法读取剪贴板/).waitFor();
+  assert.equal(staged.length, 0);
+  await button("返回").click();
+  await button("粘贴截图").click();
+  await label("已存入暂存区").waitFor();
+  assert.equal(bytes.get(staged[0].ref).toString(), "screenshot");
+  await page.getByRole("dialog").getByText("手机截图-1.png").waitFor();
+  await button("继续上传").click();
+  const [album] = await Promise.all([page.waitForEvent("filechooser"), button("从相册选图").click()]);
+  await album.setFiles([
+    { name: "截图.JPG", mimeType: "image/jpeg", buffer: picked },
+    { name: "第二张.png", mimeType: "image/png", buffer: Buffer.from("another") },
+  ]);
+  await label("已存入暂存区").waitFor();
+  assert.deepEqual(await page.locator(".upload-results li").allTextContents(), ["手机截图-2.jpg", "手机截图-3.png"]);
+  await button("完成").click();
+  await label("手机截图-2.jpg").waitFor();
+  await label("手机截图-3.png").waitFor();
+  assert(bytes.get(staged[1].ref).equals(picked));
+  assert.equal(await page.evaluate(() => window.reads), 2);
+  assert.equal(await search.inputValue(), "截图");
+  assert.equal(requests.at(-1).query, "截图");
+  assert.equal(requests.at(-1).view, "temporary");
+  await fits();
+  await label("最近").click();
   await search.fill("");
   await label(a.name).click();
   await button("下载原件").waitFor();
   delete state.files;
   await refresh();
+  await button("下载原件").waitFor({ state: "hidden" });
   await button("文件").waitFor({ state: "hidden" });
-  assert.equal(await button("下载原件").count(), 0);
   assert.equal(await label(a.name).count(), 0);
+  assert.equal(await upload.count(), 0);
+  state.files = { version: "3", upload: true, library: false, folders: false };
+  await refresh();
+  await upload.click();
+  await button("选择文件").waitFor();
+  assert.equal(await button("粘贴截图").count(), 0);
+  assert.equal(await button("从相册选图").count(), 0);
+  delete state.files;
+  await refresh();
+  await button("选择文件").waitFor({ state: "hidden" });
+  assert.equal(await upload.count(), 0);
   assert.deepEqual(errors, []);
-  console.log("Files mobile passed · search, type, pages, folders, text preview, downloads, ZIP, upload and revocation");
+  console.log("Files mobile passed · search, preview, downloads, ZIP, cross-tab upload, screenshot staging, grants and revocation");
 } finally {
+  lastChunk.resolve();
   await browser.close();
 }

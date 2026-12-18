@@ -34,8 +34,12 @@ try {
     const shot = window.shot = {
       calls: [], images: [], workflow: null, failCopy: false, failRecorder: false,
       emit(event, payload) {
+        if (event === "screenshot-ready" || event === "screenshot-error") {
+          shot.pending = { payload, failed: event === "screenshot-error" };
+          payload = null;
+        }
         const id = listeners.get(event);
-        callbacks.get(id)({ event, id, payload });
+        if (id) callbacks.get(id)({ event, id, payload });
       },
       ready() {
         const picture = document.createElement("canvas");
@@ -56,6 +60,8 @@ try {
         shot.emit("screenshot-ready", picture.toDataURL().split(",")[1]);
       },
     };
+    // Simulate the native frame arriving before the lazy screenshot view mounts.
+    if (location.search === "?view=screenshot") shot.ready();
     Object.defineProperty(navigator, "clipboard", { value: undefined });
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
@@ -81,6 +87,11 @@ try {
           case "plugin:window|hide":
           case "plugin:window|show":
           case "plugin:window|set_focus": return;
+          case "get_pending_screenshot": {
+            const frame = shot.pending;
+            shot.pending = null;
+            return frame;
+          }
           case "get_active_screenshot_workflow_request": return shot.workflow;
           case "cancel_screenshot_workflow_capture":
             shot.cancelled = args.requestId;
@@ -112,6 +123,7 @@ try {
           }
           case "translate_text": return { targetText: "测试" };
           case "complete_screenshot_workflow_capture":
+          case "hub_stage_screenshot":
           case "screenshot_write_file":
           case "set_clipboard_image": {
             if (cmd === "set_clipboard_image" && shot.failCopy) throw new Error("mock clipboard unavailable");
@@ -166,8 +178,8 @@ try {
   };
   await page.goto(origin + "/index.html?view=screenshot");
   await page.waitForFunction(() => window.shot.subscribed);
-  await page.evaluate(() => window.shot.ready());
   await recorder.waitFor();
+  assert.equal(await page.evaluate(() => window.shot.pending), null);
   await preview("initial");
   await page.mouse.move(266, 152);
   await preview("loupe");
@@ -180,6 +192,8 @@ try {
   await recorder.waitFor();
   await drag(170, 120, 570, 380);
   await toolbar.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await toolbar.waitFor();
   await key("r");
   await drag(250, 180, 395, 270);
   await checkControls();
@@ -189,12 +203,16 @@ try {
   assert.deepEqual(copied, { cmd: "set_clipboard_image", width: 800, height: 520, firstRed: 158,
     path: "", request: "", copied: null });
   await toolbar.waitFor();
+  await page.getByRole("button", { name: "暂存", exact: true }).click();
+  assert.deepEqual(await image(2), { ...copied, cmd: "hub_stage_screenshot" });
+  await page.getByText(/已放入文件库暂存区/).waitFor();
+  await toolbar.waitFor();
   await page.getByRole("button", { name: "重选", exact: true }).click();
   await page.getByText("返回选区", { exact: false }).waitFor();
   await key("Escape");
   await toolbar.waitFor();
   await key("Control+s");
-  assert.deepEqual(await image(2), { ...copied, cmd: "screenshot_write_file", path: "/mock/screenshot.png" });
+  assert.deepEqual(await image(3), { ...copied, cmd: "screenshot_write_file", path: "/mock/screenshot.png" });
   await toolbar.waitFor();
   await key("d");
   await drag(150, 100, 570, 400);
@@ -204,7 +222,7 @@ try {
   await key("ArrowRight");
   await key("Shift+ArrowDown");
   await key("Control+c");
-  assert.deepEqual(await image(3), { ...copied, width: 960, height: 770, firstRed: 197 });
+  assert.deepEqual(await image(4), { ...copied, width: 960, height: 770, firstRed: 197 });
   await toolbar.waitFor();
   await key("Meta+z");
   await page.evaluate(() => { window.shot.failCopy = true; });
@@ -213,7 +231,7 @@ try {
   await toolbar.waitFor();
   await page.evaluate(() => { window.shot.failCopy = false; });
   await key("Enter");
-  assert.equal((await image(4)).firstRed, -1);
+  assert.equal((await image(5)).firstRed, -1);
   await page.locator(".shot-toolbar").waitFor({ state: "detached" });
   await testScreenshotReport({ page, drag, key });
   await page.setViewportSize({ width: 620, height: 450 });
@@ -227,6 +245,7 @@ try {
   await key("f");
   await toolbar.waitFor();
   await preview("workflow-compact");
+  assert.equal(await toolbar.getByText("暂存").count(), 0);
   await checkControls();
   const grip = toolbar.locator(".shot-grip");
   const start = await grip.boundingBox();
@@ -235,7 +254,7 @@ try {
   await grip.dblclick();
   assert.equal((await grip.boundingBox()).y, start.y);
   await page.getByRole("button", { name: "完成", exact: true }).click();
-  assert.deepEqual(await image(5), { cmd: "complete_screenshot_workflow_capture", width: 1240, height: 900,
+  assert.deepEqual(await image(6), { cmd: "complete_screenshot_workflow_capture", width: 1240, height: 900,
     request: "wf", copied: false, path: "", firstRed: -1 });
   await page.locator(".shot-toolbar").waitFor({ state: "detached" });
   await page.evaluate(() => {
@@ -274,21 +293,21 @@ try {
   await drag(250, 220, 270, 220);
   await preview("selected");
   await key("Meta+c");
-  assert.deepEqual(await image(6), { ...copied, firstRed: 198 });
+  assert.deepEqual(await image(7), { ...copied, firstRed: 198 });
   await toolbar.waitFor();
   await key("ArrowRight");
   await page.getByTitle(/线宽 2/).click();
   await key("Control+c");
-  assert.deepEqual(await image(7), { ...copied, firstRed: 197 });
+  assert.deepEqual(await image(8), { ...copied, firstRed: 197 });
   await toolbar.waitFor();
   await key("Backspace");
   await key("Control+c");
-  assert.equal((await image(8)).firstRed, -1);
+  assert.equal((await image(9)).firstRed, -1);
   await toolbar.waitFor();
   await page.getByTitle(/撤销标注/).click();
   await key("Meta+Shift+z");
   await key("Control+c");
-  assert.equal((await image(9)).firstRed, -1);
+  assert.equal((await image(10)).firstRed, -1);
   await toolbar.waitFor();
   await key("Meta+z");
   await key("t");
@@ -322,7 +341,7 @@ try {
   await key("Meta+z");
   await page.getByTitle(/重做标注/).click();
   await key("Enter");
-  assert.equal((await image(10)).firstRed, 197);
+  assert.equal((await image(11)).firstRed, 197);
   await page.locator(".shot-toolbar").waitFor({ state: "detached" });
   await page.evaluate(() => { window.shot.pattern = true; window.shot.ready(); });
   await recorder.waitFor();

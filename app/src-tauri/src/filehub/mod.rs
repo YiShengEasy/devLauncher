@@ -374,6 +374,52 @@ fn import_clipboard(
     }
 }
 
+fn stage_screenshot(h: &Hub, db: &Connection, data: &str) -> Res<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Write;
+    let bytes = STANDARD.decode(data).map_err(|_| "截图数据无效")?;
+    let image =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+    image.into_dimensions().map_err(|_| "截图格式无效")?;
+    let _guard = h.writes.lock().unwrap();
+    let dir = PathBuf::from(h.settings(db)?.root).join("Temporary");
+    fs::create_dir_all(&dir)?;
+    if !fs::symlink_metadata(&dir)?.is_dir() {
+        return Err("暂存目录不可用".into());
+    }
+    let mut png = tempfile::Builder::new()
+        .prefix(&format!(
+            "截图-{}-",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ))
+        .suffix(".png")
+        .tempfile_in(dir.canonicalize()?)?;
+    png.write_all(&bytes)?;
+    png.as_file().sync_all()?;
+    let tx = db.unchecked_transaction()?;
+    let (mut file, _) = store::record(&tx, png.path(), "截图", "", "")?;
+    file.temporary = true;
+    store::save(&tx, &file)?;
+    // Keep the PNG only if its library record can be committed.
+    let (_, path) = png.keep()?;
+    if let Err(error) = tx.commit() {
+        let _ = fs::remove_file(path);
+        return Err(error.into());
+    }
+    let _ = h.send(Job::Index);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hub_stage_screenshot(window: WebviewWindow, data: String) -> Result<(), String> {
+    run(&window, &["screenshot"], move |h, db| {
+        stage_screenshot(&h, &db, &data)
+    })
+    .await?;
+    changed(window.app_handle());
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn hub_import_clipboard(window: WebviewWindow, id: String) -> Result<Imported, String> {
     let clipboard = window.clone();

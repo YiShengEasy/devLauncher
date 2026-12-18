@@ -24,6 +24,7 @@ const codexChat = session("home", "优化手机端任务列表的加载速度", 
 const workChat = session("wb:notes", "整理产品周会纪要与跟进事项", "completed", work[0], 3);
 const state = {
   host: "MacBook Pro", identity: "local-test", canReadQuota: true, mode: "shared", readOnly: false, projects,
+  transport: "lan", files: { version: "1", library: true, folders: false, upload: true },
   requests: [{ id: "approve", threadId: "review", title: "批准运行测试", kind: "approval", detail: "npm test" }],
   models: [{ name: "GPT-5.4", id: "sample", efforts: ["low", "medium", "high"] }],
   threads: [
@@ -74,6 +75,7 @@ async function exercise(browser, width, height) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   let paired = false;
+  let receipt;
   await context.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -92,6 +94,15 @@ async function exercise(browser, width, height) {
     }
     if (!paired) return route.fulfill({ status: 401, json: { error: "请重新配对" } });
     if (url.pathname === "/api/state") return route.fulfill({ json: state });
+    if (url.pathname === "/api/ping") return route.fulfill({ json: { route: state.transport } });
+    if (url.pathname === "/api/upload") {
+      const { name, size, temporary, data } = req.postDataJSON();
+      assert.equal(name, "验收记录.pdf");
+      assert.equal(temporary, undefined);
+      assert.equal(Buffer.from(data, "base64").toString(), "mobile-test");
+      await receipt.promise;
+      return route.fulfill({ json: { done: true, offset: size } });
+    }
     if (url.pathname === "/api/quota") return route.fulfill({ json: { windows: [
       ...(width === 390 ? [] : [{ minutes: 300, remaining: 8, resetAt: Date.now() + 3600000 }]),
       { minutes: 10080, remaining: 37, resetAt: Date.now() + 86400000 },
@@ -111,12 +122,13 @@ async function exercise(browser, width, height) {
   const visit = name => page.getByRole("button", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") }).tap();
   const check = async name => {
     const key = "layout-" + width + "-" + name;
+    if (!name.endsWith("-sheet")) assert.equal(await button("传到 Mac").count(), paired ? 1 : 0, key);
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     if (shots) await page.screenshot({ path: resolve(shots, key + ".png"), animations: "disabled" });
     // Code blocks can scroll horizontally inside the conversation. The page,
     // message list, input controls and navigation must stay inside the viewport.
     const overflow = await page.evaluate(() => [...document.querySelectorAll(
-      "html, body, main, header, nav, footer, .screen, .composer, .toolbar, .thread, .project-main",
+      "html, body, main, header, nav, footer, dialog, .top, .screen, .composer, .toolbar, .thread, .project-main",
     )].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => [el.tagName, el.className, el.scrollWidth, el.clientWidth]));
     assert.deepEqual(overflow, [], key);
     assert.deepEqual(errors, [], key);
@@ -132,6 +144,20 @@ async function exercise(browser, width, height) {
       assert.match(await page.locator(".quota-summary").innerText(), width === 390 ? /7 天剩余 37%/ : /5 小时剩余 8%/);
     } else assert.equal(await page.locator(".quota-summary").count(), 0);
     await check(name);
+    await button("传到 Mac").tap();
+    await button("粘贴截图").waitFor();
+    await check(name + "-sheet");
+    receipt = Promise.withResolvers();
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), button("选择文件").tap()]);
+    await picker.setFiles({ name: "验收记录.pdf", mimeType: "application/pdf", buffer: Buffer.from("mobile-test") });
+    await button("收起").tap();
+    receipt.resolve();
+    await page.locator(".upload-toast").tap();
+    await text("已存入收件夹").waitFor();
+    await text("验收记录.pdf").waitFor();
+    await button("完成").tap();
+    assert.equal(await composer.inputValue(), "能把这几项整理成清单吗？");
+    assert.equal(await page.locator(".composer .files").count(), 0);
     await page.setViewportSize({ width, height: 350 });
     await button("发送").tap({ trial: true });
     await check(name + "-keyboard");

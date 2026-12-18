@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { FileCatalog, isSensitiveFile } from '../server/file-catalog.mjs'
+import { FileTransfers } from '../server/file-transfers.mjs'
 
 function fixture(t) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'mobile-files-')))
@@ -233,4 +234,52 @@ test('Mac indexing cannot share inbox files through library-only grants', async 
   assert.deepEqual((await list()).items.map(item => item.name), ['普通资料.pdf'])
   assert.deepEqual((await list({ view: 'favorite' })).items, [])
   await assert.rejects(read(hit.ref), { status: 404 })
+})
+
+test('staged phone images appear immediately, survive indexing once and respect tray removal', async t => {
+  const { inbox, index, list, db, device } = fixture(t)
+  const transfers = new FileTransfers({ inbox, db: index })
+  t.after(() => transfers.close())
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+  const upload = (props = {}) => transfers.upload(device, {
+    temporary: true, name: '截图.PNG', size: Buffer.from(png, 'base64').length, offset: 0, data: png, ...props,
+  }, () => {})
+  const tray = async () => (await list({ view: 'temporary' })).items
+  device.files.library = false
+  assert.throws(() => upload(), { status: 403 })
+  device.files.library = true
+  assert.throws(() => upload({ name: 'notes.pdf' }), { status: 400 })
+  assert(upload({ temporary: false }).done)
+  assert.equal((await tray()).length, 0)
+  const first = upload(), second = upload()
+  assert(first.done && second.done)
+  const items = await tray()
+  assert.equal(items.length, 2)
+  assert.deepEqual(items.map(item => item.name).sort(), [first.name, second.name].sort())
+  assert.notEqual(items[0].name, items[1].name)
+  const name = items[0].name
+  assert.match(name, /^手机截图-\d{8}-\d{6}-[a-f0-9]{12}\.png$/)
+  const path = join(inbox, name)
+  const meta = { id: 1, name, path, sensitive: false, temporary: true }
+  db.prepare('INSERT INTO files VALUES(?,?,?)').run(1, path, JSON.stringify(meta))
+  assert.equal((await tray()).length, 2)
+  device.files.upload = false
+  assert.equal((await tray()).length, 0)
+  device.files.upload = true
+  db.prepare('UPDATE files SET meta=?').run(JSON.stringify({ ...meta, temporary: false }))
+  assert.deepEqual((await tray()).map(i => i.name), [items[1].name])
+  db.exec('CREATE TABLE ignored(path TEXT PRIMARY KEY); INSERT INTO ignored SELECT path FROM files; DELETE FROM files')
+  assert.equal((await tray()).length, 1)
+})
+
+test('an upload cannot switch into screenshot staging between chunks', t => {
+  const { inbox, index, device } = fixture(t)
+  const transfers = new FileTransfers({ inbox, db: index })
+  t.after(() => transfers.close())
+  const chunk = 512 * 1024
+  const base = { name: '截图.png', size: chunk + 1 }
+  const { token } = transfers.upload(device, { ...base, offset: 0, data: Buffer.alloc(chunk).toString('base64') }, () => {})
+  const last = { ...base, token, offset: chunk, data: 'AA==' }
+  assert.throws(() => transfers.upload(device, { ...last, temporary: true }, () => {}), { status: 409 })
+  assert(transfers.upload(device, last, () => {}).done)
 })

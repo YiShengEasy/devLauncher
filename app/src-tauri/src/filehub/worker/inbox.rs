@@ -1,5 +1,12 @@
 use super::*;
+use std::sync::LazyLock;
 use std::time::SystemTime;
+
+// FileTransfers reserves this name for an explicit phone screenshot upload.
+static STAGED_SCREENSHOT: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"^手机截图-[0-9]{8}-[0-9]{6}-[a-f0-9]{12}\.(?:png|jpe?g|webp|heic|heif)$")
+        .unwrap()
+});
 
 pub(in crate::filehub) struct Inbox {
     path: PathBuf,
@@ -100,7 +107,20 @@ pub(in crate::filehub) fn sync_inbox(h: &Hub, db: &Connection, force: bool) -> R
         if ignored(&tx, &path)? || store::safe_path(&path).as_ref().ok() != Some(&path) {
             continue;
         }
-        added |= store::record(&tx, &path, "手机上传", "", "")?.1;
+        // Only the first import sets temporary. Refreshes must respect removal
+        // from the tray, archiving and user edits, even if the file changes.
+        let stage = STAGED_SCREENSHOT.is_match(&entry.file_name().to_string_lossy())
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM files WHERE path=?)",
+                [store::display(&path)?],
+                |row| row.get::<_, bool>(0),
+            )?;
+        let (mut file, changed) = store::record(&tx, &path, "手机上传", "", "")?;
+        if stage {
+            file.temporary = true;
+            store::save(&tx, &file)?;
+        }
+        added |= changed;
     }
     tx.commit()?;
     *scanned = stamp;

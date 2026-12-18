@@ -13,6 +13,7 @@ import { Badge, Button, Input, Spin, Switch, Tabs, Tag } from "antd";
 import { MobileTheme } from "./MobileTheme";
 import { Quota, useQuota } from "./Quota";
 import { Files } from "./Files";
+import { QuickUpload, UploadButton } from "./QuickUpload";
 import { ConnectionBadge } from "./ConnectionBadge";
 import "./mobile.css";
 
@@ -130,7 +131,9 @@ function Workspace({ exit, identity }: { exit: () => void; identity?: string }) 
     <Spin size="large" spinning={!error} />
     {error ? <><Notice text={error} /><Button disabled={refreshing} onClick={refresh}>重新连接</Button></> : "正在连接…"}
   </div>;
-  return <Dashboard key={state.identity} {...snapshot} state={state} exit={exit} />;
+  return <QuickUpload key={state.identity} state={state} offline={!!error}>
+    <Dashboard {...snapshot} state={state} exit={exit} />
+  </QuickUpload>;
 }
 
 function Dashboard({ state: snapshot, error, refresh, refreshing, revision, refreshEpoch, exit }: ReturnType<typeof useSnapshot> & {
@@ -213,7 +216,7 @@ function Dashboard({ state: snapshot, error, refresh, refreshing, revision, refr
     .sort((a, b) => priority(a.status) - priority(b.status) || b.updatedAt - a.updatedAt), [state, cwd, prompts]);
   if (threadId || (create && (guest || cwd))) return <Chat key={page.chatKey ?? threadId} threadId={threadId} cwd={cwd}
     quota={<Quota windows={quota} compact />}
-    connection={<ConnectionBadge offline={!!error} chat />}
+    connection={<ConnectionBadge offline={!!error} chat />} uploadButton={<UploadButton />}
     state={state} revision={revision} refreshEpoch={refreshEpoch} refresh={refresh} error={error} exit={leave}
     back={() => history.back()} created={id => navigate({ tab, threadId: id, cwd, chatKey: page.chatKey }, true)} />;
 
@@ -267,6 +270,7 @@ function Dashboard({ state: snapshot, error, refresh, refreshing, revision, refr
         <ConnectionBadge offline={!!error} />
         <Button aria-label="刷新" type="text" className="icon" icon={<RefreshCw size={18} />}
           disabled={refreshing} onClick={refresh} />
+        <UploadButton />
       </div>
       {error && <Notice text={error} />}
       <div className="title">

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { DependencyHelp } from "@/components/DependencyHelp";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
@@ -221,7 +222,7 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
 
       {rdpCaps && !rdpCaps.recommendedClient && (
         <div style={{ color: "var(--dl-warning)", fontSize: 12, lineHeight: 1.6 }}>
-          未检测到 RDP 客户端。安装 FreeRDP 后即可从此处连接。
+          未检测到 RDP 客户端。安装 FreeRDP 后即可从此处连接。 <DependencyHelp id="freerdp" />
         </div>
       )}
 

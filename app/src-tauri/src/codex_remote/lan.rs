@@ -18,6 +18,20 @@ pub(super) fn address(ip: &str) -> Result<Ipv4Addr, String> {
 pub(super) fn generate(base: &Path, ip: &str) -> Result<Value, String> {
     let ip = address(ip)?;
     let bin = executable("openssl")?;
+    // Finder's PATH can select the system LibreSSL even after installing OpenSSL 3.
+    #[cfg(target_os = "macos")]
+    let bin = if bin == Path::new("/usr/bin/openssl") {
+        [
+            "/opt/homebrew/opt/openssl@3/bin/openssl",
+            "/usr/local/opt/openssl@3/bin/openssl",
+        ]
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or(bin)
+    } else {
+        bin
+    };
     let public = base.join("public");
     fs::create_dir_all(&public).map_err(|e| e.to_string())?;
     // The CA key never leaves this temporary directory. Only the server's leaf key survives.

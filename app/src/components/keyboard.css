@@ -243,3 +243,9 @@
   .keyboard-key { transform: none !important; transition: none; }
   .keyboard-ghost { transform: translate(-50%, -50%) !important; }
 }
+
+.keyboard-welcome { margin:auto; padding:20px; text-align:center; color:var(--dl-text); }
+.keyboard-welcome img { margin:0 auto 12px; }
+.keyboard-welcome h2 { font-size:20px; font-weight:600; }
+.keyboard-welcome p { color:var(--dl-muted); margin:8px 0 20px; }
+.keyboard-welcome>div { display:flex; justify-content:center; gap:10px; }

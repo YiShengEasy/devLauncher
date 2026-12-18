@@ -11,10 +11,17 @@ type Filters = {
 };
 type Progress = (percent: number) => void;
 const mib = 1024 * 1024;
+export function size(bytes: number) {
+  if (bytes < 1024) return bytes + " B";
+  const unit = bytes < mib ? 1024 : mib;
+  return Number((bytes / unit).toFixed(1)) + (unit === mib ? " MB" : " KB");
+}
+
 const chunk = mib / 2;
 const binary = "application/octet-stream";
 const media = new Map(Object.entries({
   pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", bmp: "image/bmp",
+  heic: "image/heic", heif: "image/heif",
   gif: "image/gif", webp: "image/webp", avif: "image/avif", webm: "video/webm", mp4: "video/mp4",
   mov: "video/quicktime", m4v: "video/mp4", ogv: "video/ogg", mp3: "audio/mpeg", wav: "audio/wav",
   m4a: "audio/mp4", ogg: "audio/ogg", aac: "audio/aac", flac: "audio/flac",
@@ -116,11 +123,11 @@ export async function downloadFiles(identity: string, items: FileItem[], signal:
   window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
-export async function uploadFile(identity: string, file: File, signal: AbortSignal, progress: Progress) {
+export async function uploadFile(identity: string, file: File, signal: AbortSignal, progress: Progress, temporary = false) {
   if (file.size > 256 * mib) throw Error("单个文件最多上传 256 MB");
   let token: string | undefined, offset = 0;
   try {
-    do {
+    for (;;) {
       signal.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, offset + chunk).arrayBuffer());
       let raw = "";
@@ -128,15 +135,16 @@ export async function uploadFile(identity: string, file: File, signal: AbortSign
       signal.throwIfAborted();
       // Finish a submitted part before cancelling so the server can remove it
       // by its receipt. Never replay an upload on a route change.
-      const receipt = await api<{ token?: string; offset: number; done: boolean }>("upload",
-        { name: file.name, size: file.size, offset, token, data: btoa(raw) }, identity);
+      const receipt = await api<{ token?: string; offset: number; done: boolean; name?: string }>("upload",
+        { name: file.name, size: file.size, offset, token, data: btoa(raw), ...(temporary && { temporary }) }, identity);
       token = receipt.done ? undefined : receipt.token;
       offset += bytes.length;
       if (receipt.offset !== offset || receipt.done !== (offset === file.size) || (!receipt.done && !token)) {
         throw Error("上传回执不完整，请检查收件夹");
       }
       progress(file.size ? offset * 100 / file.size : 100);
-    } while (offset < file.size);
+      if (receipt.done) return receipt.name ?? file.name;
+    }
   } finally {
     if (token) void api("upload", { cancel: true, token }, identity).catch(() => {});
   }

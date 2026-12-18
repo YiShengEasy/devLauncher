@@ -20,6 +20,7 @@ function NativePicker({ onValueChange, ...props }: PickerProps) {
 type ChatProps = {
   quota?: React.ReactNode;
   connection?: React.ReactNode;
+  uploadButton?: React.ReactNode;
   Picker?: React.ComponentType<PickerProps>;
   state: Snapshot; cwd?: string; threadId?: string; revision: number; error: string;
   refreshEpoch?: number;
@@ -68,7 +69,7 @@ function reconcile(outgoing: Outgoing[], items: Item[]) {
   });
 }
 
-export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, exit, refresh, created, back, quota, connection,
+export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, exit, refresh, created, back, quota, connection, uploadButton,
   Picker = NativePicker, request: api = webApi, confirmAction = message => window.confirm(message) }: ChatProps) {
   const { Action, Draft } = useControls();
   const [page, setPage] = useState<ReceivedPage>();
@@ -405,6 +406,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         onClick={() => setShowTiming(open => !open)}><Timer size={20} /></Action>}
       {!textOnly && threadId && <Action className="icon" aria-label="查看变更" aria-pressed={diff}
         onClick={() => { follow.current = true; setDiff(!diff); }}><FileDiff /></Action>}
+      {uploadButton}
     </header>
     {timing && showTiming && <ReplyTiming timing={timing} />}
     {(error || historyError) && <div className="spread warning"><Notice text={error || historyError} />

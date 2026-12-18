@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Action, KeyboardConfig } from "@/types/actions";
 
-export type PermissionId = "screenRecording";
+export type PermissionId = "screenRecording" | "accessibility" | "input";
 export type PermissionFeatureId = "screenshot";
 
 export interface PermissionHealthIssue {

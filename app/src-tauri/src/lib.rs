@@ -5,6 +5,7 @@ mod codex_remote;
 pub mod config;
 mod desktop_entries;
 mod entries;
+mod environment;
 mod filehub;
 mod global_shortcuts;
 mod island;
@@ -175,13 +176,6 @@ pub fn run() {
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([
-                    KEYBOARD_GLOBAL_SHORTCUT,
-                    PET_GLOBAL_SHORTCUT,
-                    CLIPBOARD_GLOBAL_SHORTCUT,
-                    SEARCH_GLOBAL_SHORTCUT,
-                ])
-                .expect("failed to parse built-in global shortcuts")
                 .with_handler(|app, _shortcut, event| {
                     if event.state != ShortcutState::Pressed {
                         return;
@@ -253,6 +247,7 @@ pub fn run() {
             platform::get_default_shell,
             platform::get_macos_permission_status,
             platform::open_macos_permission_settings,
+            environment::check_environment,
             plugin_manager::list_installed_plugins,
             plugin_manager::install_plugin_from_zip,
             plugin_manager::fetch_marketplace_index,
@@ -416,6 +411,7 @@ pub fn run() {
             filehub::hub_state,
             filehub::hub_import,
             filehub::hub_import_clipboard,
+            filehub::hub_stage_screenshot,
             filehub::hub_search,
             filehub::hub_action,
             filehub::hub_thumbnail,

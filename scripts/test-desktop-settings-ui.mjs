@@ -42,6 +42,30 @@ try {
       async invoke(cmd, args) {
         switch (cmd) {
           case "load_config": return structuredClone(config);
+          case "check_environment": {
+            (window.scopes ??= []).push(args.scope);
+            const ids = args.scope === "startup" ? ["node", "codex"] : ["node", "npm", "codex", "workbuddy"];
+            if (args.scope === "all") ids.push("screen", "accessibility", "input", "python", "runme", "docker",
+              "podman", "chrome", "translation", "freerdp", "ffmpeg", "ngrok");
+            return ids.map(id => {
+              if (window.installed?.includes(id)) return { id, state: "ready", detail: "已安装" };
+              if (id === "node") return { id, state: "outdated", detail: "v20.18.0 · 需升级" };
+              if (id === "screen" && window.granted) return { id, state: "ready", detail: "已授权" };
+              if (id === "npm") return { id, state: "ready", detail: "已找到 npm" };
+              return { id, state: "missing", detail: ["screen", "accessibility", "input"].includes(id) ? "未授权" : "未检测到" };
+            });
+          }
+          case "open_macos_permission_settings": window.granted = args.permission === "screenRecording"; return;
+          case "plugin:opener|open_url": window.opened = args.url; return;
+          case "codex_remote_control":
+            if (args.request.action === "start") {
+              (window.starts ??= []).push(args.request.options);
+              return { running: false, stopping: false };
+            }
+            if (args.request.action !== "status") throw new Error("Unexpected remote action");
+            return { running: false, stopping: false, suggestedIp: "192.168.1.8",
+              background: { installed: !!localStorage.preset },
+              suggestedFrpc: localStorage.preset ? { origin: "https://preset.invalid", frpc: "/demo/frpc", frpcConfig: "/demo/frpc.toml" } : undefined };
           case "get_window_pin_state": return { label, supported: true, pinned: false };
           case "set_window_pin_state": return { label: args.label, supported: true, pinned: args.pinned };
           case "plugin:event|listen":
@@ -380,6 +404,69 @@ try {
   await button("保存").click();
   await button("编辑 已恢复账号").waitFor();
   assert.deepEqual(await page.evaluate(() => window.changes.map(c => c.kind)), ["edit", "delete", "add", "edit"]);
+  await page.evaluate(() => { localStorage.demo = JSON.stringify({ pages: [], theme: { keyboardSkin: "silver" } }); });
+  await page.setViewportSize({ width: 984, height: 490 });
+  await page.goto(origin + "/index.html");
+  await button("创建键盘").waitFor();
+  assert.equal(await page.evaluate(() => window.scopes), undefined);
+  await page.waitForFunction(() => document.querySelector(".keyboard-shell").style.opacity === "1");
+  await shot("welcome");
+  await button("检查环境与权限").click();
+  await page.locator('[data-check="node"][data-state="outdated"]').waitFor();
+  assert.equal(await page.locator("[data-check]").count(), 16);
+  await page.waitForTimeout(300);
+  await shot("environment");
+  await page.locator('[data-check="node"] button').click();
+  assert.equal(await page.evaluate(() => window.opened), "https://nodejs.org/en/download");
+  await page.locator('[data-check="screen"] button').click();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.locator('[data-check="screen"][data-state="ready"]').waitFor();
+  await button("配置连接 →").click();
+  await page.waitForFunction(() => document.querySelector("#cr-ip")?.value === "192.168.1.8");
+  await shot("local-network");
+  await button("公网 HTTPS").click();
+  assert.ok(await page.locator(".cr-start button").isDisabled());
+  await page.locator("#cr-origin").fill("https://demo.invalid");
+  assert.ok(await page.locator(".cr-start button").isEnabled());
+  assert.ok(await page.evaluate(() => window.scopes.every(scope => scope === "all")));
+  await button("开启服务").click();
+  await button("重新检查并启动").waitFor();
+  assert.deepEqual(await page.locator("[data-dependency]").evaluateAll(rows => rows.map(row => row.dataset.dependency)), ["node", "codex"]);
+  assert.equal(await page.evaluate(() => window.scopes.at(-1)), "startup");
+  assert.equal(await page.evaluate(() => window.starts), undefined);
+  await button("重新检查并启动").scrollIntoViewIfNeeded();
+  await shot("on-demand");
+  await page.locator('[data-dependency="codex"] button').click();
+  assert.equal(await page.evaluate(() => window.opened), "https://openai.com/codex/");
+  await page.locator(".cr-checks summary").click();
+  await page.waitForFunction(() => window.scopes.at(-1) === "remote");
+  assert.equal(await page.evaluate(() => localStorage.getItem("codex-remote-settings-v1")), null);
+  await page.evaluate(() => { window.installed = ["node", "codex"]; });
+  await button("重新检查并启动").click();
+  await page.waitForFunction(() => window.starts?.length === 1);
+  assert.equal(await page.evaluate(() => window.starts[0].origin), "https://demo.invalid");
+  assert.equal(await page.locator(".cr-requirements").count(), 0);
+  await button("关闭设置").click();
+  await button("创建键盘").click();
+  await page.locator("button.keyboard-key").first().waitFor();
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.demo).pages[0].name), "常用");
+  const savedRemote = JSON.stringify({ options: { mode: "public", origin: "https://custom.invalid",
+    frpc: "/demo/custom", frpcConfig: "/demo/custom.toml", codex: "/demo/cli", port: 48000 } });
+  await page.evaluate(value => { localStorage.preset = "yes"; localStorage.setItem("codex-remote-settings-v1", value); }, savedRemote);
+  await page.reload();
+  await button("设置").click();
+  await button("Codex 远程访问").click();
+  await page.locator(".cr-background").waitFor();
+  assert.equal(await page.locator("#cr-origin").inputValue(), "https://custom.invalid");
+  assert.ok((await page.locator("input").evaluateAll(inputs => inputs.map(i => i.value))).includes("/demo/custom.toml"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("codex-remote-settings-v1")), savedRemote);
+  assert.equal(await page.evaluate(() => window.scopes), undefined);
+  await page.evaluate(() => { window.installed = ["node"]; });
+  await button("开启服务").click();
+  await page.waitForFunction(() => window.starts?.length === 1);
+  assert.equal(await page.evaluate(() => window.starts[0].codex), "/demo/cli");
+  assert.equal(await page.evaluate(() => window.starts[0].frpcConfig), "/demo/custom.toml");
+  console.log("PASS first launch, permission refresh, downloads, LAN and advanced remote settings");
   assert.deepEqual(errors, []);
   console.log("PASS size preset, drag-once, reload, token CRUD and refresh after cloud restore");
 } finally {

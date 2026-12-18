@@ -17,7 +17,7 @@ export function includeAnnotation(kind: Exclude<Tool, "move">, target: "export" 
 }
 
 type Action = "cancel" | "confirm" | "copy" | "save" | "undo" | "redo" | "delete" | "edit" | "color" | "fullscreen"
-  | "reselect" | "recapture" | { nudge: Pt } | { tool: Tool };
+  | "reselect" | "recapture" | "stage" | { nudge: Pt } | { tool: Tool };
 type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "repeat">;
 
 export function captureShortcut(event: Key, phase: Phase, ocr: boolean, editing: boolean, selected = false): Action | null {
@@ -32,6 +32,7 @@ export function captureShortcut(event: Key, phase: Phase, ocr: boolean, editing:
     if (event.shiftKey) return null;
     if (key === "c") return "copy";
     if (key === "s") return "save";
+    if (key === "j") return "stage";
     if (key === "z") return "undo";
     return null;
   }

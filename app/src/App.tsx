@@ -10,6 +10,7 @@ import { loadActionImages } from "@/icons/actionImages";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { KeyboardHeader } from "@/components/KeyboardHeader";
+import { isMacPlatform } from "@/platform/shortcuts";
 import { hideMainWindowToTray, minimizeMainWindow } from "@/mainWindowControl";
 import type { Action, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
 import { AddIcon, DeleteIcon, RenameIcon } from "@/icons";
@@ -108,9 +109,12 @@ export default function App() {
     onConfirm: () => void;
   } | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: "error" | "success" } | null>(null);
+  const [shortcutIssue, setShortcutIssue] = useState("");
+  const [shortcutRetry, setShortcutRetry] = useState(0);
   const pagesRef = useRef<HTMLElement>(null);
   const rootPanelRef = useRef<HTMLDivElement>(null);
   const [accountRequest, setAccountRequest] = useState(0);
+  const [setupRequested, setSetupRequested] = useState(false);
   const settingsDialogRef = useRef<HTMLDivElement>(null);
 
   const reducedMotion = useReducedMotion();
@@ -329,6 +333,7 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     const open = (accounts: boolean) => {
+      setSetupRequested(false);
       if (accounts) setAccountRequest(previous => previous + 1);
       else setAccountRequest(0);
       setShowSettings(true);
@@ -451,9 +456,9 @@ export default function App() {
       if (document.activeElement?.closest(".dl-select, .dl-select-portal, dialog, [role=dialog], [role=menu]")) return;
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
-      e.preventDefault();
       const state = useKeyboardStore.getState();
       if (!state.config || state.config.pages.length < 2) return;
+      e.preventDefault();
       const count = state.config.pages.length;
       const next = e.shiftKey
         ? (state.activePageIndex - 1 + count) % count
@@ -472,18 +477,24 @@ export default function App() {
       const unavailableShortcuts = await invoke<string[]>("sync_global_binding_shortcuts", {
         pageIndex: activePageIndex,
       });
-      if (!cancelled && unavailableShortcuts.length > 0) {
-        showNotice(`快捷键被系统或其他应用占用：${unavailableShortcuts.join("、")}`);
-      }
+      if (cancelled) return;
+      const issue = unavailableShortcuts.length
+        ? `${unavailableShortcuts.join("、")} 注册失败，可能被系统或其他应用占用。`
+        : "";
+      setShortcutIssue(issue);
+      if (issue) showNotice(issue);
     };
 
     setup().catch((error) => {
-      if (!cancelled) showNotice(`快捷键注册失败：${String(error)}`);
+      if (cancelled) return;
+      const issue = `快捷键注册失败，${String(error)}`;
+      setShortcutIssue(issue);
+      showNotice(issue);
     });
     return () => {
       cancelled = true;
     };
-  }, [config, activePageIndex, showNotice]);
+  }, [config, activePageIndex, showNotice, shortcutRetry]);
 
   const persistPageEdit = useCallback(async (edit: () => void) => {
     const base = useKeyboardStore.getState().config;
@@ -567,7 +578,7 @@ export default function App() {
         <KeyboardHeader
           onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
           onSearch={() => void invoke("show_search_window").catch(error => showNotice(String(error)))}
-          onSettings={() => { setAccountRequest(0); setShowSettings(true); }}
+          onSettings={() => { setAccountRequest(0); setSetupRequested(false); setShowSettings(true); }}
           onClose={() => {
             setPetActionState("cozy");
             hideMainWindowToTray().catch(console.error);
@@ -577,7 +588,7 @@ export default function App() {
             minimizeMainWindow().catch(console.error);
           }}
         />
-        {config && (
+        {config && config.pages.length > 0 && (
           <nav ref={pagesRef} className="keyboard-pages" aria-label="键盘分页">
             {config.pages.map((page, i) => {
               const isActive = i === activePageIndex;
@@ -748,10 +759,19 @@ export default function App() {
               {"No config"}
             </div>
           ) : config.pages.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "40px 0" }}>
-              <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 13 }}>{"No page config"}</div>
-              <div style={{ color: "rgba(255,255,255,0.18)", fontSize: 11, marginTop: 6 }}>
-                {"Edit keyboard.yaml to add pages"}
+            <div className="keyboard-welcome">
+              <img src="/devlauncher-icon.png" alt="" width={52} height={52} />
+              <h2>创建你的第一个键盘</h2>
+              <p>创建后，点击空键就能绑定应用、文件或常用工具。</p>
+              <div>
+                <Button variant="primary" onClick={() => void persistPageEdit(() => addPage("常用")).catch(e => showNotice(String(e)))}>
+                  创建键盘
+                </Button>
+                {isMacPlatform() && <Button onClick={() => {
+                  setAccountRequest(0);
+                  setSetupRequested(true);
+                  setShowSettings(true);
+                }}>检查环境与权限</Button>}
               </div>
             </div>
           ) : (
@@ -795,7 +815,8 @@ export default function App() {
             }}
           >
             <Suspense fallback={<span role="status">正在打开设置…</span>}>
-              <SettingsPanel accountRequest={accountRequest} onClose={() => setShowSettings(false)} />
+              <SettingsPanel accountRequest={accountRequest} initialSetup={setupRequested} onClose={() => setShowSettings(false)}
+                shortcutIssue={shortcutIssue} retryShortcuts={() => setShortcutRetry(n => n + 1)} />
             </Suspense>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { isMacPlatform } from "@/platform/shortcuts";
 import { Button, Input, Modal, Switch } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -6,9 +7,12 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, Copy, ExternalLink, FolderPlus, SquareArrowOutUpRight, X } from "lucide-react";
 import { useConfirmDialog } from "./ConfirmDialog";
+import { EnvironmentPanel } from "./EnvironmentPanel";
+import { DependencyHelp } from "./DependencyHelp";
+import type { EnvironmentCheck } from "./dependencies";
 import "./codexRemote.css";
 
-const modes = { public: "公网 HTTPS", lan: "同一局域网", preview: "本机预览" };
+const modes = { lan: "同一局域网", public: "公网 HTTPS", preview: "本机预览" };
 type Options = {
   mode: keyof typeof modes;
   port: number;
@@ -68,8 +72,16 @@ const guestTabKey = "codex-remote-guest-tab";
 function readSettings(): { options: Options; ca?: Certificate } {
   try {
     const settings = JSON.parse(localStorage.getItem(storageKey) || "{}");
-    return { options: { ...defaultOptions, ...settings.options }, ca: settings.ca };
+    return { options: settings.options ? { ...defaultOptions, ...settings.options } : defaultOptions, ca: settings.ca };
   } catch { return { options: defaultOptions }; }
+}
+
+function RemoteChecks() {
+  const [expanded, setExpanded] = useState(false);
+  return <details className="cr-checks" onToggle={e => setExpanded(e.currentTarget.open)}>
+    <summary>环境检查与软件下载</summary>
+    {expanded && <EnvironmentPanel remoteOnly />}
+  </details>;
 }
 
 function control<T = Status>(action: string, data: object = {}) {
@@ -235,6 +247,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
   const { options, ca } = settings;
   const [status, setStatus] = useState<Status>();
   const [busy, setBusy] = useState(false);
+  const [requirements, setRequirements] = useState<EnvironmentCheck[]>([]);
   const [transition, setTransition] = useState<"enable" | "disable">();
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
@@ -268,8 +281,14 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
     (!preset.origin || options.origin === preset.origin) && options.port === defaultOptions.port;
   const selected = state?.projects.filter(p => scope.projects.includes(p.cwd)).map(p => p.cwd) ?? [];
   const generated = ca && ca.cert === options.cert && ca.key === options.key;
+  const hasFrpc = !!(options.frpcConfig || options.frpc);
+  const showBackground = background && (background.installed || independent || preset?.origin);
+  const missing = options.mode === "public" && !options.origin.trim() ? "请填写公网 HTTPS 地址" :
+    options.mode === "lan" && !options.ip.trim() ? "请填写本机局域网 IPv4 地址" :
+    options.mode === "lan" && !(options.cert.trim() && options.key.trim()) ? "请生成或选取证书和私钥" : "";
 
   function change(patch: Partial<Options>) {
+    if (patch.mode || patch.codex !== undefined) setRequirements([]);
     setSettings(current => ({ ...current, options: { ...current.options, ...patch } }));
   }
 
@@ -291,17 +310,22 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
   useEffect(() => {
     let disposed = false;
     let timer: number;
-    async function refresh(first = false) {
+    let initialized = false;
+    async function refresh() {
       const seq = sequence.current;
       try {
         const result = await control("status");
         if (disposed || seq !== sequence.current) return;
         setStatusError("");
         setStatus(result);
-        if (first) {
+        if (!initialized) {
+          initialized = true;
           setSettings(current => {
             const next = result.running && result.options ? result.options : current.options;
-            return { ...current, options: { ...next, origin: next.origin || result.suggestedFrpc?.origin || "", ip: next.ip || result.suggestedIp || "" } };
+            // Only guide a fresh install to LAN. Never override saved, running or dedicated FRP settings.
+            const firstUse = next === defaultOptions && !result.running && !result.suggestedFrpc;
+            return { ...current, options: { ...next, mode: firstUse ? "lan" : next.mode,
+              origin: next.origin || result.suggestedFrpc?.origin || "", ip: next.ip || result.suggestedIp || "" } };
           });
         }
       } catch (e) {
@@ -313,7 +337,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
         }
       }
     }
-    void refresh(true);
+    void refresh();
     return () => { disposed = true; window.clearTimeout(timer); };
   }, []);
 
@@ -342,6 +366,15 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
     }
     if (trimmed.mode === "public" && trimmed.frpc && !trimmed.frpcConfig) {
       throw Error("请指定独立 frpc 配置，或清空程序路径以使用外部转发");
+    }
+    if (isMacPlatform()) {
+      // Custom locations and inconclusive checks must fall through to the actual launcher.
+      const checks = await invoke<EnvironmentCheck[]>("check_environment", { scope: "startup" }).catch(() => []);
+      const needed = Array.isArray(checks) ? checks.filter(check =>
+        (check.id === "node" || (check.id === "codex" && !trimmed.codex)) &&
+        (check.state === "missing" || check.state === "outdated")) : [];
+      setRequirements(needed);
+      if (needed.length) return;
     }
     const next = await control("start", { options: trimmed });
     setStatus(next);
@@ -443,7 +476,8 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
         onClick={() => void run(() => invoke<void>("show_codexremote_window"))}>
         <SquareArrowOutUpRight size={14} /> 在独立窗口打开
       </Button>}
-      {background && <section className="cr-background" aria-label="后台公网访问">
+      {isMacPlatform() && <RemoteChecks />}
+      {showBackground && <section className="cr-background" aria-label="后台公网访问">
         <div className="cr-top">
           <div>
             <strong role="status" className={state?.frp?.state === "online" ? "cr-ok" : ""}>
@@ -473,24 +507,26 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
         {!background.installed && hasDevices && <p>开启登录自启前，请先让手机退出或在下方撤销设备授权。</p>}
         {independent && !state && !status.error && <p>服务正在启动或恢复，连接成功后会自动显示配对设置。</p>}
       </section>}
-      {!independent && <div className="cr-top">
+      {!independent && (!status || running) && <div className="cr-top">
         <div>
           <strong role="status" className={state ? "cr-ok" : ""}>
-            {!status ? "正在读取服务状态" : !running ? (background ? "手动启动" : "远程访问已关闭") :
+            {!status ? "正在读取服务状态" :
               status.stopping ? "正在关闭" : !state ? "正在连接本机 Codex" : "本机服务已启动"}
           </strong>
           <p>{state
             ? modes[effectiveOptions.mode] + (effectiveOptions.mode === "public" && effectiveOptions.frpcConfig ? " · 已启动 frpc 进程" : "")
             : "服务随 DevLauncher 退出而关闭，手机断开不会自动停止任务。"}</p>
         </div>
-        <Button variant={running ? "danger" : "primary"} disabled={busy || !status || status.stopping}
-          onClick={() => void run(running ? async () => setStatus(await control("stop")) : start)}>
-          {running ? "关闭服务" : "开启服务"}
-        </Button>
+        {running && <Button variant="danger" disabled={busy || status.stopping}
+          onClick={() => void run(async () => setStatus(await control("stop")))}>关闭服务</Button>}
       </div>}
       {(error || statusError || status?.error) && <p className="cr-error" role="alert">{error || statusError || status?.error}</p>}
 
       {status && !running && <fieldset disabled={busy}>
+        <div>
+          <strong>{showBackground ? "手动启动" : "选择连接方式"}</strong>
+          <p>开启服务时会检查运行环境。请先登录 Codex，再用手机扫码配对。</p>
+        </div>
         <div className="cr-tabs" aria-label="连接方式" role="group">
           {Object.entries(modes).map(([mode, label]) => <Button key={mode} aria-pressed={mode === options.mode}
             onClick={() => change({ mode: mode as Options["mode"] })}>{label}</Button>)}
@@ -501,15 +537,16 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
             <Input id="cr-origin" value={options.origin} onChange={e => change({ origin: e.target.value })}
               placeholder="https://codex.example.com" spellCheck={false} />
           </div>
-          <p>将专属 HTTPS 域名转发至 <code>127.0.0.1:{options.port}</code>，保留 Host。只使用你信任的中转服务。</p>
+          <p>{hasFrpc ? "将使用下方的 frpc 配置。" : "已有外部转发时，只填 HTTPS 域名。"}
+            将请求转发到 <code>http://127.0.0.1:{options.port}</code>，保留 Host 和 Origin。只使用可信的中转服务。</p>
           {preset && <div className="cr-top">
             <p>已找到本机 Codex 专用 FRP 配置</p>
             <Button disabled={presetSelected} onClick={() => change({ port: defaultOptions.port, ...preset, origin: preset.origin || options.origin })}>
               {presetSelected ? "已选用本机配置" : "使用本机配置"}
             </Button>
           </div>}
-          <details open={!presetSelected && (!!options.frpcConfig || !!options.frpc)}>
-            <summary>托管独立 frpc 进程（可选）</summary>
+          <details open={!presetSelected && hasFrpc}>
+            <summary>高级 · 托管独立 frpc 进程{hasFrpc ? "（已配置）" : "（可选）"}</summary>
             {pathInput("frpcConfig", "配置文件", "选择专用的 frpc.toml 或 frpc.ini")}
             {pathInput("frpc", "frpc 程序", "自动从 PATH 查找")}
             <p>已在外部运行转发时，两项均留空。选定配置后，程序和该配置中的所有隧道将随服务启停。</p>
@@ -526,26 +563,43 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
               save(updated);
             })}>生成 30 天证书</Button>
           </div>
-          <p>手机和电脑需在同一网络。可用 OpenSSL 3 生成证书，或选择与此 IP 匹配的可信证书。</p>
-          <details open={!generated}>
+          {/(未找到 openssl|请安装 OpenSSL 3)/i.test(error) && <div><DependencyHelp id="openssl" /></div>}
+          <p>手机和电脑连接同一局域网。用 OpenSSL 3 生成证书后，需在手机上信任公钥证书。也可选取与此 IP 匹配的可信证书。</p>
+          <details open={!generated && !!(options.cert || options.key)}>
             <summary>{generated ? "已生成本机证书" : "已有 PEM 证书"}</summary>
             {pathInput("cert", "服务器证书", "含服务器证书及所需证书链")}
             {pathInput("key", "服务器私钥", "私钥只保留在本机")}
           </details>
         </>}
         {options.mode === "preview" && <p>仅本机浏览器可用，适合先检查会话和授权。手机访问请选择局域网或公网。</p>}
-        <div className="cr-row">
-          <label htmlFor="cr-port">服务端口</label>
-          <Input id="cr-port" type="number" min="1" max="65535" value={options.port || ""}
-            onChange={e => change({ port: Number(e.target.value) })} />
+        <details open={!!options.codex || options.port !== defaultOptions.port}>
+          <summary>高级 · 服务端口与 Codex 程序</summary>
+          <div className="cr-row">
+            <label htmlFor="cr-port">服务端口</label>
+            <Input id="cr-port" type="number" min="1" max="65535" value={options.port || ""}
+              onChange={e => change({ port: Number(e.target.value) })} />
+          </div>
+          {pathInput("codex", "Codex 程序", "自动查找桌面应用内置的 Codex")}
+        </details>
+        {requirements.length > 0 && <div className="cr-requirements" role="status">
+          <strong>启动前需要完成以下安装或升级</strong>
+          {requirements.map(item => <div key={item.id}>
+            <span>{item.id === "node" ? "Node.js 22.13+" : "Codex"} · {item.detail}</span>
+            <DependencyHelp id={item.id} />
+          </div>)}
+          {requirements.some(item => item.id === "codex") && <p>已有 Codex CLI？可在上方高级设置中选择程序路径。</p>}
+        </div>}
+        <div className="cr-start">
+          <p id="cr-start-hint">{missing || (requirements.length ? "完成安装后，点击右侧按钮重新检查并启动。" : "退出 DevLauncher 时，手动开启的服务会关闭。")}</p>
+          <Button variant="primary" disabled={!!missing || busy} aria-describedby="cr-start-hint"
+            onClick={() => void run(start)}>{requirements.length ? "重新检查并启动" : "开启服务"}</Button>
         </div>
-        {pathInput("codex", "Codex 程序", "自动查找桌面应用内置的 Codex")}
-        <p>需要本机已登录 Codex，且已安装 Node.js 22.13 或更高版本。</p>
       </fieldset>}
 
       {!independent && effectiveOptions.mode === "lan" && generated && <details open={!running}>
-        <summary>在 Android 上信任此局域网证书</summary>
-        <p>仅将 <code>{ca.name}</code> 通过可信渠道传到手机。核对下方 SHA-256 指纹，在系统设置中搜索“安装 CA 证书”，选择此文件。停止使用后请移除该证书。</p>
+        <summary>在手机上信任此局域网证书</summary>
+        <p>仅将 <code>{ca.name}</code> 通过可信渠道传到手机，核对下方 SHA-256 指纹。请勿传输服务器私钥。停止使用后请移除证书。</p>
+        <p>Android 在系统设置中搜索“安装 CA 证书”。iPhone 安装描述文件后，在“设置 → 通用 → 关于本机 → 证书信任设置”中确认。</p>
         <code>{ca.fingerprint}</code>
         <Button onClick={() => void run(() => control<void>("showCertificates"))}>打开公钥证书目录</Button>
       </details>}
@@ -627,6 +681,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
         </>}
         <div className="cr-devices">
           <strong>{guestTab ? "已授权游客设备" : "已授权设备"} · {devices.length}</strong>
+          {!guestTab && state.filesSupported && <p>文件互传需为「全部项目」的个人设备单独开启文件访问。上传到电脑还需选择「可操作」，并允许上传到收件夹。</p>}
           <p>{state.background ? "设备授权有效期为 7 天。后台服务自动恢复时保留授权，手动停用会注销所有设备。"
             : "设备授权有效期为 7 天，重启服务后需重新配对。"}</p>
           {!devices.length && <p>{guestTab ? "还没有游客配对。" : "还没有已配对的设备。"}</p>}

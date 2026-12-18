@@ -1,3 +1,4 @@
+import { ChromeHelp } from "./DependencyHelp";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -664,7 +665,7 @@ export function BindingModal({
               {webAutofill && (
                 <>
                   <p className="binding-hint">
-                    密码存入系统凭据库。外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。
+                    密码存入系统凭据库。外置 Chrome 需要安装 DevLauncher 扩展和 Native Messaging Host。<ChromeHelp />
                   </p>
                   <Field label="账号">
                     <Input aria-label="账号" className="w-full"

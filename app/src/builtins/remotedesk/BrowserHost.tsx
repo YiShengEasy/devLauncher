@@ -1,4 +1,5 @@
 import { ThemedIcon } from "@/icons/ThemedIcon";
+import { DependencyHelp } from "@/components/DependencyHelp";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -224,7 +225,7 @@ function ActiveShare(props: BrowserState & { host: HostStatus }) {
           <Square size={13} fill="currentColor" />{busy === "stop_remotedesk_host" ? "正在停止…" : "停止共享"}
         </Button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error} {error.startsWith("未找到 ngrok") && <DependencyHelp id="ngrok" />}</p>}
       {host.connections > 0 && !showInvite ? (
         <div className="rd-centered">
           <ThemedIcon kind="remotedesk" size={48} classic={<MonitorSmartphone size={48} strokeWidth={1.35} aria-hidden />} />

@@ -1,32 +1,27 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Alert, Button, Drawer, Dropdown, Input, Progress, Segmented, message } from "antd";
 import {
-  Archive, CheckCircle2, ChevronRight, Circle, CodeXml, Download, File, FileText, Film, Folder,
-  Image as Picture, ListFilter, Music, Search, Sheet, Upload,
+  Archive, CheckCircle2, ChevronRight, Circle, CodeXml, Download, File as FileIcon, FileText, Film, Folder,
+  Image as Picture, ListFilter, Music, Search, Sheet,
 } from "lucide-react";
 import { issue } from "./api";
 import { Empty, Notice, relativeTime } from "./common";
-import { downloadFiles, fileType, listFiles, readFileBlob, uploadFile, type FileItem } from "./file-api";
+import { downloadFiles, fileType, listFiles, readFileBlob, size, type FileItem } from "./file-api";
 import { PdfPreview } from "./PdfPreview";
+import { UploadRevision } from "./QuickUpload";
 import "./files.css";
 
 const mib = 1024 * 1024;
 const labels = { recent: "最近", favorite: "收藏", temporary: "暂存", archive: "归档", folders: "目录" };
 type View = keyof typeof labels;
 const icons = {
-  文档: FileText, 表格: Sheet, 图片: Picture, 视频: Film, 音频: Music, 压缩包: Archive, 代码: CodeXml, 其他: File,
+  文档: FileText, 表格: Sheet, 图片: Picture, 视频: Film, 音频: Music, 压缩包: Archive, 代码: CodeXml, 其他: FileIcon,
 };
 type Props = {
   identity: string;
   grant: { library: boolean; upload: boolean; folders: boolean };
   refreshEpoch: number;
 };
-
-function size(bytes: number) {
-  if (bytes < 1024) return bytes + " B";
-  const unit = bytes < mib ? 1024 : mib;
-  return Number((bytes / unit).toFixed(1)) + (unit === mib ? " MB" : " KB");
-}
 
 function Media({ blob, name }: { blob: Blob; name: string }) {
   const [src, setSrc] = useState("");
@@ -104,7 +99,7 @@ function Preview({ identity, item, close, download }: {
 }
 
 function FileSymbol({ item }: { item: FileItem }) {
-  const Icon = item.folder ? Folder : icons[item.kind as keyof typeof icons] ?? File;
+  const Icon = item.folder ? Folder : icons[item.kind as keyof typeof icons] ?? FileIcon;
   return <span className="symbol" data-kind={item.folder ? "目录" : item.kind}><Icon size={21} /></span>;
 }
 
@@ -118,14 +113,13 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
   const [next, setNext] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
+  const refresh = useContext(UploadRevision);
   const [selected, setSelected] = useState<FileItem[] | null>(null);
   const [preview, setPreview] = useState<FileItem>();
   const [job, setJob] = useState<{ label: string; percent: number }>();
   const [failure, setFailure] = useState("");
   const listing = useRef<AbortController>(null);
   const transfer = useRef<AbortController>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const folder = trail.at(-1)?.ref;
   const placeholder = view === "folders"
     ? (!folder && grant.upload ? "搜索目录和收件夹文件" : "搜索当前目录")
@@ -213,26 +207,6 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
     });
   }
 
-  function upload(files: File[]) {
-    if (!files.length || !grant.upload) return;
-    if (files.some(f => f.size > 256 * mib)) return void toast.warning("上传单个文件不能超过 256 MB");
-    void run(async (signal, update) => {
-      let count = 0;
-      try {
-        for (const file of files) {
-          if (signal.aborted) return;
-          const label = "上传至收件夹 " + (count + 1) + "/" + files.length + " · " + file.name;
-          update(label, 0);
-          await uploadFile(identity, file, signal, n => update(label, n));
-          count++;
-        }
-        if (!signal.aborted) void toast.success(count + " 个文件已上传至 Mac 收件夹");
-      } finally {
-        if (count) setRefresh(n => n + 1);
-      }
-    });
-  }
-
   return <section className="file-library" aria-label="文件库">
     {context}
     {views.length > 1 && <Segmented<View> block value={view} onChange={key => browse(key)}
@@ -258,13 +232,6 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
     </div>}
     <div className="spread files-toolbar">
       <small>{selected ? "已选 " + selected.length + " 项" : items.length + (next ? "+" : "") + " 项"}</small>
-      {grant.upload && !selected && <>
-        <input ref={picker} type="file" hidden multiple onChange={e => {
-          upload(Array.from(e.target.files ?? []));
-          e.target.value = "";
-        }} />
-        <Button type="link" icon={<Upload size={17} />} onClick={() => picker.current?.click()}>上传到 Mac</Button>
-      </>}
       <Button type="text" disabled={!selected && !items.some(i => !i.folder && i.size <= 512 * mib)}
         onClick={() => setSelected(selected ? null : [])}>{selected ? "取消多选" : "多选"}</Button>
     </div>
