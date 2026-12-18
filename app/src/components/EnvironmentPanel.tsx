@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, CheckCircle2, CircleDashed, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
@@ -62,7 +63,7 @@ export function EnvironmentPanel({ remoteOnly = false, onConfigureRemote }: {
     const check = checks.find(entry => entry.id === item.id);
     const state = check?.state ?? "unknown";
     const [Icon, label] = states[state];
-    const detail = check?.detail ?? (busy ? t("检查中…", "Checking…") : t("待确认", "Pending"));
+    const detail = check?.detail ? nativeMessage(check.detail) : (busy ? t("检查中…", "Checking…") : t("待确认", "Pending"));
     const action = item.permission ? t("系统设置", "System Settings") : item.action ?? t("官网下载", "Download");
     const open = async () => {
       try {

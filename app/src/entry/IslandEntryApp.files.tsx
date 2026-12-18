@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
@@ -58,7 +59,7 @@ export function createFileTransfers(
   }
 
   function failure(error: unknown) {
-    present({ type: "result", message: tr("文件操作失败", "File operation failed"), error: String(error) });
+    present({ type: "result", message: tr("文件操作失败", "File operation failed"), error: nativeMessage(error) });
   }
 
   async function save(paths: string[], mode: Mode, project = "") {

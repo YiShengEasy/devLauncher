@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { api } from "./api";
 import { remoteFetch } from "./transport";
 
@@ -40,7 +41,7 @@ export function listFiles(identity: string, filters: Filters, signal: AbortSigna
 }
 
 async function* parts(identity: string, item: FileItem, signal: AbortSignal) {
-  if (item.folder || item.size > 512 * mib) throw Error("请选择 512 MB 以内的文件");
+  if (item.folder || item.size > 512 * mib) throw Error(tr("请选择 512 MB 以内的文件", "Choose a file under 512 MB"));
   for (let offset = 0; offset < item.size || !offset; offset += chunk) {
     signal.throwIfAborted();
     const params = new URLSearchParams({ ref: item.ref, offset: String(offset) });
@@ -49,10 +50,10 @@ async function* parts(identity: string, item: FileItem, signal: AbortSignal) {
       signal: AbortSignal.any ? AbortSignal.any([signal, timeout]) : signal,
       credentials: "same-origin", redirect: "error", cache: "no-store", headers: { "X-Codex-Identity": identity },
     });
-    if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "读取失败，请刷新文件列表");
+    if (!res.ok) throw Error((await res.json().catch(() => null))?.error || tr("读取失败，请刷新文件列表", "Refresh the file list"));
     const data = new Uint8Array(await res.arrayBuffer());
     if (data.length !== Math.min(chunk, item.size - offset) || res.headers.get("content-type")?.split(";")[0] !== binary) {
-      throw Error("文件内容不完整，请刷新后重试");
+      throw Error(tr("文件内容不完整，请刷新后重试", "Incomplete file. Refresh and retry."));
     }
     signal.throwIfAborted();
     yield data;
@@ -71,7 +72,7 @@ export async function readFileBlob(identity: string, item: FileItem, signal: Abo
 }
 
 function uniqueName(raw: string, seen: Set<string>) {
-  const name = raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+|\.+$/g, "") || "文件";
+  const name = raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+|\.+$/g, "") || tr("文件", "Files");
   const dot = name.lastIndexOf(".");
   let result = name;
   for (let n = 2; seen.has(result.normalize().toLowerCase()); n++) {
@@ -89,7 +90,7 @@ export async function downloadFiles(identity: string, items: FileItem[], signal:
     name = uniqueName(items[0].name, seen);
     blob = await readFileBlob(identity, items[0], signal, progress);
   } else {
-    if (!items.length || items.length > 100 || total > 256 * mib) throw Error("一次最多打包 100 个文件，共 256 MB");
+    if (!items.length || items.length > 100 || total > 256 * mib) throw Error(tr("一次最多打包 100 个文件，共 256 MB", "Up to 100 files or 256 MB per ZIP"));
     // Stream a ZIP into browser-owned blobs. Never create an archive on the Mac.
     const { Zip, ZipPassThrough } = await import("fflate");
     const output: Blob[] = [];
@@ -111,7 +112,7 @@ export async function downloadFiles(identity: string, items: FileItem[], signal:
     }
     zip.end();
     blob = new Blob(output, { type: "application/zip" });
-    name = "DevLauncher 文件.zip";
+    name = tr("DevLauncher 文件.zip", "DevLauncher files.zip");
   }
   signal.throwIfAborted();
   const link = document.createElement("a");
@@ -124,7 +125,7 @@ export async function downloadFiles(identity: string, items: FileItem[], signal:
 }
 
 export async function uploadFile(identity: string, file: File, signal: AbortSignal, progress: Progress, temporary = false) {
-  if (file.size > 256 * mib) throw Error("单个文件最多上传 256 MB");
+  if (file.size > 256 * mib) throw Error(tr("单个文件最多上传 256 MB", "256 MB per file maximum"));
   let token: string | undefined, offset = 0;
   try {
     for (;;) {
@@ -140,7 +141,7 @@ export async function uploadFile(identity: string, file: File, signal: AbortSign
       token = receipt.done ? undefined : receipt.token;
       offset += bytes.length;
       if (receipt.offset !== offset || receipt.done !== (offset === file.size) || (!receipt.done && !token)) {
-        throw Error("上传回执不完整，请检查收件夹");
+        throw Error(tr("上传回执不完整，请检查收件夹", "Check the inbox to confirm upload."));
       }
       progress(file.size ? offset * 100 / file.size : 100);
       if (receipt.done) return receipt.name ?? file.name;

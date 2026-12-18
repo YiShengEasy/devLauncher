@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { kindLabel } from "./model";
 import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -90,7 +91,7 @@ export default function App() {
     if (timer.current !== undefined) return;
     timer.current = window.setTimeout(() => { timer.current = undefined; bump(n => n + 1); }, 80);
   }, []);
-  const error = useCallback((e: unknown) => inform({ text: String(e), error: true }), []);
+  const error = useCallback((e: unknown) => inform({ text: nativeMessage(e), error: true }), []);
   const settings = state?.settings;
   const { query, section } = criteria;
   const loading = lastQuery !== query;

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { ExternalLink, Terminal } from "lucide-react";
@@ -38,7 +39,7 @@ export function ServiceDetails({ project, status, lastChecked, onVisit, onPort, 
       const healthy = probe?.owner === "foreign" || probe?.owner === "unknown" ? false
         : service.health || service.launch ? probe?.healthy : port?.reachable;
       const reason = probe?.owner === "foreign" ? tr("端口冲突 · 其他目录", "Port conflict · Different folder")
-        : probe?.owner === "unknown" ? tr("进程归属未知", "Unknown owner") : probe?.message ?? (healthy === undefined ? tr("待检查", "Pending") : healthy ? tr("TCP 可达", "TCP reachable") : tr("TCP 连接失败", "TCP failed"));
+        : probe?.owner === "unknown" ? tr("进程归属未知", "Unknown owner") : probe?.message ? nativeMessage(probe.message) : (healthy === undefined ? tr("待检查", "Pending") : healthy ? tr("TCP 可达", "TCP reachable") : tr("TCP 连接失败", "TCP failed"));
       const session = sessions.find(s => s.stepId === service.launch?.stepId);
       return <div key={service.id ?? service.port} className="ops-service-row">
         <i className={"ops-dot " + (healthy === undefined ? "unknown" : healthy ? "running" : "unhealthy")}/>

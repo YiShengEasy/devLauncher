@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { useLayoutEffect, useState, type RefObject } from "react";
 import { type HistoryPage, type SendReceipt } from "./api";
 
@@ -82,18 +83,18 @@ export function useReplyTiming(page: ReceivedPage | undefined, feed: RefObject<H
 
 function duration(ms?: number) {
   if (ms == null) return "—";
-  return ms < 1000 ? Math.round(ms) + " 毫秒" : (ms / 1000).toFixed(2) + " 秒";
+  return ms < 1000 ? Math.round(ms) + tr(" 毫秒", " ms") : (ms / 1000).toFixed(2) + tr(" 秒", " s");
 }
 
 export function ReplyTiming({ timing: t }: { timing: Timing }) {
-  return <section className="reply-timing" aria-label="最近一次发送耗时">
-    <small>从点击发送起累计{t.background && " · 曾切到后台，未计上屏"}</small>
+  return <section className="reply-timing" aria-label={tr("最近一次发送耗时", "Last message timing")}>
+    <small>{tr("从点击发送起累计", "Since tapping send")}{t.background && tr(" · 曾切到后台，未计上屏", " · Backgrounded. Render time excluded.")}</small>
     <dl>
-      <div><dt>{t.queued ? "排队确认" : "发送确认"}</dt><dd>{duration(t.confirmed)}</dd></div>
-      <div><dt>读到提问</dt><dd>{duration(t.question)}</dd></div>
-      <div><dt>收到首段</dt><dd>{duration(t.received)}</dd></div>
-      <div><dt>首段上屏（约）</dt><dd>{duration(t.visible)}</dd></div>
+      <div><dt>{t.queued ? tr("排队确认", "Queue ack") : tr("发送确认", "Send ack")}</dt><dd>{duration(t.confirmed)}</dd></div>
+      <div><dt>{tr("读到提问", "Prompt read")}</dt><dd>{duration(t.question)}</dd></div>
+      <div><dt>{tr("收到首段", "First chunk")}</dt><dd>{duration(t.received)}</dd></div>
+      <div><dt>{tr("首段上屏（约）", "First render (est.)")}</dt><dd>{duration(t.visible)}</dd></div>
     </dl>
-    {t.serverMs != null && <small>发送确认中，Mac 处理用时 {duration(t.serverMs)}</small>}
+    {t.serverMs != null && <small>{tr("发送确认中，Mac 处理用时", "Mac processing time")} {duration(t.serverMs)}</small>}
   </section>;
 }

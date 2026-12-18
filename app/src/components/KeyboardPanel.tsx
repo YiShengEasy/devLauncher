@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { useState, useCallback, useRef, useLayoutEffect, type CSSProperties } from "react";
 import "./keyboard.css";
@@ -94,7 +95,7 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
       if (!target || !base) return;
       swapKeys(activePageIndex, key, target);
       const next = useKeyboardStore.getState().config;
-      if (next) void persistKeyboardEdit(base, next).catch(error => onSaveError(String(error)));
+      if (next) void persistKeyboardEdit(base, next).catch(error => onSaveError(nativeMessage(error)));
     }
     cancel.current = stop;
     document.addEventListener("mousemove", move);

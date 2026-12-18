@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +31,7 @@ export function HostProfiles({ target, disabled, preview, onSelect, onEnvironmen
   const request = async (action: () => Promise<void>) => {
     if (lock.current || disabled) return;
     lock.current = true; setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { if (mounted.current) setError(String(e)); }
+    try { await action(); } catch (e) { if (mounted.current) setError(nativeMessage(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
   const apply = (next?: HostProfile) => {

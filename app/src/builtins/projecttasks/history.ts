@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 export const PROJECT_HISTORY_STORAGE_KEY = "devlauncher.projecttasks.projects";
 export const LEGACY_ROOT_STORAGE_KEY = "devlauncher.projecttasks.root";
 export const MAX_PROJECT_HISTORY = 24;
@@ -13,7 +14,7 @@ export interface ScannedProject {
 }
 
 function projectNameFromRoot(root: string): string {
-  return root.split(/[\\/]/).filter(Boolean).at(-1) ?? "项目";
+  return root.split(/[\\/]/).filter(Boolean).at(-1) ?? trUi("项目", "Project");
 }
 
 function normalizeProject(value: unknown): ScannedProject | null {

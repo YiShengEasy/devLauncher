@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,7 +18,7 @@ type Target = { threadId?: string; cwd?: string };
 async function request<T>(path: string, body?: object): Promise<T> {
   const reply = await invoke<{ status: number; data: T; error?: string }>(
     "codex_shared_request", { path, body: body ?? null },
-  ).catch(e => { throw Error(String(e)); });
+  ).catch(e => { throw Error(nativeMessage(e)); });
   if (reply.status === 404 && reply.error === tr("会话不存在或未授权", "Session missing or unauthorized")) throw new ThreadUnavailable(reply.error);
   if (reply.status !== 200) throw Error(reply.error || tr("共享会话操作失败", "Shared session failed"));
   return reply.data;

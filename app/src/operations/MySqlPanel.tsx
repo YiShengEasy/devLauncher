@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { wrapPanelTab } from "./panelFocus";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
@@ -31,11 +32,11 @@ export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: ()
   const request = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { setError(String(e)); } finally { lock.current = false; setBusy(false); }
+    try { await action(); } catch (e) { setError(nativeMessage(e)); } finally { lock.current = false; setBusy(false); }
   };
   useEffect(() => {
     panel.current?.focus();
-    if (!preview) void invoke<Catalog>("operations_mysql_profiles_load").then((value) => setCatalog(value)).catch((e) => setError(String(e)));
+    if (!preview) void invoke<Catalog>("operations_mysql_profiles_load").then((value) => setCatalog(value)).catch((e) => setError(nativeMessage(e)));
   }, [preview]);
   useEffect(() => {
     let active = true;
@@ -43,7 +44,7 @@ export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: ()
     if (profileId && !preview) {
       void invoke<boolean>("operations_mysql_secret_status", { profileId })
         .then((saved) => { if (active) setHasSavedPassword(saved); })
-        .catch((e) => { if (active) setError(tr(`检查钥匙串失败：${String(e)}`, `Keychain check failed: ${String(e)}`)); });
+        .catch((e) => { if (active) setError(tr(`检查钥匙串失败：${nativeMessage(e)}`, `Keychain check failed: ${nativeMessage(e)}`)); });
     }
     return () => { active = false; };
   }, [profileId, preview]);
@@ -75,7 +76,7 @@ export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: ()
     setCatalog(saved);
     if (password) {
       try { await invoke("operations_mysql_secret_save", { profileId: id, credentials: { password } }); }
-      catch (e) { setProfileId(id); throw new Error(tr(`连接配置已保存，但密码写入钥匙串失败：${String(e)}`, `Connection saved. Keychain failed: ${String(e)}`)); }
+      catch (e) { setProfileId(id); throw new Error(tr(`连接配置已保存，但密码写入钥匙串失败：${nativeMessage(e)}`, `Connection saved. Keychain failed: ${nativeMessage(e)}`)); }
       setPassword(""); setHasSavedPassword(true);
     }
     setProfileId(id);
@@ -100,7 +101,7 @@ export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: ()
       try {
         await invoke("operations_mysql_secret_save", { profileId, credentials: { password } });
         setPassword(""); setHasSavedPassword(true);
-      } catch (e) { setError(tr(`查询成功，但密码未能保存到钥匙串：${String(e)}`, `Query succeeded. Keychain failed: ${String(e)}`)); }
+      } catch (e) { setError(tr(`查询成功，但密码未能保存到钥匙串：${nativeMessage(e)}`, `Query succeeded. Keychain failed: ${nativeMessage(e)}`)); }
     }
     setNotice(tr(`返回 ${value.rows.length} 行${value.truncated ? "（已截断）" : ""}`, `${value.rows.length} rows returned${value.truncated ? "（已截断）" : ""}`));
   });
@@ -129,10 +130,10 @@ export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: ()
       <label>{tr("密码", "Password")}<Input type="password" autoComplete="off" placeholder={hasSavedPassword ? tr("已保存到系统钥匙串", "Saved to Keychain") : tr("输入密码", "Enter password")} value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} /></label>
       <label>{tr("环境", "Environment")}<Select aria-label={tr("MySQL 环境", "MySQL environment")} value={environment} disabled={busy} onValueChange={value => setEnvironment(value as Profile["environment"])}><option value="local">{tr("本地", "Local")}</option><option value="test">{tr("测试", "Test")}</option><option value="production">{tr("生产", "Production")}</option></Select></label>
     </div>
-    <div className="ops-pg-security"><label><Input type="checkbox" checked={target.tls} disabled={busy} onChange={(e) => change("tls", e.target.checked)} />{tr("TLS 证书与主机名校验", "Verify TLS certificate and host")}</label><Button title={tr("选择 CA 证书", "Select CA certificate")} aria-label={tr("选择 CA 证书", "Select CA certificate")} disabled={!target.tls || busy || preview} onClick={() => void open({ multiple: false, directory: false, filters: [{ name: tr("CA 证书", "CA certificate"), extensions: ["pem", "crt"] }] }).then((file) => { if (typeof file === "string") change("caFile", file); }).catch((e) => setError(String(e)))}><FileKey2 size={17} /></Button><span title={target.caFile ?? ""}>{target.caFile || tr("本机 Docker MySQL 可不启用 TLS", "TLS optional for local Docker MySQL")}</span></div>
+    <div className="ops-pg-security"><label><Input type="checkbox" checked={target.tls} disabled={busy} onChange={(e) => change("tls", e.target.checked)} />{tr("TLS 证书与主机名校验", "Verify TLS certificate and host")}</label><Button title={tr("选择 CA 证书", "Select CA certificate")} aria-label={tr("选择 CA 证书", "Select CA certificate")} disabled={!target.tls || busy || preview} onClick={() => void open({ multiple: false, directory: false, filters: [{ name: tr("CA 证书", "CA certificate"), extensions: ["pem", "crt"] }] }).then((file) => { if (typeof file === "string") change("caFile", file); }).catch((e) => setError(nativeMessage(e)))}><FileKey2 size={17} /></Button><span title={target.caFile ?? ""}>{target.caFile || tr("本机 Docker MySQL 可不启用 TLS", "TLS optional for local Docker MySQL")}</span></div>
     <div className="ops-mysql-discovery"><Button disabled={preview || busy} onClick={() => void discoverDocker()}><RefreshCw size={15} />{tr("发现本机 Docker MySQL", "Find local Docker MySQL")}</Button>{dockerMysql.length > 0 && <Select aria-label={tr("Docker MySQL 容器", "MySQL containers")} defaultValue="" onValueChange={value => { const selected = dockerMysql.find((item) => String(item.port) === value); if (selected) { setName(selected.name); setTarget((current) => ({ ...current, host: "127.0.0.1", port: selected.port, tls: false, caFile: null })); setProfileId(""); } }}><option value="">{tr("选择容器端口", "Select port")}</option>{dockerMysql.map((item) => <option key={`${item.name}-${item.port}`} value={item.port}>{item.name} · 127.0.0.1:{item.port}</option>)}</Select>}</div>
     <p className="ops-pg-target">{hasSavedPassword ? tr("密码已保存在系统钥匙串，可直接执行查询；输入新密码并保存可更新。", "Password in Keychain. Save a new password to update it.") : tr("输入密码并保存连接后，下次打开可直接查询。", "Save the connection to reuse the password.")} {tr("Docker MySQL 可填写 127.0.0.1 和映射端口；远程地址必须启用 TLS。", "Use 127.0.0.1 and mapped port for Docker. Remote hosts require TLS.")}</p>
     {preview && <p role="status">{tr("设计预览不连接数据库", "Preview does not connect to databases")}</p>}{error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <div className="ops-pg-body"><aside><h2>{tr("连接", "Connect")}</h2><nav aria-label={tr("MySQL 连接列表", "MySQL connections")}>{catalog.profiles.map((item) => <Button variant="plain" key={item.id} aria-pressed={profileId === item.id} onClick={() => choose(item.id)}><Database size={16} /><span>{item.name}<small>{item.target.host}:{item.target.port}/{item.target.database}</small></span></Button>)}</nav></aside><main><TextArea aria-label={tr("MySQL SQL 查询", "MySQL query")} spellCheck={false} value={sql} disabled={busy} onChange={(e) => setSql(e.target.value)} /><div className="ops-pg-query-tools"><Button variant="primary" disabled={preview || busy || !sql.trim()} onClick={() => void run()}><Play size={16} />{tr("执行只读查询", "Run read-only query")}</Button><span>{tr("最多 200 行 · 15 秒超时", "200 rows max · 15s timeout")}</span><Button title={tr("复制查询结果", "Copy results")} aria-label={tr("复制查询结果", "Copy results")} disabled={!result} onClick={() => void navigator.clipboard.writeText(JSON.stringify(result, null, 2)).then(() => setNotice(tr("已复制", "Copied"))).catch((e) => setError(String(e)))}><Copy size={16} /></Button></div><div className="ops-pg-results">{result ? <table><thead><tr>{result.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell === null ? <em>NULL</em> : cell}</td>)}</tr>)}</tbody></table> : <p>{busy ? tr("正在查询…", "Querying…") : tr("暂无查询结果", "No results")}</p>}</div></main></div>{dialog}
+    <div className="ops-pg-body"><aside><h2>{tr("连接", "Connect")}</h2><nav aria-label={tr("MySQL 连接列表", "MySQL connections")}>{catalog.profiles.map((item) => <Button variant="plain" key={item.id} aria-pressed={profileId === item.id} onClick={() => choose(item.id)}><Database size={16} /><span>{item.name}<small>{item.target.host}:{item.target.port}/{item.target.database}</small></span></Button>)}</nav></aside><main><TextArea aria-label={tr("MySQL SQL 查询", "MySQL query")} spellCheck={false} value={sql} disabled={busy} onChange={(e) => setSql(e.target.value)} /><div className="ops-pg-query-tools"><Button variant="primary" disabled={preview || busy || !sql.trim()} onClick={() => void run()}><Play size={16} />{tr("执行只读查询", "Run read-only query")}</Button><span>{tr("最多 200 行 · 15 秒超时", "200 rows max · 15s timeout")}</span><Button title={tr("复制查询结果", "Copy results")} aria-label={tr("复制查询结果", "Copy results")} disabled={!result} onClick={() => void navigator.clipboard.writeText(JSON.stringify(result, null, 2)).then(() => setNotice(tr("已复制", "Copied"))).catch((e) => setError(nativeMessage(e)))}><Copy size={16} /></Button></div><div className="ops-pg-results">{result ? <table><thead><tr>{result.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead><tbody>{result.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell === null ? <em>NULL</em> : cell}</td>)}</tr>)}</tbody></table> : <p>{busy ? tr("正在查询…", "Querying…") : tr("暂无查询结果", "No results")}</p>}</div></main></div>{dialog}
   </div></div>;
 }

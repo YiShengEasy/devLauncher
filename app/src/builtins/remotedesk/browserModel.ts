@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 export interface HostStatus {
   running: boolean;
   connections: number;
@@ -29,13 +30,13 @@ export function shareAddresses(host: HostStatus, ngrok: string | null) {
   const choices: { value: string; label: string }[] = [];
   const tunnel = ngrok && viewerUrl(ngrok);
   if (tunnel && ngrok.startsWith("https://") && !tunnel.hash) {
-    choices.push({ value: tunnel.origin, label: "公网 · ngrok HTTPS" });
+    choices.push({ value: tunnel.origin, label: trUi("公网 · ngrok HTTPS", "Public · ngrok HTTPS") });
   }
   for (const ip of new Set([host.local_ip, ...host.addresses])) {
     if (!ip || ip.startsWith("127.") || ip === "::1" || ip === "0.0.0.0") continue;
     const address = ip.includes(":") ? `[${ip}]` : ip;
     const url = viewerUrl(`${address}:${host.port}`);
-    if (url) choices.push({ value: url.origin, label: "局域网 · " + ip });
+    if (url) choices.push({ value: url.origin, label: trUi("局域网 · ", "LAN · ") + ip });
   }
   return choices;
 }

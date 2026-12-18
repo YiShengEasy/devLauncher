@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, TextArea } from "@/components/ui/controls";
@@ -35,7 +36,7 @@ function stringify(value: unknown, spaces = 2): string {
 }
 
 function errorWithLocation(err: unknown, source: string): string {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : nativeMessage(err);
   const match = message.match(/position\s+(\d+)/i);
   if (!match) return message;
   const pos = Number(match[1]);
@@ -511,7 +512,7 @@ export function JsonHelperApp() {
               <Input aria-label={trUi("根类型名称", "Root type name")} style={{ width: 150 }} value={typeRoot} onChange={(e) => setTypeRoot(e.target.value)} placeholder="Root type name" />
               <Button variant="primary" onClick={() => runJson((v) => inferType(v, typeRoot || "Root"))}>{trUi("生成 TypeScript 类型", "Generate TypeScript types")}</Button>
               <Button onClick={() => runJson((v) => jsonToYaml(v))}>{trUi("JSON 转 YAML", "JSON to YAML")}</Button>
-              <Button onClick={() => { setError(""); try { setOutput(stringify(yamlToJson(input))); } catch (e) { setError(String(e)); } }}>{trUi("YAML 转 JSON", "YAML to JSON")}</Button>
+              <Button onClick={() => { setError(""); try { setOutput(stringify(yamlToJson(input))); } catch (e) { setError(nativeMessage(e)); } }}>{trUi("YAML 转 JSON", "YAML to JSON")}</Button>
             </div>
           )}
 
@@ -524,7 +525,7 @@ export function JsonHelperApp() {
                   setOutput(lines.length ? lines.join("\n") : trUi("两个 JSON 一致", "Identical JSON"));
                 } catch (e) {
                   setOutput("");
-                  setError(String(e));
+                  setError(nativeMessage(e));
                 }
               }}>{trUi("对比 JSON", "Compare JSON")}</Button>
               <Button onClick={() => { const next = input; setInput(diffInput); setDiffInput(next); }}>{trUi("左右互换", "Swap sides")}</Button>

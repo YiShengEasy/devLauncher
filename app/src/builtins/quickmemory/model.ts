@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 export type MemoryKind = "command" | "shortcut";
 export type MemorySource = "builtin" | "custom";
 export type CategoryId = string;
@@ -80,6 +81,6 @@ export const EMPTY_QUICKMEMORY_DATA: QuickMemoryData = {
 };
 
 export const kindLabel: Record<MemoryKind, string> = {
-  command: "命令",
-  shortcut: "快捷键",
+  command: trUi("命令", "Command"),
+  shortcut: trUi("快捷键", "Shortcut"),
 };

@@ -1,3 +1,4 @@
+import { t as trUi } from "../i18n";
 import { emit } from "@tauri-apps/api/event";
 import { clampPointToRect, normRect, type Pt, type Rect } from "./screenshot/geometry";
 
@@ -81,7 +82,7 @@ let opening: Promise<IDBDatabase | null> | undefined;
 
 function legacy(): StoredScreenshot[] {
   const items = JSON.parse(localStorage.getItem(SCREENSHOT_STORE_KEY) ?? "[]");
-  if (!Array.isArray(items)) throw new Error("截图历史格式异常");
+  if (!Array.isArray(items)) throw new Error(trUi("截图历史格式异常", "Invalid screenshot history"));
   return items;
 }
 
@@ -89,7 +90,7 @@ function transaction(db: IDBDatabase, write: boolean, run: (index: IDBObjectStor
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["reports", "images"], write ? "readwrite" : "readonly");
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("截图存储失败"));
+    tx.onabort = () => reject(tx.error ?? new Error(trUi("截图存储失败", "Could not save screenshot")));
     try { run(tx.objectStore("reports"), tx.objectStore("images")); }
     catch (error) { tx.abort(); reject(error); }
   });

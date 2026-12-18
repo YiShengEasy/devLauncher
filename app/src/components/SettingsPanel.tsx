@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t, locale, setLocale } from "../i18n";
 import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer, ListChecks } from "lucide-react";
 import { EnvironmentPanel } from "./EnvironmentPanel";
@@ -371,7 +372,7 @@ export function SettingsPanel({
         if (!cancelled) setDesktopEntries(settings);
       })
       .catch((error) => {
-        if (!cancelled) setEntryError(t(`读取桌面入口失败，${String(error)}`, `Failed to load launch options: ${String(error)}`));
+        if (!cancelled) setEntryError(t(`读取桌面入口失败，${nativeMessage(error)}`, `Failed to load launch options: ${nativeMessage(error)}`));
       });
 
     isAutostartEnabledApi()
@@ -379,7 +380,7 @@ export function SettingsPanel({
         if (!cancelled) setIsAutostartEnabled(enabled);
       })
       .catch((error) => {
-        if (!cancelled) setStatus(t(`读取开机自启动状态失败：${String(error)}`, `Failed to read login status: ${String(error)}`));
+        if (!cancelled) setStatus(t(`读取开机自启动状态失败：${nativeMessage(error)}`, `Failed to read login status: ${nativeMessage(error)}`));
       })
       .finally(() => {
         if (!cancelled) setIsAutostartLoading(false);
@@ -403,7 +404,7 @@ export function SettingsPanel({
         setCloudSyncMessage(syncStatus.hasSyncKey ? t("已读取本机保存的同步密钥，可点击“刷新状态”检查服务器。", "Sync key loaded. Refresh status to check the server.") : t("尚未保存同步密钥。", "No sync key saved."));
       })
       .catch((error) => {
-        if (!cancelled) setCloudSyncMessage(t(`读取同步状态失败：${String(error)}`, `Failed to load sync status: ${String(error)}`));
+        if (!cancelled) setCloudSyncMessage(t(`读取同步状态失败：${nativeMessage(error)}`, `Failed to load sync status: ${nativeMessage(error)}`));
       })
       .finally(() => {
         if (!cancelled) setCloudSyncLoading(null);
@@ -425,7 +426,7 @@ export function SettingsPanel({
         }
         await emit(THEME_CONFIG_CHANGED_EVENT, saved.theme);
       })
-      .catch((error) => setStatus(String(error)));
+      .catch((error) => setStatus(nativeMessage(error)));
   };
 
   const petMenuActions = useMemo(
@@ -478,7 +479,7 @@ export function SettingsPanel({
     const next = existingIndex >= 0
       ? widgetShortcuts.filter((_, index) => index !== existingIndex)
       : [...widgetShortcuts, { pageIndex, keyId }];
-    void persistWidgetShortcuts(next).catch((error) => setStatus(String(error)));
+    void persistWidgetShortcuts(next).catch((error) => setStatus(nativeMessage(error)));
   }
 
   function moveWidgetShortcut(index: number, direction: -1 | 1) {
@@ -486,7 +487,7 @@ export function SettingsPanel({
     if (target < 0 || target >= widgetShortcuts.length) return;
     const next = [...widgetShortcuts];
     [next[index], next[target]] = [next[target], next[index]];
-    void persistWidgetShortcuts(next).catch((error) => setStatus(String(error)));
+    void persistWidgetShortcuts(next).catch((error) => setStatus(nativeMessage(error)));
   }
 
   async function updateDesktopEntry(entry: keyof DesktopEntries, enabled: boolean) {
@@ -495,7 +496,7 @@ export function SettingsPanel({
     try {
       setDesktopEntries(await invoke<DesktopEntries>("set_desktop_entry", { entry, enabled }));
     } catch (error) {
-      setEntryError(t(`更改桌面入口失败，${String(error)}`, `Failed to change launch options: ${String(error)}`));
+      setEntryError(t(`更改桌面入口失败，${nativeMessage(error)}`, `Failed to change launch options: ${nativeMessage(error)}`));
     } finally {
       setSavingEntry(false);
     }
@@ -508,7 +509,7 @@ export function SettingsPanel({
     try {
       await persistKeyboardEdit(config, { ...config, macCtrlShortcuts });
     } catch (error) {
-      setEntryError(t(`保存后台快捷键失败，${String(error)}`, `Failed to save background shortcuts: ${String(error)}`));
+      setEntryError(t(`保存后台快捷键失败，${nativeMessage(error)}`, `Failed to save background shortcuts: ${nativeMessage(error)}`));
     } finally {
       setSavingEntry(false);
     }
@@ -551,7 +552,7 @@ export function SettingsPanel({
       setIsAutostartEnabled(nextEnabled);
       setStatus(nextEnabled ? t("开机自启动已开启。", "Launch at login enabled.") : t("开机自启动已关闭。", "Launch at login disabled."));
     } catch (error) {
-      setStatus(t(`开机自启动设置失败：${String(error)}`, `Failed to change login settings: ${String(error)}`));
+      setStatus(t(`开机自启动设置失败：${nativeMessage(error)}`, `Failed to change login settings: ${nativeMessage(error)}`));
     } finally {
       setIsAutostartLoading(false);
     }
@@ -567,7 +568,7 @@ export function SettingsPanel({
       setCloudSyncLatest(syncStatus.latestSnapshot ?? null);
       setCloudSyncMessage(syncStatus.hasSyncKey ? t("云端同步状态已刷新。", "Sync status refreshed.") : t("尚未保存同步密钥。", "No sync key saved."));
     } catch (error) {
-      setCloudSyncMessage(t(`读取同步状态失败：${String(error)}`, `Failed to load sync status: ${String(error)}`));
+      setCloudSyncMessage(t(`读取同步状态失败：${nativeMessage(error)}`, `Failed to load sync status: ${nativeMessage(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -584,7 +585,7 @@ export function SettingsPanel({
       setCloudSyncLatest(syncStatus.latestSnapshot ?? null);
       setCloudSyncMessage(t("同步密钥已保存到本机凭据存储，并会持续显示在输入框中，便于复制到新设备。", "Sync key saved in local credential storage. It stays visible for copying to another device."));
     } catch (error) {
-      setCloudSyncMessage(t(`保存同步密钥失败：${String(error)}`, `Failed to save sync key: ${String(error)}`));
+      setCloudSyncMessage(t(`保存同步密钥失败：${nativeMessage(error)}`, `Failed to save sync key: ${nativeMessage(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -601,7 +602,7 @@ export function SettingsPanel({
       setCloudSyncKey(generated.syncKey);
       setCloudSyncMessage(t("已生成并保存同步密钥。密钥会持续显示在输入框中，可复制到新设备恢复。", "Sync key generated and saved. Copy the visible key to restore on another device."));
     } catch (error) {
-      setCloudSyncMessage(t(`生成同步密钥失败：${String(error)}`, `Failed to generate sync key: ${String(error)}`));
+      setCloudSyncMessage(t(`生成同步密钥失败：${nativeMessage(error)}`, `Failed to generate sync key: ${nativeMessage(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -621,7 +622,7 @@ export function SettingsPanel({
       setCloudSyncHasKey(true);
       setCloudSyncMessage(t(`已上传云端快照：${new Date(snapshot.createdAt).toLocaleString(locale)}`, `Snapshot uploaded at ${new Date(snapshot.createdAt).toLocaleString(locale)}`));
     } catch (error) {
-      setCloudSyncMessage(t(`上传失败：${String(error)}`, `Upload failed: ${String(error)}`));
+      setCloudSyncMessage(t(`上传失败：${nativeMessage(error)}`, `Upload failed: ${nativeMessage(error)}`));
     } finally {
       setCloudSyncLoading(null);
     }
@@ -641,8 +642,8 @@ export function SettingsPanel({
         config: restoredConfig,
         theme: restoredConfig.theme ?? state.theme,
       }));
-      void emit(THEME_CONFIG_CHANGED_EVENT, useKeyboardStore.getState().theme).catch(error => setStatus(String(error)));
-      void resizeKeyboard(restoredConfig.theme).catch(error => setStatus(String(error)));
+      void emit(THEME_CONFIG_CHANGED_EVENT, useKeyboardStore.getState().theme).catch(error => setStatus(nativeMessage(error)));
+      void resizeKeyboard(restoredConfig.theme).catch(error => setStatus(nativeMessage(error)));
       setCloudSyncLatest(result.snapshot);
       setCloudSyncBackups(result.backupPaths);
       const tokens = result.snapshot.totpCount;
@@ -650,7 +651,7 @@ export function SettingsPanel({
         ? t("配置已恢复。旧快照不含令牌，已保留本机令牌。", "Settings restored. Local tokens kept because this snapshot predates token support.")
         : t(`配置已恢复，当前共有 ${tokens} 个令牌。`, `Settings restored. Tokens: ${tokens}.`));
     } catch (error) {
-      setCloudSyncMessage(t(`恢复失败：${String(error)}`, `Restore failed: ${String(error)}`));
+      setCloudSyncMessage(t(`恢复失败：${nativeMessage(error)}`, `Restore failed: ${nativeMessage(error)}`));
     } finally {
       setCloudSyncLoading(null);
       setConfirmRequest(null);
@@ -714,7 +715,7 @@ export function SettingsPanel({
           }).catch(() => {});
         }
       } catch (error) {
-        setStatus(String(error));
+        setStatus(nativeMessage(error));
         return;
       }
     }
@@ -749,7 +750,7 @@ export function SettingsPanel({
         username: entry.action.username,
       });
     } catch (error) {
-      setStatus(t(`清除密码失败：${String(error)}`, `Failed to clear password: ${String(error)}`));
+      setStatus(t(`清除密码失败：${nativeMessage(error)}`, `Failed to clear password: ${nativeMessage(error)}`));
       setConfirmRequest(null);
       return;
     }
@@ -784,7 +785,7 @@ export function SettingsPanel({
           username: entry.action.username,
         });
       } catch (error) {
-        setStatus(t(`删除网页密码失败：${String(error)}`, `Failed to delete web password: ${String(error)}`));
+        setStatus(t(`删除网页密码失败：${nativeMessage(error)}`, `Failed to delete web password: ${nativeMessage(error)}`));
         setConfirmRequest(null);
         return;
       }
@@ -1180,7 +1181,7 @@ export function SettingsPanel({
                   <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700, marginRight: "auto" }}>{t("桌面宠物", "Desktop pet")}</div>
                   {entrySwitch("petOnStartup", t("启动时显示桌宠", "Show pet at launch"))}
                   <Switch label={t("Codex 联动", "Connect Codex")} checked={Boolean(config?.pet?.codex?.enabled)} disabled={!config}
-                    onCheckedChange={enabled => setPetCodexEnabled(enabled).catch(error => setStatus(String(error)))} />
+                    onCheckedChange={enabled => setPetCodexEnabled(enabled).catch(error => setStatus(nativeMessage(error)))} />
                 </div>
                 <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6 }}>
                   {t("按", "Press")} {shortcutLabels.pet} {t("临时显示或隐藏桌宠。拖动可调整位置，单击展开菜单。", "to toggle the pet. Drag to move or click to open its menu.")}
@@ -1464,13 +1465,13 @@ export function SettingsPanel({
           const index = petMenuEditIndex;
           if (index === null) return;
           setPetMenuEditIndex(null);
-          void persistPetMenuAction(index, action).catch((error) => setStatus(String(error)));
+          void persistPetMenuAction(index, action).catch((error) => setStatus(nativeMessage(error)));
         }}
         onClear={() => {
           const index = petMenuEditIndex;
           if (index === null) return;
           setPetMenuEditIndex(null);
-          void persistPetMenuAction(index, null).catch((error) => setStatus(String(error)));
+          void persistPetMenuAction(index, null).catch((error) => setStatus(nativeMessage(error)));
         }}
       />
     )}

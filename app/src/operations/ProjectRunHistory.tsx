@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Input } from "@/components/ui/controls";
 import { runTitle } from "./launchPlans";
@@ -34,10 +35,10 @@ export function RunDetails({ run, onCopy, onPort }: { run: WorkflowRun; onCopy: 
       const port = info?.port;
       return <li key={s.stepId}><span>{s.name}</span>
         <strong>{info ? [info.reason, ...info.evidence].join(" · ") :
-          s.externalReuse ? tr("复用外部服务", "Reused external service") : s.message === tr("已复用健康服务", "Reused healthy service") ? s.message : runLabels[s.status]}</strong>
+          s.externalReuse ? tr("复用外部服务", "Reused external service") : s.message === "已复用健康服务" ? nativeMessage(s.message) : runLabels[s.status]}</strong>
         {port && <Button density="compact" onClick={() => onPort(port)}>{tr("检查端口", "Check port")} {port}</Button>}
         {info && <p>{info.next}</p>}
-        {info && !info.code && s.message && <p>{s.message}</p>}
+        {info && !info.code && s.message && <p>{nativeMessage(s.message)}</p>}
         {s.output && <details><summary>{tr("查看步骤输出", "Step output")}</summary><pre>{s.output}</pre></details>}
       </li>;
     })}</ol>
@@ -68,7 +69,7 @@ export function ProjectRunHistory({ projectId, targetRunId, latest, retryButton,
     setError("");
     void invoke<WorkflowRun[]>("operations_project_history", { projectId })
       .then(runs => { if (!disposed) setRecords(runs); })
-      .catch(e => { if (!disposed) setError(String(e)); });
+      .catch(e => { if (!disposed) setError(nativeMessage(e)); });
     return () => { disposed = true; };
   }, [projectId, latest?.id, latest?.status, reload, preview]);
   const found = records?.some(run => run.id === targetRunId);

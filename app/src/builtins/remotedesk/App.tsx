@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import React, { useEffect, useState, useRef } from "react";
 import { isMacPlatform } from "@/platform/shortcuts";
@@ -135,7 +136,7 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
       const result = await invoke<RdpLaunchResult>("launch_rdp", { id });
       setMsg(trUi("已启动 ", "Started ") + clientLabel(result.client));
     } catch (e) {
-      setMsg(String(e));
+      setMsg(nativeMessage(e));
     }
     setLaunching(null);
   }
@@ -166,7 +167,7 @@ function RdpProfiles({ rdpCaps }: { rdpCaps: RdpCapabilities | null }) {
         ))}
         <div style={{ display: "flex", gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-            <label htmlFor="rdp-port" style={fieldLabelStyle}>端口</label>
+            <label htmlFor="rdp-port" style={fieldLabelStyle}>{trUi("端口", "Port")}</label>
             <Input
               id="rdp-port"
               type="number"
@@ -298,7 +299,7 @@ function RdpTab({ active }: { active: boolean }) {
         if (stale) return;
         setRdpStatus(next);
         if (!next.running) setRdpHostInfo(null);
-      }).catch(error => { if (!stale) setRdpError(String(error)); });
+      }).catch(error => { if (!stale) setRdpError(nativeMessage(error)); });
     };
     invoke<RdpCapabilities>("get_rdp_capabilities")
       .then(next => { if (!stale) setRdpCaps(next); })
@@ -331,7 +332,7 @@ function RdpTab({ active }: { active: boolean }) {
         errorMessage: null,
       }));
     } catch (error) {
-      setRdpError(String(error));
+      setRdpError(nativeMessage(error));
     }
     setRdpStarting(false);
   }
@@ -344,7 +345,7 @@ function RdpTab({ active }: { active: boolean }) {
       setRdpHostInfo(null);
       setRdpStatus(current => ({ ...current, running: false }));
     } catch (error) {
-      setRdpError(String(error));
+      setRdpError(nativeMessage(error));
     }
     setRdpStarting(false);
   }

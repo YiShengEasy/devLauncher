@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { useSyncExternalStore } from "react";
 import { Direct } from "./direct";
 
@@ -27,7 +28,7 @@ export async function remoteFetch(path: string, identity: string | undefined, in
       direct.link.close();
       // A lost receipt is ambiguous. Even if HTTPS is already available,
       // replaying a send, an approval or an interrupt could act twice.
-      if (init.body) throw Error("连接切换，未收到操作确认。请先核对会话记录，避免重复提交。");
+      if (init.body) throw Error(tr("连接切换，未收到操作确认。请先核对会话记录，避免重复提交。", "Network changed before confirmation. Check the session before resending."));
     }
   }
   return fetch("/api/" + path, init);

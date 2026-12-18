@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Select } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
@@ -172,14 +173,14 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
         onValueChange={changeRoot}>
         {paths.map(path => <option key={path} value={path}>{path}</option>)}
       </Select>}
-      {!project && <Button disabled={busy || loading} onClick={() => void choose().catch(e => setError(String(e)))}>
+      {!project && <Button disabled={busy || loading} onClick={() => void choose().catch(e => setError(nativeMessage(e)))}>
         <FolderOpen size={14}/>{tr("选择目录", "Choose folder")}
       </Button>}
       <Button aria-label={tr("重新扫描任务", "Rescan tasks")} title={tr("重新扫描任务", "Rescan tasks")} disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>
         <RefreshCw size={14}/>
       </Button>
       {!project && profile && <Button variant="danger" aria-label={tr("移除任务档案", "Remove task profile")} title={tr("移除任务档案", "Remove task profile")} disabled={busy || loading}
-        onClick={() => void remove().catch(e => setError(String(e)))}><Trash2 size={14}/></Button>}
+        onClick={() => void remove().catch(e => setError(nativeMessage(e)))}><Trash2 size={14}/></Button>}
       <Button disabled={busy || loading || (!!project && !root)} onClick={() => setPanel("configs")}>{tr("配置收藏", "Saved configs")}</Button>
       {!project && <Button onClick={() => setPanel("history")}>{tr("工作流记录", "Workflow history")}</Button>}
     </div>
@@ -191,7 +192,7 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
           : project ? <><span>{tr("未定位到当前方案的任务目录。", "Task folder missing.")}</span><Button onClick={onFiles}>{tr("配置项目目录", "Set project folder")}</Button></>
           : <span>{tr("选择项目目录，扫描 Runme 和 package.json 中的任务。", "Select a folder to scan Runme and package.json tasks.")}</span>}
       </div> : missing && !project ? <div className="ops-workspace-empty">
-        <span>{tr("任务目录已移动", "Task folder moved")}</span><Button onClick={() => void choose(profile).catch(e => setError(String(e)))}>{tr("重新定位", "Locate")}</Button>
+        <span>{tr("任务目录已移动", "Task folder moved")}</span><Button onClick={() => void choose(profile).catch(e => setError(nativeMessage(e)))}>{tr("重新定位", "Locate")}</Button>
       </div> : source && data && <TaskList key={source.root} source={source} data={data}
         save={save} busy={busy} onBusy={setBusy} workflows={workflows} onMessage={onMessage} onModalChange={setTaskDialog}/>}
     {panel && <TaskPanel panel={panel} root={source?.root ?? root} projectId={source?.projectId ?? profile?.id}

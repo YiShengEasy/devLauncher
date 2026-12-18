@@ -1,10 +1,11 @@
+import { t as tr } from "./locale";
 const labels = {
-  sending: "发送中…",
-  sent: "已发送",
-  queued: "已排队，等待电脑接手",
-  paused: "已排队，请在电脑上恢复会话",
-  working: "正在处理",
-  replying: "正在回复",
+  sending: tr("发送中…", "Sending…"),
+  sent: tr("已发送", "Sent"),
+  queued: tr("已排队，等待电脑接手", "Queued for desktop"),
+  paused: tr("已排队，请在电脑上恢复会话", "Queued. Resume on desktop."),
+  working: tr("正在处理", "Processing"),
+  replying: tr("正在回复", "Replying"),
 };
 
 export type ReplyPhase = keyof typeof labels;

@@ -3,6 +3,29 @@ import { controls } from "./controls.js";
 const $ = id => document.getElementById(id);
 const desk = $("desk"), canvas = $("screen"), gate = $("gate"), pin = $("pin");
 const context = canvas.getContext("2d", { alpha: false });
+const localeKey = "devlauncher.viewer.language";
+let preference = new URL(location.href).searchParams.get("lang");
+try { preference ||= localStorage.getItem(localeKey); } catch { /* storage disabled */ }
+const english = preference ? preference === "en" : !/^zh/i.test(navigator.language);
+const t = (zh, en) => english ? en : zh;
+if (english) {
+  document.documentElement.lang = "en";
+  for (const element of document.querySelectorAll("[data-en]")) element.textContent = element.dataset.en;
+  for (const attr of ["aria-label", "placeholder"]) {
+    for (const element of document.querySelectorAll("[data-en-" + attr + "]")) {
+      element.setAttribute(attr, element.getAttribute("data-en-" + attr));
+    }
+  }
+}
+$("locale").textContent = t("English", "简体中文");
+$("locale").onclick = () => {
+  const next = t("en", "zh");
+  const url = new URL(location.href);
+  url.searchParams.delete("lang");
+  try { localStorage.setItem(localeKey, next); } catch { url.searchParams.set("lang", next); }
+  location.replace(url);
+};
+
 const host = location.host;
 $("host").textContent = host;
 // Keep the text field visible on mobile browsers whose on-screen keyboard overlays the page.
@@ -15,7 +38,7 @@ document.addEventListener("focusin", fitKeyboard);
 let socket, credentials, reconnect, retry = 0, suspended = false, heartbeat;
 const controlsUI = controls(message => {
   if (socket?.readyState === WebSocket.OPEN && !desk.hidden) socket.send(JSON.stringify(message));
-});
+}, t);
 
 function immersive(active) {
   desk.classList.toggle("immersive", active);
@@ -54,10 +77,10 @@ function showLogin(message = "") {
   credentials = null;
   suspended = false;
   retry = 0;
-  $("credentials").hidden = false;
+  $("locale").hidden = $("credentials").hidden = false;
   pin.value = "";
   pin.disabled = false;
-  $("connect").textContent = "连接电脑";
+  $("connect").textContent = t("连接电脑", "Connect");
   $("connect").disabled = false;
   $("cancel").hidden = true;
   $("notice").textContent = message;
@@ -65,7 +88,7 @@ function showLogin(message = "") {
 }
 
 function pending(label) {
-  $("credentials").hidden = true;
+  $("locale").hidden = $("credentials").hidden = true;
   pin.disabled = true;
   $("connect").disabled = true;
   $("connect").textContent = label;
@@ -105,16 +128,16 @@ async function draw(data, source) {
 }
 
 const errors = {
-  invalid_pin: "PIN 不正确，请查看共享电脑上的 6 位数字。",
-  expired: "连接链接已失效，请重新扫码或输入新的 PIN。",
-  rate_limit: "尝试次数过多，请稍后再试或使用二维码连接。",
-  busy: "已有 3 台设备连接，请先断开一台。",
-  desktop: "无法获取桌面或操作权限，请检查共享电脑上的提示。",
+  invalid_pin: t("PIN 不正确，请查看共享电脑上的 6 位数字。", "Incorrect PIN. Check the six digits on the shared computer."),
+  expired: t("连接链接已失效，请重新扫码或输入新的 PIN。", "Link expired. Scan again or enter a new PIN."),
+  rate_limit: t("尝试次数过多，请稍后再试或使用二维码连接。", "Too many attempts. Wait or use the QR code."),
+  busy: t("已有 3 台设备连接，请先断开一台。", "Three devices are connected. Disconnect one first."),
+  desktop: t("无法获取桌面或操作权限，请检查共享电脑上的提示。", "Check screen access and control permissions on the shared computer."),
 };
 
 function connect() {
   if (!credentials || suspended) return;
-  pending(retry ? "正在重连…" : "正在连接…");
+  pending(retry ? t("正在重连…", "Reconnecting…") : t("正在连接…", "Connecting…"));
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + host + "/ws";
   const ws = socket = new WebSocket(url);
   ws.binaryType = "arraybuffer";
@@ -138,18 +161,18 @@ function connect() {
     lastResponse = Date.now();
     if (typeof e.data === "string") {
       const msg = JSON.parse(e.data);
-      if (msg.error) return showLogin(errors[msg.error] || "连接失败，请重新扫码。");
+      if (msg.error) return showLogin(errors[msg.error] || t("连接失败，请重新扫码。", "Connection failed. Scan again."));
       if (msg.type === "hello") {
         hello = msg;
         pin.value = "";
         gate.hidden = true;
         desk.hidden = false;
-        $("status").textContent = "已连接";
+        $("status").textContent = t("已连接", "Connected");
         $("details").textContent = msg.screen_w + " × " + msg.screen_h;
         ws.send(JSON.stringify({ type: "quality", mode: $("quality").value }));
         ping();
       } else if (msg.type === "pong" && msg.id === pingId) {
-        $("status").textContent = "已连接 · " + Math.round(performance.now() - pingTime) + " ms";
+        $("status").textContent = t("已连接 · ", "Connected · ") + Math.round(performance.now() - pingTime) + " ms";
       }
       return;
     }
@@ -166,14 +189,14 @@ function connect() {
       }
       ws.send('{"type":"ack"}');
     }).catch(() => {
-      if (socket === ws) showLogin("画面解码失败，请更新浏览器或重新连接。");
+      if (socket === ws) showLogin(t("画面解码失败，请更新浏览器或重新连接。", "Cannot decode screen. Update your browser or reconnect."));
     });
   };
   function lost() {
     if (socket !== ws) return;
     cleanUp();
-    if (retry >= 4) return showLogin("连接中断，请确认两台设备的网络和共享状态后重新扫码。");
-    pending("连接中断，正在重连…");
+    if (retry >= 4) return showLogin(t("连接中断，请确认两台设备的网络和共享状态后重新扫码。", "Disconnected. Check the network and sharing settings, then scan again."));
+    pending(t("连接中断，正在重连…", "Disconnected. Reconnecting…"));
     reconnect = setTimeout(connect, 500 * (2 ** retry++));
   }
   ws.onclose = lost;
@@ -200,7 +223,7 @@ function visibility(hidden) {
   if (hidden && credentials && !suspended) {
     suspended = true;
     cleanUp();
-    pending("已暂停");
+    pending(t("已暂停", "Paused"));
   } else if (!hidden && suspended) {
     suspended = false;
     connect();

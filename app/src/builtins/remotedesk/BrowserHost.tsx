@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { DependencyHelp } from "@/components/DependencyHelp";
@@ -50,7 +51,7 @@ export function useBrowserHost() {
         }
         setPollError("");
       } catch (e) {
-        if (!stale) setPollError(String(e));
+        if (!stale) setPollError(nativeMessage(e));
       }
       if (!stale) timer = window.setTimeout(poll, 1500);
     }
@@ -75,7 +76,7 @@ export function useBrowserHost() {
         if (command === "stop_frp") setFrp(false);
       }
     } catch (e) {
-      setError(String(e));
+      setError(nativeMessage(e));
     } finally {
       setBusy("");
     }

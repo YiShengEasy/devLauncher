@@ -63,6 +63,15 @@
 }
 .ops-sidebar-filters .dl-select { flex: 1 1 0; min-width: 0; margin: 8px 0; }
 .ops-sidebar-filters .dl-select:last-of-type { flex-grow: 1.18; }
+:lang(en) .ops-title nav .dl-select { width: 108px; }
+@media (min-width: 701px) {
+  :lang(en) .ops-sidebar-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 8px 0;
+  }
+  :lang(en) .ops-sidebar-filters .dl-select { margin: 0; width: 100%; }
+}
 .ops-project-list { flex: 1; min-height: 0; padding: 0 3px; margin: 0 -3px; overflow: auto; }
 .ops-project-list h2 { font-size: var(--dl-font-size-sm); margin: 14px 8px 7px; color: var(--dl-muted); }
 .ops-project-list h2 small { margin-left: 4px; font-weight: 400; }

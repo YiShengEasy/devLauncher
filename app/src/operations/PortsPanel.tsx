@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { wrapPanelTab } from "./panelFocus";
@@ -42,7 +43,7 @@ export function PortsPanel({ preview, onClose, initialPort }: { initialPort?: nu
     try {
       setRows(await invoke<PortEntry[]>("operations_ports"));
       setChecked(new Date().toLocaleTimeString());
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
     finally { setLoading(false); }
   }, [preview]);
   useEffect(() => { panel.current?.focus(); void refresh(); }, [refresh]);
@@ -69,7 +70,7 @@ export function PortsPanel({ preview, onClose, initialPort }: { initialPort?: nu
         await refresh();
         setNotice(outcome.listenerStopped ? tr(`进程 ${row.pid} 已不再监听目标端口`, `Process ${row.pid} no longer listens on this port`) : tr(`已发送终止请求，但进程 ${row.pid} 仍在监听；可能正在退出或由服务自动重启`, `Shutdown requested. Process ${row.pid} is still listening or restarting.`));
       }
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
     finally { setClosingPid(null); }
   };
   const filtered = rows.filter((row) => {

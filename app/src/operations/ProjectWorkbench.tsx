@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Select } from "@/components/ui/controls";
 import { ThemedIcon } from "@/icons/ThemedIcon";
@@ -72,7 +73,7 @@ function LocalSource({ project, plan, label, onFiles, disabled }: {
         "operations_files_list", { projectId: project.id, directory: configDirectory(file) },
       ).catch(() => undefined);
       if (!disposed && listing && listedConfigFile(file, listing.entries)) setChecked({ project, plan, source, file });
-    }).catch(e => { if (!disposed) setError(String(e)); });
+    }).catch(e => { if (!disposed) setError(nativeMessage(e)); });
     return () => { disposed = true; };
   }, [plan, project, revision]);
   if (target.type !== "local") return null;
@@ -209,7 +210,7 @@ export function ProjectWorkbench(props: Props) {
       <Button variant="plain" onClick={() => props.onFiles()}>
         <ThemedIcon kind="folder" size={15} classic={<FolderOpen size={15}/>} />{tr("文件与配置", "Files & config")}
       </Button>
-      <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(String(e)))}>{tr("项目资料", "Projects")}</Button>
+      <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(nativeMessage(e)))}>{tr("项目资料", "Projects")}</Button>
       {workflow && <Button variant="plain" onClick={() => props.onWorkflow(workflow.id)}>
         <ThemedIcon kind="workflow" size={15} classic={<Workflow size={15}/>} />{changed ? tr("下次启动步骤", "Next steps") : tr("启动步骤", "Launch steps")}
       </Button>}

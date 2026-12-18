@@ -53,7 +53,7 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
   return <aside inert={locked} aria-label={tr("项目列表", "Projects")} className="ops-sidebar">
     <div className="ops-sidebar-actions">
       <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input density="plain" aria-label={tr("搜索项目或工作流", "Search projects or workflows")} type="search"
-        placeholder={tr("项目、方案或端口", "Project, plan or port")} value={query} onChange={e => setQuery(e.target.value)}
+        placeholder={tr("项目、方案或端口", "Search projects")} value={query} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) select(sections[0][1][0].id);
           if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); }

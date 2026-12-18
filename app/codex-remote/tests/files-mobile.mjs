@@ -38,7 +38,7 @@ let uploaded;
 const errors = [];
 const requests = [];
 try {
-  const context = await browser.newContext({
+  const context = await browser.newContext({ locale: "zh-CN",
     viewport: { width: 320, height: 660 }, isMobile: true, hasTouch: true,
     serviceWorkers: "block", acceptDownloads: true, reducedMotion: "reduce",
   });

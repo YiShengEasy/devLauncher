@@ -12,9 +12,9 @@ const file = join(dir, 'phone.html')
 const pair = (code, ttl) => writePairPage(file, {
   code, url: 'https://remote.invalid/#pair=' + code, readOnly: true, expiresAt: Date.now() + ttl,
 })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
 try {
-  const tab = await browser.newPage({ viewport: { width: 420, height: 700 } })
+  const tab = await browser.newPage({ locale: "zh-CN", viewport: { width: 420, height: 700 } })
   tab.setDefaultTimeout(8500)
   const requests = []
   tab.on('request', r => { if (!r.url().startsWith('file:')) requests.push(r.url()) })
@@ -27,6 +27,10 @@ try {
   pair('CCCC3333DDDD', 3600000)
   await tab.getByText('CCCC 3333 DDDD').waitFor()
   assert.equal(await tab.locator('svg').count(), 1)
+  assert.equal(await tab.evaluate(() => document.body.scrollWidth > innerWidth), false)
+  await tab.getByRole('button', { name: 'English' }).click()
+  await tab.getByText('Scan with your phone').waitFor()
+  await tab.setViewportSize({ width: 320, height: 640 })
   assert.equal(await tab.evaluate(() => document.body.scrollWidth > innerWidth), false)
   writePairPage(file, null)
   await tab.reload()

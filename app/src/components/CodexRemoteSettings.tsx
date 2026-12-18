@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { isMacPlatform } from "@/platform/shortcuts";
 import { Button, Input, Modal, Switch } from "@/components/ui/controls";
@@ -95,7 +96,7 @@ function LanAcceleration({ visible }: { visible: boolean }) {
       if (!next || (install && !next.installed)) throw Error(t("直连组件暂不可用", "Direct connection unavailable"));
       setComponent(next);
     } catch (error) {
-      setFailure(String(error));
+      setFailure(nativeMessage(error));
     } finally {
       checking.current = false;
       setPending(null);
@@ -235,7 +236,7 @@ function FilePermissions({ device, busy, save }: {
       const folders = [...new Set([...grant.folders, ...paths])];
       if (folders.length > 8) return setError(t("每台设备最多共享 8 个文件夹，请重新选择。", "Choose up to eight folders per device."));
       setDraft({ ...grant, folders });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
     finally { setPicking(false); }
   }
   async function apply(grant: FileAccess) {
@@ -244,7 +245,7 @@ function FilePermissions({ device, busy, save }: {
     try {
       await save({ ...grant, upload: grant.upload && !device.readOnly });
       setDraft(undefined);
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
   }
   return <>
     <Button disabled={busy} onClick={() => { setError(""); setDraft(current); }}>
@@ -380,7 +381,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
           });
         }
       } catch (e) {
-        if (!disposed && seq === sequence.current) setStatusError(String(e));
+        if (!disposed && seq === sequence.current) setStatusError(nativeMessage(e));
       } finally {
         if (!disposed) {
           setNow(Date.now());
@@ -401,7 +402,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
   }
 
   function run(task: () => Promise<void>) {
-    return perform(task).catch(e => setError(String(e)));
+    return perform(task).catch(e => setError(nativeMessage(e)));
   }
 
   function save(next: typeof settings) {

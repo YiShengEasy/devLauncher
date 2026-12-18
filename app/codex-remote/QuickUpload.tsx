@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, ClipboardPaste, FolderOpen, Image, MonitorUp, X } from "lucide-react";
 import { issue, type Snapshot } from "./api";
@@ -8,23 +9,23 @@ const mib = 1024 * 1024;
 const imageTypes = new Map(["png", "jpg", "jpeg", "webp", "heic", "heif"].map(ext => [fileType("." + ext), ext]));
 
 async function clipboardScreenshot() {
-  if (!navigator.clipboard?.read) throw Error("浏览器不支持粘贴图片，请从相册选图");
+  if (!navigator.clipboard?.read) throw Error(tr("浏览器不支持粘贴图片，请从相册选图", "Pasting unavailable. Choose from photos."));
   try {
     for (const item of await navigator.clipboard.read()) {
       const type = item.types.find(t => imageTypes.has(t));
-      if (type) return new File([await item.getType(type)], "手机截图." + imageTypes.get(type), { type });
+      if (type) return new File([await item.getType(type)], tr("手机截图.", "Screenshot.") + imageTypes.get(type), { type });
     }
   } catch {
-    throw Error("无法读取剪贴板，请允许粘贴或从相册选图");
+    throw Error(tr("无法读取剪贴板，请允许粘贴或从相册选图", "Allow paste or choose from photos."));
   }
-  throw Error("剪贴板里没有可用的图片，请先复制截图或从相册选图");
+  throw Error(tr("剪贴板里没有可用的图片，请先复制截图或从相册选图", "Copy a screenshot or choose from photos."));
 }
 
 type Source = "clipboard" | "album" | "files";
 const options = {
-  clipboard: { label: "粘贴截图", Icon: ClipboardPaste, destination: "暂存区" },
-  album: { label: "从相册选图", Icon: Image, destination: "暂存区" },
-  files: { label: "选择文件", Icon: FolderOpen, destination: "收件夹" },
+  clipboard: { label: tr("粘贴截图", "Paste image"), Icon: ClipboardPaste, destination: tr("暂存区", "Staging") },
+  album: { label: tr("从相册选图", "Photos"), Icon: Image, destination: tr("暂存区", "Staging") },
+  files: { label: tr("选择文件", "Files"), Icon: FolderOpen, destination: tr("收件夹", "Inbox") },
 };
 type Job = {
   source: Source;
@@ -46,7 +47,7 @@ export function UploadButton() {
   if (!control) return null;
   const { job, open } = control;
   return <button type="button" className="upload-trigger" onClick={open}
-    aria-label="传到 Mac" aria-haspopup="dialog" title="传到 Mac">
+    aria-label={tr("传到 Mac", "Send to Mac")} aria-haspopup="dialog" title={tr("传到 Mac", "Send to Mac")}>
     {job?.status === "busy" ?
       <span className="upload-ring" style={{ background: `conic-gradient(var(--accent) ${job.percent}%, #dde9ff 0)` }}>
         <b>{job.percent}</b>
@@ -73,7 +74,7 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
   const busy = job?.status === "busy";
   const failed = job?.status === "failed";
   const { Icon, destination } = options[job?.source ?? "files"];
-  const title = !job ? "传到 Mac" : failed ? "上传失败" : busy ? "正在传到 Mac" : "已存入" + destination;
+  const title = !job ? tr("传到 Mac", "Send to Mac") : failed ? tr("上传失败", "Upload failed") : busy ? tr("正在传到 Mac", "Sending to Mac") : tr("已存入", "Saved to ") + destination;
 
   useLayoutEffect(() => {
     setOpen(false);
@@ -122,7 +123,7 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
     const controller = active.current = new AbortController();
     const { signal } = controller;
     const received: string[] = [];
-    let batch: Job = { source, name: "正在读取剪贴板…", index: 0, bytes: 0, count: 1, percent: 0, status: "busy" };
+    let batch: Job = { source, name: tr("正在读取剪贴板…", "Reading clipboard…"), index: 0, bytes: 0, count: 1, percent: 0, status: "busy" };
     try {
       if (source === "clipboard") {
         setJob(batch);
@@ -131,9 +132,9 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
       }
       const total = files.reduce((sum, file) => sum + file.size, 0);
       batch = { ...batch, name: files[0].name, bytes: total, count: files.length };
-      if (files.some(file => file.size > 256 * mib)) throw Error("单个文件最多上传 256 MB");
+      if (files.some(file => file.size > 256 * mib)) throw Error(tr("单个文件最多上传 256 MB", "256 MB per file maximum"));
       if (temporary && files.some(file => !imageTypes.has(fileType(file.name)))) {
-        throw Error("请选择 PNG、JPEG、WebP、HEIC 或 HEIF 图片");
+        throw Error(tr("请选择 PNG、JPEG、WebP、HEIC 或 HEIF 图片", "Choose PNG, JPEG, WebP, HEIC or HEIF"));
       }
       let sent = 0;
       for (const file of files) {
@@ -152,7 +153,7 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
       if (!signal.aborted) setJob({ ...batch, name: received[0], percent: 100, status: "success", received });
     } catch (error) {
       if (!signal.aborted) setJob({ ...batch, status: "failed", received,
-        error: (received.length ? "已上传 " + received.length + " 项，" : "") + issue(error) });
+        error: (received.length ? tr("已上传 ", "Uploaded ") + received.length + tr(" 项，", " items, ") : "") + issue(error) });
     } finally {
       if (active.current === controller) active.current = null;
       // Cancelling later chunks does not undo already accepted files.
@@ -162,7 +163,7 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
 
   return <UploadControl.Provider value={grant ? { job, open: show } : null}>
     <UploadRevision.Provider value={revision}>{children}</UploadRevision.Provider>
-    {grant && open && <dialog className="upload-sheet" ref={dialog} aria-label="快捷上传"
+    {grant && open && <dialog className="upload-sheet" ref={dialog} aria-label={tr("快捷上传", "Quick upload")}
       onCancel={e => { e.preventDefault(); close(); }}
       onClick={e => { if (e.target === e.currentTarget) close(); }}>
       <div className="upload-body">
@@ -171,9 +172,9 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
           onTouchEnd={e => { if (e.changedTouches[0].clientY - dragStart.current > 55) close(); }}>
           <div className="rowbody">
             <h2 aria-live="polite">{title}</h2>
-            <div className="upload-target" data-offline={offline}><i /><span className="truncate">{state.host}</span>{offline && " · 正在重连"}</div>
+            <div className="upload-target" data-offline={offline}><i /><span className="truncate">{state.host}</span>{offline && tr(" · 正在重连", " · Reconnecting")}</div>
           </div>
-          {!busy && <button type="button" className="upload-close" aria-label="关闭" onClick={close}><X size={18} /></button>}
+          {!busy && <button type="button" className="upload-close" aria-label={tr("关闭", "Close")} onClick={close}><X size={18} /></button>}
         </div>
         {!job ? <div className="upload-choices">
           {grant.library && <input type="file" ref={album} hidden multiple accept={[...imageTypes.keys()].join(",")}
@@ -194,27 +195,27 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
             <div className="upload-current">
               <span className="upload-symbol"><Icon size={21} /></span>
               <div className="rowbody">
-                <strong className={busy ? "truncate" : "upload-name"}>{!busy && job.count > 1 ? job.count + " 个文件" : job.name}</strong>
+                <strong className={busy ? "truncate" : "upload-name"}>{!busy && job.count > 1 ? job.count + tr(" 个文件", " files") : job.name}</strong>
                 <small>{busy && job.count > 1 && `${job.index}/${job.count} · `}{size(job.bytes)} · {destination}</small>
               </div>
               {busy ? <b>{job.percent}%</b> : <Check size={23} color="#13825e" />}
             </div>}
-          {job.count > 1 && !!job.received?.length && <ul className="upload-results" aria-label="已上传文件">
+          {job.count > 1 && !!job.received?.length && <ul className="upload-results" aria-label={tr("已上传文件", "Uploaded files")}>
             {job.received.map((name, i) => <li key={i}><Check size={15} color="#13825e" />{name}</li>)}
           </ul>}
-          {busy && <progress aria-label="上传进度" value={job.percent} max={100} />}
+          {busy && <progress aria-label={tr("上传进度", "Progress")} value={job.percent} max={100} />}
           <div className="upload-actions">
-            {failed ? <button type="button" onClick={() => setJob(undefined)}>返回</button> : <>
-              <button type="button" onClick={cancel}>{busy ? "取消上传" : "继续上传"}</button>
-              <button type="button" onClick={close}>{busy ? "收起" : "完成"}</button>
+            {failed ? <button type="button" onClick={() => setJob(undefined)}>{tr("返回", "Back")}</button> : <>
+              <button type="button" onClick={cancel}>{busy ? tr("取消上传", "Cancel") : tr("继续上传", "Resume")}</button>
+              <button type="button" onClick={close}>{busy ? tr("收起", "Hide") : tr("完成", "Done")}</button>
             </>}
           </div>
         </>}
-        <p className="upload-note">{busy ? "收起后可在其他页面查看进度" : "仅传到电脑，不会发送到会话"}</p>
+        <p className="upload-note">{busy ? tr("收起后可在其他页面查看进度", "Track progress on other pages") : tr("仅传到电脑，不会发送到会话", "Sent to Mac only, outside chat")}</p>
       </div>
     </dialog>}
     {grant && !open && notice && job && <button type="button" className="upload-toast" onClick={show}>
-      {failed ? <CircleAlert size={17} /> : <Check size={17} />}<span role="status">{title}</span><b>查看</b>
+      {failed ? <CircleAlert size={17} /> : <Check size={17} />}<span role="status">{title}</span><b>{tr("查看", "View")}</b>
     </button>}
   </UploadControl.Provider>;
 }

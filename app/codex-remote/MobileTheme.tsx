@@ -1,3 +1,4 @@
+import { locale, t as tr } from "./locale";
 import { Alert, Button, ConfigProvider, Empty, Input, Spin, type ThemeConfig } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
 import { X } from "lucide-react";
@@ -27,7 +28,7 @@ function Action({ type = "button", intent, ...rest }: ActionProps) {
 }
 function Feedback({ text, dismiss }: NoticeProps) {
   return <Alert className="notice" type="error" showIcon title={text}
-    action={dismiss && <Button type="text" icon={<X size={18} />} aria-label="关闭提示" onClick={dismiss} />} />;
+    action={dismiss && <Button type="text" icon={<X size={18} />} aria-label={tr("关闭提示", "Dismiss")} onClick={dismiss} />} />;
 }
 function Blank({ children }: { children: React.ReactNode }) {
   return typeof children === "string" && children.endsWith("…")
@@ -41,7 +42,7 @@ const controls = {
 };
 
 export function MobileTheme({ children }: { children: React.ReactNode }) {
-  return <ConfigProvider locale={zhCN} theme={theme} button={{ autoInsertSpace: false }} wave={{ disabled: true }}>
+  return <ConfigProvider locale={locale === "zh" ? zhCN : undefined} theme={theme} button={{ autoInsertSpace: false }} wave={{ disabled: true }}>
     <ControlsContext.Provider value={controls}>{children}</ControlsContext.Provider>
   </ConfigProvider>;
 }

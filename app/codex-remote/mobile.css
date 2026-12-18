@@ -213,3 +213,13 @@ nav [aria-current] svg { stroke-width: 2.35; }
 .ant-image-preview .ant-image-preview-img { max-height: calc(100dvh - 172px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 .ant-image-preview .ant-image-preview-close { top: calc(10px + env(safe-area-inset-top)); }
 .ant-image-preview .ant-image-preview-footer { padding-bottom: env(safe-area-inset-bottom); }
+
+.pair .language { margin-left: auto; }
+.settings .language.ant-btn { margin: 0; }
+:lang(en) .file-library .ant-segmented-item-label { font-size: 12px; padding-inline: 1px; }
+:lang(en) .settings dd { min-width: 0; }
+:lang(en) .settings dt { max-width: 47%; }
+@media (max-width: 360px) {
+  :lang(en) .pair { padding-inline: 16px; }
+  :lang(en) .pair .brand { font-size: 17px; gap: 7px; }
+}

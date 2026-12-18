@@ -56,7 +56,7 @@ function hold(op) {
 let pendingQueue;
 let retryState = false, revoke = false, missing = false, dropSend = false;
 try {
-  const context = await browser.newContext({
+  const context = await browser.newContext({ locale: "zh-CN",
     viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, serviceWorkers: "block",
   });
   const page = await context.newPage();

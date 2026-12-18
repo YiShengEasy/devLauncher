@@ -1,3 +1,4 @@
+import { t as tr, serviceMessage } from "./locale";
 import { remoteFetch, type Route } from "./transport";
 
 export type Status = "idle" | "active" | "waiting" | "completed" | "failed" | "interrupted" | "unknown";
@@ -45,7 +46,7 @@ export type Snapshot = {
   models: { id: string; name: string; efforts: string[] }[];
   requests: Prompt[];
 };
-export const workBuddyLogin = "请在 Mac 上打开「Codex 远程访问」，点击「登录 CodeBuddy」，完成后刷新。";
+export const workBuddyLogin = tr("请在 Mac 上打开「Codex 远程访问」，点击「登录 CodeBuddy」，完成后刷新。", "Open Codex Remote on Mac, sign in to CodeBuddy and refresh.");
 export type ReplyImage = { ref: string; alt: string };
 export type Item = {
   incomplete?: boolean;
@@ -93,16 +94,16 @@ export async function api<T>(path: string, body?: object, identity?: string, rea
     },
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
   });
-  if (response.status === 401 && path !== "pair") throw new Unpaired("请重新配对");
-  const data = await response.json().catch(() => { throw Error("连接异常，请检查访问地址"); });
+  if (response.status === 401 && path !== "pair") throw new Unpaired(tr("请重新配对", "Pair again"));
+  const data = await response.json().catch(() => { throw Error(tr("连接异常，请检查访问地址", "Check the connection URL")); });
   // A temporary FRP error page can itself be a 404. Only discard a draft on
   // the bridge's explicit missing/unauthorized conversation response.
   if (response.status === 404 && data?.error === "会话不存在或未授权") throw new ThreadUnavailable(data.error);
-  if (!response.ok) throw Error(data.error || "请求失败，请稍后重试");
+  if (!response.ok) throw Error(serviceMessage(data.error) || tr("请求失败，请稍后重试", "Request failed. Retry later."));
   return data;
 }
 
 export function issue(error: unknown) {
-  if (error instanceof TypeError || error instanceof DOMException) return "连接中断或超时，请刷新确认结果";
-  return error instanceof Error ? error.message : "请求失败";
+  if (error instanceof TypeError || error instanceof DOMException) return tr("连接中断或超时，请刷新确认结果", "Connection lost or timed out. Refresh to check.");
+  return error instanceof Error ? serviceMessage(error.message) : tr("请求失败", "Request failed");
 }

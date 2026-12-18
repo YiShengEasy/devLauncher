@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { wrapPanelTab } from "./panelFocus";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
@@ -34,7 +35,7 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
   const request = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(""); setNotice(""); setProgress(null);
-    try { await action(); } catch (e) { if (mounted.current) setError(String(e)); }
+    try { await action(); } catch (e) { if (mounted.current) setError(nativeMessage(e)); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
   const loadHosts = () => request(async () => {
@@ -49,7 +50,7 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
   const close = async () => {
     if (busy && !connection) return;
     if (connection && !await confirm({ title: busy ? tr("中止传输并关闭", "Abort and close") : tr("断开 SFTP", "Disconnect SFTP"), message: `${target}\n${busy ? tr("当前请求会被中断，远端可能保留临时上传文件。", "Temporary uploads may remain on the server.") : tr("关闭此文件连接，不影响 SSH 终端和远端服务。", "SSH and remote services will stay active.")}`, confirmLabel: tr("断开并关闭", "Disconnect and close") })) return;
-    try { await disconnect(); onClose(); } catch (e) { setError(String(e)); }
+    try { await disconnect(); onClose(); } catch (e) { setError(nativeMessage(e)); }
   };
   useEffect(() => {
     mounted.current = true; panel.current?.focus();
@@ -57,7 +58,7 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
     let unlisten: (() => void) | undefined;
     if (!preview) void listen<{ sessionId: string; bytes: number; total: number }>("operations-sftp-progress", ({ payload }) => {
       if (payload.sessionId === id.current && mounted.current) setProgress(payload);
-    }).then((fn) => { if (mounted.current) unlisten = fn; else fn(); }).catch((e) => mounted.current && setError(String(e)));
+    }).then((fn) => { if (mounted.current) unlisten = fn; else fn(); }).catch((e) => mounted.current && setError(nativeMessage(e)));
     return () => { mounted.current = false; unlisten?.(); if (id.current) void invoke("operations_sftp_disconnect", { sessionId: id.current }).catch(() => {}); };
   }, []);
   useEffect(() => {
@@ -106,11 +107,11 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
         const bytes = await invoke<number>("operations_sftp_transfer", { sessionId, direction: "download", localPath, remotePath: entry.path, name: null });
         if (mounted.current && id.current === sessionId) setNotice(tr(`下载完成 · ${bytes.toLocaleString()} 字节 · ${localPath}`, `Downloaded · ${bytes.toLocaleString()} bytes · ${localPath}`));
       });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
   };
   return <div className="ops-overlay"><div ref={panel} tabIndex={-1} className="ops-sftp theme-dialog-surface" role="dialog" aria-modal="true" aria-label={tr("SFTP 远程文件", "SFTP files")}>
     <header><FolderSync size={21} /><strong>{tr("SFTP 远程文件", "SFTP files")}</strong><Button variant="ghost" title={tr("关闭文件工具", "Close files")} aria-label={tr("关闭文件工具", "Close files")} disabled={busy && !connection} onClick={() => void close()}><X size={19} /></Button></header>
-    <div className="ops-sftp-connect"><label>{tr("主机", "Host")}<Select aria-label={tr("SFTP 主机", "SFTP host")} disabled={busy || !!connection || preview} value={profileId} onValueChange={setProfileId}><option value="">{tr("选择已保存主机", "Select saved host")}</option>{catalog?.profiles.map((p) => <option key={p.id} value={p.id}>{p.name} · {HOST_ENVIRONMENTS[p.environment]} · {p.target.host}</option>)}</Select></label><Button title={tr("重新加载主机", "Reload hosts")} aria-label={tr("重新加载 SFTP 主机", "Reload hosts")} disabled={preview || busy || !!connection} onClick={() => void loadHosts()}><RefreshCw size={16} /></Button><label>{tr("远程根目录", "Remote root")}<Input aria-label={tr("远程根目录", "Remote root")} value={root} disabled={busy || !!connection} onChange={(e) => setRoot(e.target.value)} /></label><label>{tr("认证", "Authentication")}<Select aria-label={tr("SFTP 认证方式", "SFTP authentication")} value={method} disabled={busy || !!connection} onValueChange={value => { setMethod(value); setSecret(""); }}><option value="agent">SSH Agent</option><option value="key">{tr("配置中的密钥", "Configured key")}</option><option value="password">{tr("密码", "Password")}</option></Select></label>{method !== "agent" && <label>{method === "key" ? tr("密钥口令（可空）", "Passphrase (optional)") : tr("密码", "Password")}<Input type="password" autoComplete="off" value={secret} disabled={busy || !!connection} onChange={(e) => setSecret(e.target.value)} /></label>}<Button variant="primary" disabled={!profile || preview || busy || !!connection} onClick={() => void connect()}>{tr("连接", "Connect")}</Button><Button disabled={!connection} onClick={() => void confirm({ title: busy ? tr("中止当前请求", "Abort request") : tr("断开文件连接", "Disconnect files"), message: `${target}\n${busy ? tr("远端可能保留临时上传文件，请重连后检查。", "Check for temporary uploads after reconnecting.") : tr("不影响 SSH 终端。", "SSH stays connected.")}`, confirmLabel: tr("断开", "Disconnect") }).then((yes) => { if (yes) return disconnect(); }).catch((e) => setError(String(e)))}><Unplug size={16} />{tr("断开", "Disconnect")}</Button></div>
+    <div className="ops-sftp-connect"><label>{tr("主机", "Host")}<Select aria-label={tr("SFTP 主机", "SFTP host")} disabled={busy || !!connection || preview} value={profileId} onValueChange={setProfileId}><option value="">{tr("选择已保存主机", "Select saved host")}</option>{catalog?.profiles.map((p) => <option key={p.id} value={p.id}>{p.name} · {HOST_ENVIRONMENTS[p.environment]} · {p.target.host}</option>)}</Select></label><Button title={tr("重新加载主机", "Reload hosts")} aria-label={tr("重新加载 SFTP 主机", "Reload hosts")} disabled={preview || busy || !!connection} onClick={() => void loadHosts()}><RefreshCw size={16} /></Button><label>{tr("远程根目录", "Remote root")}<Input aria-label={tr("远程根目录", "Remote root")} value={root} disabled={busy || !!connection} onChange={(e) => setRoot(e.target.value)} /></label><label>{tr("认证", "Authentication")}<Select aria-label={tr("SFTP 认证方式", "SFTP authentication")} value={method} disabled={busy || !!connection} onValueChange={value => { setMethod(value); setSecret(""); }}><option value="agent">SSH Agent</option><option value="key">{tr("配置中的密钥", "Configured key")}</option><option value="password">{tr("密码", "Password")}</option></Select></label>{method !== "agent" && <label>{method === "key" ? tr("密钥口令（可空）", "Passphrase (optional)") : tr("密码", "Password")}<Input type="password" autoComplete="off" value={secret} disabled={busy || !!connection} onChange={(e) => setSecret(e.target.value)} /></label>}<Button variant="primary" disabled={!profile || preview || busy || !!connection} onClick={() => void connect()}>{tr("连接", "Connect")}</Button><Button disabled={!connection} onClick={() => void confirm({ title: busy ? tr("中止当前请求", "Abort request") : tr("断开文件连接", "Disconnect files"), message: `${target}\n${busy ? tr("远端可能保留临时上传文件，请重连后检查。", "Check for temporary uploads after reconnecting.") : tr("不影响 SSH 终端。", "SSH stays connected.")}`, confirmLabel: tr("断开", "Disconnect") }).then((yes) => { if (yes) return disconnect(); }).catch((e) => setError(nativeMessage(e)))}><Unplug size={16} />{tr("断开", "Disconnect")}</Button></div>
     {target && <p className="ops-sftp-target">{target}</p>}{connection && <p className="ops-sftp-target">{connection.root} · {connection.fingerprint}</p>}
     {error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{preview && <p role="status">{tr("设计预览不连接远程文件系统", "Preview has no remote connection")}</p>}
     <div className="ops-sftp-path"><Button title={tr("上级目录", "Parent folder")} aria-label={tr("上级目录", "Parent folder")} disabled={!connection || !directory || busy} onClick={() => connection && void request(() => browse(connection.sessionId, directory.split('/').slice(0, -1).join('/')))}><ArrowUp size={17} /></Button><code>/{directory}</code><Button title={tr("刷新目录", "Refresh folder")} aria-label={tr("刷新远程目录", "Refresh remote folder")} disabled={!connection || busy} onClick={() => connection && void request(() => browse(connection.sessionId, directory))}><RefreshCw size={17} /></Button></div>
@@ -125,7 +126,7 @@ export function SftpPanel({ preview, onClose }: { preview: boolean; onClose: () 
       {!listing?.entries.length && <p>{busy ? tr("正在读取…", "Loading…") : !connection ? tr("尚未连接", "Disconnected") : listing ? tr("目录为空", "Empty folder") : tr("目录读取失败，可刷新重试", "Refresh to retry")}</p>}
       {listing?.truncated && <p role="status">{tr("仅显示前 2000 项", "First 2000 items")}</p>}
     </div>
-    <div className="ops-sftp-upload"><Button disabled={!connection || busy} onClick={() => void open({ multiple: false, directory: false }).then((file) => { if (typeof file === "string") { setLocalFile(file); setUploadName(file.split(/[\\/]/).pop() || ""); } }).catch((e) => setError(String(e)))}><File size={16} />{tr("选择文件", "Choose file")}</Button><span title={localFile}>{localFile || tr("未选择本地文件", "No file selected")}</span><Input aria-label={tr("上传文件名", "Upload name")} placeholder={tr("远程文件名", "Remote name")} value={uploadName} disabled={!localFile || busy} onChange={(e) => setUploadName(e.target.value)} /><Button disabled={!connection || !localFile || !uploadName || busy} onClick={() => void upload()}><Upload size={16} />{tr("上传", "Upload")}</Button></div>
+    <div className="ops-sftp-upload"><Button disabled={!connection || busy} onClick={() => void open({ multiple: false, directory: false }).then((file) => { if (typeof file === "string") { setLocalFile(file); setUploadName(file.split(/[\\/]/).pop() || ""); } }).catch((e) => setError(nativeMessage(e)))}><File size={16} />{tr("选择文件", "Choose file")}</Button><span title={localFile}>{localFile || tr("未选择本地文件", "No file selected")}</span><Input aria-label={tr("上传文件名", "Upload name")} placeholder={tr("远程文件名", "Remote name")} value={uploadName} disabled={!localFile || busy} onChange={(e) => setUploadName(e.target.value)} /><Button disabled={!connection || !localFile || !uploadName || busy} onClick={() => void upload()}><Upload size={16} />{tr("上传", "Upload")}</Button></div>
     {progress && <div className="ops-sftp-progress"><progress max={Math.max(1, progress.total)} value={progress.bytes} /><span>{progress.bytes.toLocaleString()} / {progress.total.toLocaleString()} B</span></div>}{dialog}
     {!!listing?.skipped && <p role="status">{listing.skipped} {tr("项文件名格式不受支持，未显示", " unsupported names hidden")}</p>}
   </div></div>;

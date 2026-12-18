@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input } from "@/components/ui/controls";
@@ -32,14 +33,14 @@ export default function ScreenRecordApp() {
       setDisplays(items);
       select(current => current ?? chooseDisplay(items, undefined)?.id);
       setProblem("");
-    } catch (e) { setProblem(String(e)); }
+    } catch (e) { setProblem(nativeMessage(e)); }
   }, []);
   const poll = useCallback(async () => {
     const n = ++serial.current;
     try {
       const next = await invoke<Recording>("screenrecord_status");
       if (n === serial.current) setStatus(next);
-    } catch (e) { setProblem(String(e)); }
+    } catch (e) { setProblem(nativeMessage(e)); }
   }, []);
   useEffect(() => {
     const onFocus = () => { void poll(); void refresh(); };
@@ -77,7 +78,7 @@ export default function ScreenRecordApp() {
       }
       await poll();
     } catch (error) {
-      setProblem(String(error));
+      setProblem(nativeMessage(error));
       await getCurrentWindow().show();
       await poll();
     } finally { setBusy(false); }
@@ -93,7 +94,7 @@ export default function ScreenRecordApp() {
       <Button variant="ghost" density="compact" title={trUi("刷新显示器", "Refresh displays")} aria-label={trUi("刷新显示器", "Refresh displays")} disabled={busy || active} onClick={() => { void poll(); void refresh(); }}><RefreshCw size={15}/></Button>
     </header>
     {reason && <p role="alert">{reason} {/权限|允许 DevLauncher 录屏/.test(reason) &&
-      <Button variant="ghost" density="compact" onClick={() => openPermissionSettings("screenRecording").catch(e => setProblem(String(e)))}>{trUi("打开系统设置", "System Settings")}</Button>}
+      <Button variant="ghost" density="compact" onClick={() => openPermissionSettings("screenRecording").catch(e => setProblem(nativeMessage(e)))}>{trUi("打开系统设置", "System Settings")}</Button>}
     </p>}
     <section className="rec-content">
       <div className="rec-diagram" aria-label={trUi("显示器布局", "Display layout")}>
@@ -112,10 +113,10 @@ export default function ScreenRecordApp() {
       {active ? <p className="rec-progress"><CircleDot size={18}/>{clock(status!.elapsedMs)}</p> :
         <label className="rec-option"><Input type="checkbox" checked={hidePanel} onChange={e => setHidePanel(e.target.checked)}/>{trUi("开始后隐藏控制面板", "Hide controls on start")}</label>}
       {status?.path && !active && <div className="rec-file">
-        <Button variant="ghost" density="compact" title={status.path} onClick={() => revealItemInDir(status.path!).catch(e => setProblem(String(e)))}>
+        <Button variant="ghost" density="compact" title={status.path} onClick={() => revealItemInDir(status.path!).catch(e => setProblem(nativeMessage(e)))}>
           <FolderOpen size={16}/>{trUi("在访达中显示", "Show in Finder")}
         </Button>
-        <Button variant="ghost" density="compact" onClick={() => invoke("set_clipboard_text", { text: status.path, suppressHistory: true }).then(() => setCopied(true)).catch(e => setProblem(String(e)))}>
+        <Button variant="ghost" density="compact" onClick={() => invoke("set_clipboard_text", { text: status.path, suppressHistory: true }).then(() => setCopied(true)).catch(e => setProblem(nativeMessage(e)))}>
           <Copy size={15}/>{copied ? trUi("路径已复制", "Path copied") : trUi("复制路径", "Copy path")}
         </Button><small>{clock(status.elapsedMs)}</small>
       </div>}

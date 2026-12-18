@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
@@ -85,7 +86,7 @@ export function PluginCenter() {
   }
 
   useEffect(() => {
-    refreshInstalled().catch((error) => setStatus(String(error)));
+    refreshInstalled().catch((error) => setStatus(nativeMessage(error)));
   }, []);
 
   async function loadMarket() {
@@ -103,7 +104,7 @@ export function PluginCenter() {
       await notifyPluginsChanged();
       setStatus(t("市场已刷新。", "Marketplace refreshed."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 
@@ -121,7 +122,7 @@ export function PluginCenter() {
       await notifyPluginsChanged();
       setStatus(t("插件已安装。", "Plugin installed."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 
@@ -132,7 +133,7 @@ export function PluginCenter() {
       await notifyPluginsChanged();
       setStatus(t("插件已安装。", "Plugin installed."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 
@@ -148,7 +149,7 @@ export function PluginCenter() {
       });
       setStatus(t(`已导入 ${workflows.length} 个工作流模板。`, `Imported ${workflows.length} workflow templates.`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 
@@ -158,7 +159,7 @@ export function PluginCenter() {
       await notifyPluginsChanged();
       setStatus(plugin.enabled ? t("插件已禁用。", "Plugin disabled.") : t("插件已启用。", "Plugin enabled."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 
@@ -174,7 +175,7 @@ export function PluginCenter() {
       await notifyPluginsChanged();
       setStatus(t("插件已卸载。", "Plugin uninstalled."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     }
   }
 

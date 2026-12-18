@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -49,7 +50,7 @@ export function OperationsApp() {
     if (preview || blocked) return;
     const key = (event: KeyboardEvent) => {
       if (isSelectPopupTarget(event.target)) return;
-      if (event.key === "Escape" && !event.defaultPrevented) void getCurrentWindow().hide().catch(e => setError(String(e)));
+      if (event.key === "Escape" && !event.defaultPrevented) void getCurrentWindow().hide().catch(e => setError(nativeMessage(e)));
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -144,8 +145,8 @@ export function OperationsApp() {
     try {
       checkUrl(url);
       if (preview) setNotice(tr("预览访问地址 · ", "Preview URL · ") + url);
-      else void openUrl(url).catch(e => setError(String(e)));
-    } catch (e) { setError(String(e)); }
+      else void openUrl(url).catch(e => setError(nativeMessage(e)));
+    } catch (e) { setError(nativeMessage(e)); }
   };
   const control = (action: "stop" | "restart") => {
     const activeRunId = status?.activeRunId ?? run?.id;
@@ -157,7 +158,7 @@ export function OperationsApp() {
       <div className="ops-traffic">{([tr("关闭", "Close"), tr("最小化", "Minimize"), tr("缩放", "Zoom")] as const).map((label, i) =>
         <Button variant="plain" key={label} aria-label={label} title={label} disabled={preview} onClick={() => {
           const w = getCurrentWindow();
-          void (i === 0 ? w.hide() : i === 1 ? w.minimize() : w.toggleMaximize()).catch(e => setError(String(e)));
+          void (i === 0 ? w.hide() : i === 1 ? w.minimize() : w.toggleMaximize()).catch(e => setError(nativeMessage(e)));
         }}/>)}</div>
       <div className="ops-brand"><strong>{tr("项目工作台", "Workspace")}</strong></div>
       {!blocked && <nav aria-label={tr("本机与远程", "Local & remote")}>
@@ -181,7 +182,7 @@ export function OperationsApp() {
     {notice && <div className="ops-message" role="status">{notice}<Button variant="ghost" density="compact" aria-label={tr("关闭提示", "Dismiss")} onClick={() => setNotice("")}><X size={16}/></Button></div>}
     {!blocked && manualStep && run && <div className="ops-message" role="status"><span>{project?.name} {tr("· 等待人工确认 ·", "· Awaiting confirmation ·")} {manualStep.name}</span>
       <Button density="compact" disabled={preview || unavailable} onClick={() => void confirmWorkflowStep(run.id, manualStep.stepId)
-        .then(() => refresh()).catch(e => setError(String(e)))}>{tr("确认上一步已完成", "Confirm previous step")}</Button></div>}
+        .then(() => refresh()).catch(e => setError(nativeMessage(e)))}>{tr("确认上一步已完成", "Confirm previous step")}</Button></div>}
     {panel?.type === "workflow" ? <Suspense fallback={<p role="status">{tr("正在读取启动步骤…", "Loading steps…")}</p>}>
       <ProjectWorkflowEditor workflowId={panel.workflowId} preview={preview}
         onClose={() => {
@@ -219,7 +220,7 @@ export function OperationsApp() {
       onFiles={file => setPanel(project ? { type: "files", file } : { type: "editor" })} onAdd={() => setPanel({ type: "editor" })} onMessage={setNotice}
       onWorkflow={workflowId => setPanel({ type: "workflow", workflowId })}
       onFavorite={() => void persist({ ...desktop, projects: desktop.projects.map(p =>
-        p.id === selected ? { ...p, favorite: !p.favorite } : p) }).catch(e => setError(String(e)))}
+        p.id === selected ? { ...p, favorite: !p.favorite } : p) }).catch(e => setError(nativeMessage(e)))}
       busy={busy.includes(selected)} canPrepare={canLaunch(plan, workflows)} loading={loading || !!navigation || !!project && unavailable}
       preview={preview} onCopy={text => {
         if (preview) return setNotice(tr("预览模式不写入剪贴板", "Clipboard disabled in preview"));

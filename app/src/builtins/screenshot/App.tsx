@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState, useCallback } from "react";
 import { Button, TextArea } from "@/components/ui/controls";
@@ -645,7 +646,7 @@ export function ScreenshotApp() {
     try {
       await action();
     } catch (error) {
-      showToast(trUi(`操作失败，选区已保留 · ${String(error)}`, `Failed, selection kept · ${String(error)}`));
+      showToast(trUi(`操作失败，选区已保留 · ${nativeMessage(error)}`, `Failed, selection kept · ${nativeMessage(error)}`));
     } finally {
       pendingAction.current = false;
       setBusy(false);
@@ -938,7 +939,7 @@ export function ScreenshotApp() {
       await invoke("show_screenshot_window");
     } catch (error) {
       if (version !== captureVersion.current) return;
-      setCaptureError(String(error));
+      setCaptureError(nativeMessage(error));
       await overlay.show();
       await overlay.setFocus();
     }
@@ -950,7 +951,7 @@ export function ScreenshotApp() {
       await openRecorder(getCurrentWindow(), invoke);
       resetCapture();
     } catch (error) {
-      showToast(trUi(`打开录屏失败 · ${String(error)}`, `Cannot open recorder · ${String(error)}`));
+      showToast(trUi(`打开录屏失败 · ${nativeMessage(error)}`, `Cannot open recorder · ${nativeMessage(error)}`));
     }
   };
 
@@ -1017,7 +1018,7 @@ export function ScreenshotApp() {
         if (version === captureVersion.current) loadScreenshotData(payload);
       }));
     } catch (error) {
-      if (version === captureVersion.current) setCaptureError(trUi(`读取截图请求失败 · ${String(error)}`, `Cannot read request · ${String(error)}`));
+      if (version === captureVersion.current) setCaptureError(trUi(`读取截图请求失败 · ${nativeMessage(error)}`, `Cannot read request · ${nativeMessage(error)}`));
     }
   });
 
@@ -1042,7 +1043,7 @@ export function ScreenshotApp() {
         }
       } catch (error) {
         if (!disposed && version === captureVersion.current && phaseRef.current === "init") {
-          setCaptureError(trUi(`读取截图失败 · ${String(error)}`, `Cannot read screenshot · ${String(error)}`));
+          setCaptureError(trUi(`读取截图失败 · ${nativeMessage(error)}`, `Cannot read screenshot · ${nativeMessage(error)}`));
         }
       }
     };
@@ -1397,7 +1398,7 @@ export function ScreenshotApp() {
     } catch (error) {
       if (version !== captureVersion.current) return false;
       console.error("complete workflow screenshot failed", error);
-      showToast(trUi(`工作流截图失败：${String(error)}`, `Capture failed: ${String(error)}`));
+      showToast(trUi(`工作流截图失败：${nativeMessage(error)}`, `Capture failed: ${nativeMessage(error)}`));
       return false;
     }
   };
@@ -1433,7 +1434,7 @@ export function ScreenshotApp() {
     } catch (err) {
       if (version !== ocrVersion.current) return;
       console.error("ocr failed", err);
-      showToast(trUi(`OCR 失败：${String(err)}`, `OCR failed: ${String(err)}`));
+      showToast(trUi(`OCR 失败：${nativeMessage(err)}`, `OCR failed: ${nativeMessage(err)}`));
     } finally {
       if (version === ocrVersion.current) setOcrBusy(false);
     }
@@ -1462,7 +1463,7 @@ export function ScreenshotApp() {
   };
 
   const friendlyTranslateError = (err: unknown) => {
-    const message = String(err);
+    const message = nativeMessage(err);
     const languagePair = message.split(":").slice(1).join(":").trim();
     if (message.includes("LANGUAGE_PACK_REQUIRED")) {
       return languagePair

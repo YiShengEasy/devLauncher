@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import { Button, Image } from "antd";
 import { ImageOff, RotateCw } from "lucide-react";
@@ -41,11 +42,11 @@ function Picture({ image }: { image: ReplyImage }) {
   }, [path]);
   return <figure ref={figure} className="reply-picture">
     {failed ? <div className="picture-error">
-      <ImageOff size={19} />图片未加载，原文件可能已失效
+      <ImageOff size={19} />{tr("图片未加载，原文件可能已失效", "Image missing or expired")}
       <Button size="small" type="link" icon={<RotateCw size={14} />} onClick={() => {
         setAttempt(n => n + 1);
         setFailed(false);
-      }}>重试</Button>
+      }}>{tr("重试", "Retry")}</Button>
     </div> : src && <Image src={src} loading="lazy" decoding="async" alt={image.alt}
       width="100%" onError={() => setFailed(true)} preview={{ cover: false }} />}
     <figcaption>{image.alt}</figcaption>

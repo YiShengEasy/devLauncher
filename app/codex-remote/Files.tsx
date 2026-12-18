@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Alert, Button, Drawer, Dropdown, Input, Progress, Segmented, message } from "antd";
 import {
@@ -12,7 +13,12 @@ import { UploadRevision } from "./QuickUpload";
 import "./files.css";
 
 const mib = 1024 * 1024;
-const labels = { recent: "最近", favorite: "收藏", temporary: "暂存", archive: "归档", folders: "目录" };
+const fileTypes: Record<string, string> = {
+  文档: "Documents", 表格: "Sheets", 图片: "Images", 视频: "Video",
+  音频: "Audio", 压缩包: "Archives", 代码: "Code", 其他: "Other", 目录: "Folder",
+};
+const kindLabel = (kind: string) => tr(kind, fileTypes[kind] ?? kind);
+const labels = { recent: tr("最近", "Recent"), favorite: tr("收藏", "Starred"), temporary: tr("暂存", "Staged"), archive: tr("归档", "Archive"), folders: tr("目录", "Folders") };
 type View = keyof typeof labels;
 const icons = {
   文档: FileText, 表格: Sheet, 图片: Picture, 视频: Film, 音频: Music, 压缩包: Archive, 代码: CodeXml, 其他: FileIcon,
@@ -40,9 +46,9 @@ function Media({ blob, name }: { blob: Blob; name: string }) {
     setSrc(url);
     return () => URL.revokeObjectURL(url);
   }, [blob, isText]);
-  if (failed) return <Notice text="浏览器无法显示此格式，请下载原文件查看。" />;
+  if (failed) return <Notice text={tr("浏览器无法显示此格式，请下载原文件查看。", "Download the original to view this format.")} />;
   if (isText) return <>
-    {blob.size > mib && <Alert type="info" title="仅显示前 1 MB，下载后可查看全文。" />}
+    {blob.size > mib && <Alert type="info" title={tr("仅显示前 1 MB，下载后可查看全文。", "First 1 MB only. Download to read more.")} />}
     <pre>{text}</pre>
   </>;
   if (blob.type === "application/pdf") return <PdfPreview blob={blob} />;
@@ -51,14 +57,14 @@ function Media({ blob, name }: { blob: Blob; name: string }) {
   if (blob.type.startsWith("image/")) return <img {...media} alt={name} />;
   if (blob.type.startsWith("video/")) return <video {...media} controls playsInline />;
   if (blob.type.startsWith("audio/")) return <audio {...media} controls />;
-  return <Empty>此格式请下载后查看</Empty>;
+  return <Empty>{tr("此格式请下载后查看", "Download to view")}</Empty>;
 }
 
 function Transfer({ label, percent, cancel }: { label: string; percent: number; cancel: () => void }) {
   return <div className="files-transfer" role="status">
     <div className="spread">
       <strong className="truncate">{label}</strong>
-      <Button type="text" onClick={cancel}>取消</Button>
+      <Button type="text" onClick={cancel}>{tr("取消", "Cancel")}</Button>
     </div>
     <Progress percent={Math.round(percent)} />
   </div>;
@@ -71,9 +77,9 @@ function Preview({ identity, item, close, download }: {
   const [error, setError] = useState("");
   const [percent, setPercent] = useState(0);
   const [retry, setRetry] = useState(0);
-  const hint = !item.size ? "文件为空" : item.size > 512 * mib ? "文件超过 512 MB，请在 Mac 上查看" :
-    item.size > 64 * mib ? "超过 64 MB，请下载后查看" :
-    fileType(item.name) === "application/octet-stream" ? "此格式请下载后查看" : "";
+  const hint = !item.size ? tr("文件为空", "Empty file") : item.size > 512 * mib ? tr("文件超过 512 MB，请在 Mac 上查看", "Over 512 MB. Open on Mac.") :
+    item.size > 64 * mib ? tr("超过 64 MB，请下载后查看", "Over 64 MB. Download to view.") :
+    fileType(item.name) === "application/octet-stream" ? tr("此格式请下载后查看", "Download to view") : "";
   useEffect(() => {
     if (hint) return;
     const controller = new AbortController();
@@ -88,13 +94,13 @@ function Preview({ identity, item, close, download }: {
   return <Drawer open placement="bottom" size="92dvh" rootClassName="files-preview" onClose={close}
     title={<div className="files-name">{item.name}</div>}
     footer={<div className="spread">
-      <small className="truncate">{item.kind} · {size(item.size)}</small>
-      <Button type="primary" icon={<Download size={17} />} disabled={item.size > 512 * mib} onClick={download}>下载原件</Button>
+      <small className="truncate">{kindLabel(item.kind)} · {size(item.size)}</small>
+      <Button type="primary" icon={<Download size={17} />} disabled={item.size > 512 * mib} onClick={download}>{tr("下载原件", "Original")}</Button>
     </div>}>
     {hint ? <Empty>{hint}</Empty> : error ? <>
-      <Notice text={error} /><Button onClick={() => setRetry(n => n + 1)}>重新加载</Button>
+      <Notice text={error} /><Button onClick={() => setRetry(n => n + 1)}>{tr("重新加载", "Reload")}</Button>
     </> : blob ? <Media blob={blob} name={item.name} /> :
-      <Transfer label="正在加载预览" percent={percent} cancel={close} />}
+      <Transfer label={tr("正在加载预览", "Loading preview")} percent={percent} cancel={close} />}
   </Drawer>;
 }
 
@@ -122,8 +128,8 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
   const transfer = useRef<AbortController>(null);
   const folder = trail.at(-1)?.ref;
   const placeholder = view === "folders"
-    ? (!folder && grant.upload ? "搜索目录和收件夹文件" : "搜索当前目录")
-    : (view === "recent" && grant.upload ? "搜索文件、项目和收件夹" : "搜索文件名、项目");
+    ? (!folder && grant.upload ? tr("搜索目录和收件夹文件", "Search folders and inbox") : tr("搜索当前目录", "Search this folder"))
+    : (view === "recent" && grant.upload ? tr("搜索文件、项目和收件夹", "Search files, projects and inbox") : tr("搜索文件名、项目", "Search files and projects"));
   const views = (Object.keys(labels) as View[]).filter(k => k === "folders" ? grant.folders || grant.upload : grant.library);
 
   async function load(offset?: number) {
@@ -172,9 +178,9 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
       return;
     }
     const group = [...selected, item];
-    if (group.length > 100) return void toast.warning("最多选择 100 个文件");
+    if (group.length > 100) return void toast.warning(tr("最多选择 100 个文件", "Select up to 100 files"));
     if (group.length > 1 && group.reduce((sum, f) => sum + f.size, 0) > 256 * mib) {
-      return void toast.warning("打包上限为 256 MB，请分批下载");
+      return void toast.warning(tr("打包上限为 256 MB，请分批下载", "ZIP limit is 256 MB. Download in batches."));
     }
     setSelected(group);
   }
@@ -197,17 +203,17 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
   function download(files: FileItem[]) {
     setPreview(undefined);
     void run(async (signal, update) => {
-      const label = files.length > 1 ? "打包下载 " + files.length + " 个文件" : "下载 " + files[0].name;
+      const label = files.length > 1 ? tr("打包下载 ", "Zip ") + files.length + tr(" 个文件", " files") : tr("下载 ", "Download ") + files[0].name;
       update(label, 0);
       await downloadFiles(identity, files, signal, n => update(label, n));
       if (!signal.aborted) {
         setSelected(null);
-        void toast.success("已交给浏览器下载");
+        void toast.success(tr("已交给浏览器下载", "Download sent to browser"));
       }
     });
   }
 
-  return <section className="file-library" aria-label="文件库">
+  return <section className="file-library" aria-label={tr("文件库", "Library")}>
     {context}
     {views.length > 1 && <Segmented<View> block value={view} onChange={key => browse(key)}
       options={views.map(key => ({ value: key, label: labels[key] }))} />}
@@ -215,14 +221,14 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
       <Input type="search" allowClear prefix={<Search size={17} />} placeholder={placeholder}
         value={query} maxLength={128} onChange={e => setQuery(e.target.value)} />
       <Dropdown trigger={["click"]} menu={{
-        selectable: true, selectedKeys: [kind || "全部"], onClick: ({ key }) => setKind(key === "全部" ? "" : key),
-        items: ["全部", ...Object.keys(icons)].map(key => ({ key, label: key })),
+        selectable: true, selectedKeys: [kind || tr("全部", "All")], onClick: ({ key }) => setKind(key === tr("全部", "All") ? "" : key),
+        items: [tr("全部", "All"), ...Object.keys(icons)].map(key => ({ key, label: kindLabel(key) })),
       }}>
-        <Button aria-label={"文件类型 " + (kind || "全部")} icon={<ListFilter size={17} />}>{kind || "类型"}</Button>
+        <Button aria-label={tr("文件类型 ", "File type ") + (kindLabel(kind) || tr("全部", "All"))} icon={<ListFilter size={17} />}>{kindLabel(kind) || tr("类型", "Type")}</Button>
       </Dropdown>
     </div>
-    {view === "folders" && <div className="files-trail" aria-label="目录路径">
-      <Button type="text" onClick={() => browse("folders")}>全部目录</Button>
+    {view === "folders" && <div className="files-trail" aria-label={tr("目录路径", "Path")}>
+      <Button type="text" onClick={() => browse("folders")}>{tr("全部目录", "All folders")}</Button>
       {trail.map((item, i) => <div key={item.ref}>
         <ChevronRight size={14} />
         <Button type="text" onClick={() => browse("folders", trail.slice(0, i + 1))}>
@@ -231,9 +237,9 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
       </div>)}
     </div>}
     <div className="spread files-toolbar">
-      <small>{selected ? "已选 " + selected.length + " 项" : items.length + (next ? "+" : "") + " 项"}</small>
+      <small>{selected ? tr("已选 ", "Selected ") + selected.length + tr(" 项", " items") : items.length + (next ? "+" : "") + tr(" 项", " items")}</small>
       <Button type="text" disabled={!selected && !items.some(i => !i.folder && i.size <= 512 * mib)}
-        onClick={() => setSelected(selected ? null : [])}>{selected ? "取消多选" : "多选"}</Button>
+        onClick={() => setSelected(selected ? null : [])}>{selected ? tr("取消多选", "Cancel selection") : tr("多选", "Select")}</Button>
     </div>
     <div className="group">
       {items.map(item => {
@@ -250,28 +256,28 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
               {!item.folder && <span className="meta">
                 <span>{size(item.size)}</span>
                 {!!item.modified && <time>{relativeTime(item.modified)}</time>}
-                {item.inbox && <span>收件夹</span>}
+                {item.inbox && <span>{tr("收件夹", "Inbox")}</span>}
                 {item.project && <span className="truncate">{item.project}</span>}
               </span>}
             </span>
             {item.folder && <ChevronRight size={17} />}
           </button>
           {!selected && !item.folder && <Button type="text" className="icon" icon={<Download size={19} />}
-            aria-label={"下载 " + item.name} disabled={tooLarge} onClick={() => download([item])} />}
+            aria-label={tr("下载 ", "Download ") + item.name} disabled={tooLarge} onClick={() => download([item])} />}
         </div>;
       })}
     </div>
-    {error ? <Alert type="error" title={error} action={<Button onClick={() => void load(next)}>重试</Button>} /> :
-      next ? <Button block loading={loading} onClick={() => void load(next)}>加载更多</Button> :
-      loading ? <Empty>正在读取文件…</Empty> :
-      !items.length && <Empty>{query || kind ? "没有匹配的文件" : view === "folders" ? "此目录为空" : "暂无文件"}</Empty>}
+    {error ? <Alert type="error" title={error} action={<Button onClick={() => void load(next)}>{tr("重试", "Retry")}</Button>} /> :
+      next ? <Button block loading={loading} onClick={() => void load(next)}>{tr("加载更多", "More")}</Button> :
+      loading ? <Empty>{tr("正在读取文件…", "Loading files…")}</Empty> :
+      !items.length && <Empty>{query || kind ? tr("没有匹配的文件", "No matches") : view === "folders" ? tr("此目录为空", "Empty folder") : tr("暂无文件", "No files")}</Empty>}
     {selected && <div className="spread files-selection">
-      <small>{selected.length} 项 · {size(selected.reduce((sum, f) => sum + f.size, 0))}</small>
+      <small>{selected.length} {tr("项 ·", "items ·")} {size(selected.reduce((sum, f) => sum + f.size, 0))}</small>
       <Button type="primary" icon={<Download size={17} />} disabled={!selected.length} onClick={() => download(selected)}>
-        {selected.length > 1 ? "打包下载" : "下载"}</Button>
+        {selected.length > 1 ? tr("打包下载", "ZIP") : tr("下载", "Download")}</Button>
     </div>}
     {preview && <Preview identity={identity} item={preview} close={() => setPreview(undefined)} download={() => download([preview])} />}
-    {(job || failure) && <Drawer open placement="bottom" size="auto" title={failure ? "传输失败" : "文件传输"}
+    {(job || failure) && <Drawer open placement="bottom" size="auto" title={failure ? tr("传输失败", "Transfer failed") : tr("文件传输", "Transfer")}
       onClose={() => { transfer.current?.abort(); setFailure(""); }}>
       {failure ? <Notice text={failure} /> : job &&
         <Transfer label={job.label} percent={job.percent} cancel={() => transfer.current?.abort()} />}

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { ChromeHelp } from "./DependencyHelp";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
@@ -203,7 +204,7 @@ export function BindingModal({
       })
       .catch((error) => {
         setPlugins([]);
-        setPluginLoadError(String(error));
+        setPluginLoadError(nativeMessage(error));
       });
   }, []);
 
@@ -484,7 +485,7 @@ export function BindingModal({
             }
           } catch (error) {
             console.error(error);
-            setSaveError(t(`保存 SSH 密码失败：${String(error)}`, `Failed to save SSH password: ${String(error)}`));
+            setSaveError(t(`保存 SSH 密码失败：${nativeMessage(error)}`, `Failed to save SSH password: ${nativeMessage(error)}`));
             return;
           }
         }
@@ -500,7 +501,7 @@ export function BindingModal({
           await invoke("save_web_password", { origin, username: a.username, password: webPassword });
         } catch (error) {
           console.error(error);
-          setSaveError(String(error));
+          setSaveError(nativeMessage(error));
           return;
         }
       }
@@ -702,7 +703,7 @@ export function BindingModal({
                                   }
                                 } catch (error) {
                                   setConfirmRequest(null);
-                                  setSaveError(t(`清除网页密码失败：${String(error)}`, `Failed to clear web password: ${String(error)}`));
+                                  setSaveError(t(`清除网页密码失败：${nativeMessage(error)}`, `Failed to clear web password: ${nativeMessage(error)}`));
                                   return;
                                 }
                                 setWebHasPassword(false);
@@ -790,7 +791,7 @@ export function BindingModal({
                               await invoke("delete_ssh_password", { key: credKey });
                             } catch (error) {
                               setConfirmRequest(null);
-                              setSaveError(t(`清除 SSH 密码失败：${String(error)}`, `Failed to clear SSH password: ${String(error)}`));
+                              setSaveError(t(`清除 SSH 密码失败：${nativeMessage(error)}`, `Failed to clear SSH password: ${nativeMessage(error)}`));
                               return;
                             }
                             setSshHasPassword(false);
@@ -936,7 +937,7 @@ export function BindingModal({
                   lineHeight: 1.7,
                 }}>
                   {t("暂无已保存工作流。", "No saved workflows.")}
-                  <Button variant="ghost" density="compact" type="button" onClick={() => void invoke("show_operations_window", { section: "workflows" }).catch(error => setSaveError(String(error)))}>{t("打开启动步骤", "Open launch steps")}</Button>
+                  <Button variant="ghost" density="compact" type="button" onClick={() => void invoke("show_operations_window", { section: "workflows" }).catch(error => setSaveError(nativeMessage(error)))}>{t("打开启动步骤", "Open launch steps")}</Button>
                 </div>
               ) : workflowOptions.map((workflow) => {
                 const selected = workflowSelection === workflow.id;
@@ -1101,7 +1102,7 @@ export function BindingModal({
                           });
                         } catch (error) {
                           setConfirmRequest(null);
-                          setSaveError(t(`删除 SSH 密码失败：${String(error)}`, `Failed to delete SSH password: ${String(error)}`));
+                          setSaveError(t(`删除 SSH 密码失败：${nativeMessage(error)}`, `Failed to delete SSH password: ${nativeMessage(error)}`));
                           return;
                         }
                       }
@@ -1116,7 +1117,7 @@ export function BindingModal({
                             });
                           } catch (error) {
                             setConfirmRequest(null);
-                            setSaveError(t(`删除网页密码失败：${String(error)}`, `Failed to delete web password: ${String(error)}`));
+                            setSaveError(t(`删除网页密码失败：${nativeMessage(error)}`, `Failed to delete web password: ${nativeMessage(error)}`));
                             return;
                           }
                         }

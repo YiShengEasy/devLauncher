@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { wrapPanelTab } from "./panelFocus";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
@@ -28,7 +29,7 @@ export function RabbitPanel({ preview, onClose }: { preview: boolean; onClose: (
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { if (alive.current) setError(String(e)); }
+    try { await action(); } catch (e) { if (alive.current) setError(nativeMessage(e)); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
   const load = async (nextPage: number, nextTab: "queues" | "consumers") => {

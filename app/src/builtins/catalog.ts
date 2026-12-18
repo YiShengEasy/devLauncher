@@ -1,3 +1,4 @@
+import { t as trUi } from "../i18n";
 import { manifest as filehub } from "./filehub/manifest";
 import { manifest as clipboard } from "./clipboard/manifest";
 import { manifest as codexremote } from "./codexremote/manifest";
@@ -30,10 +31,10 @@ export function isBuiltinFeature(feature: string): feature is BuiltinFeature {
 }
 
 const groups: readonly { name: string; features: readonly BuiltinFeature[] }[] = [
-  { name: "项目开发", features: ["operations", "projecttasks", "terminal"] },
-  { name: "截图与录屏", features: ["screenshot", "screenrecord", "screenshotai"] },
-  { name: "日常工具", features: ["clipboard", "filehub", "quickmemory", "json"] },
-  { name: "远程与账号", features: ["codexremote", "remotedesk", "webaccounts", "totp"] },
+  { name: trUi("项目开发", "Development"), features: ["operations", "projecttasks", "terminal"] },
+  { name: trUi("截图与录屏", "Screen capture"), features: ["screenshot", "screenrecord", "screenshotai"] },
+  { name: trUi("日常工具", "Utilities"), features: ["clipboard", "filehub", "quickmemory", "json"] },
+  { name: trUi("远程与账号", "Remote access & accounts"), features: ["codexremote", "remotedesk", "webaccounts", "totp"] },
 ];
 
 // Secondary views remain searchable and routable. Only offer one in the

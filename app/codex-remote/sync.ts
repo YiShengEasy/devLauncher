@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { monitor, onDirect } from "./transport";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, issue, Unpaired, type Snapshot } from "./api";
@@ -40,7 +41,7 @@ export async function toggleNotifications() {
     localStorage.removeItem(preference);
     return;
   }
-  if (await Notification.requestPermission() !== "granted") throw Error("请在浏览器设置中允许通知");
+  if (await Notification.requestPermission() !== "granted") throw Error(tr("请在浏览器设置中允许通知", "Allow notifications in browser settings"));
   await navigator.serviceWorker.register("/sw.js");
   localStorage.setItem(preference, "1");
 }
@@ -65,12 +66,12 @@ function notifyChanges(before: Snapshot, after: Snapshot) {
   };
   for (const thread of allThreads(after)) {
     if (!last.has(thread.id) || last.get(thread.id) === thread.status) continue;
-    if (thread.status === "failed") show(thread.id, "任务执行失败");
-    if (thread.status === "completed") show(thread.id, "任务已完成");
-    if (thread.status === "waiting") show(thread.id, "有任务等待确认");
+    if (thread.status === "failed") show(thread.id, tr("任务执行失败", "Task failed"));
+    if (thread.status === "completed") show(thread.id, tr("任务已完成", "Task completed"));
+    if (thread.status === "waiting") show(thread.id, tr("有任务等待确认", "Approval needed"));
   }
   for (const prompt of after.requests) {
-    if (!requests.has(prompt.id)) show(prompt.threadId, "有任务等待确认");
+    if (!requests.has(prompt.id)) show(prompt.threadId, tr("有任务等待确认", "Approval needed"));
   }
 }
 
@@ -155,7 +156,7 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     function offline() {
       disconnect();
       setRefreshing(false);
-      setError("网络已断开，联网后将自动重连");
+      setError(tr("网络已断开，联网后将自动重连", "Offline. Reconnecting when online."));
       poll = window.setTimeout(update, 15000);
     }
     function resume() {
@@ -188,7 +189,7 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         const current = await api<Snapshot>("state", undefined, previous?.identity ?? identity, attempt.signal);
         if (closed || attempt !== loading) return;
         if (!Array.isArray(current?.threads) || !Array.isArray(current.projects) || !Array.isArray(current.requests)) {
-          throw Error("服务响应异常");
+          throw Error(tr("服务响应异常", "Invalid response"));
         }
         failures = 0;
         if ((identity && identity !== current.identity) ||
@@ -215,8 +216,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         source?.close();
         source = undefined;
         failures++;
-        const reason = error instanceof TypeError || error instanceof DOMException ? "连接中断" : issue(error);
-        setError(reason + "，正在自动重连…");
+        const reason = error instanceof TypeError || error instanceof DOMException ? tr("连接中断", "Disconnected") : issue(error);
+        setError(reason + tr("，正在自动重连…", ". Reconnecting…"));
       } finally {
         if (!closed && attempt === loading) {
           loading = undefined;

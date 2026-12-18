@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { Button, Input, Modal, Select, TextArea } from "@/components/ui/controls";
@@ -116,7 +117,7 @@ export function QuickMemoryApp() {
       })
       .catch((error) => {
         if (cancelled) return;
-        setLoadError(error instanceof Error ? error.message : String(error));
+        setLoadError(error instanceof Error ? error.message : nativeMessage(error));
       });
     return () => {
       cancelled = true;
@@ -178,7 +179,7 @@ export function QuickMemoryApp() {
       await saveQuickMemoryData(next);
       setSaveError(null);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveError(error instanceof Error ? error.message : nativeMessage(error));
     }
   };
 
@@ -437,13 +438,14 @@ export function QuickMemoryApp() {
           left: dragPos.x - 95,
           top: dragPos.y - 58,
           width: 190,
-          minHeight: 116,
+          minHeight: 154,
           borderRadius: 8,
           border: `1px solid ${activeMeta.accent}`,
           background: "var(--dl-surface)",
           padding: 9,
           display: "grid",
-          gridTemplateRows: "auto auto 1fr auto",
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gridTemplateRows: "auto auto minmax(30px, 1fr) auto",
           gap: 6,
           pointerEvents: "none",
           zIndex: 9999,
@@ -575,8 +577,8 @@ export function QuickMemoryApp() {
               onMouseDown={(event) => event.stopPropagation()}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label={trUi("搜索命令、快捷键、标签", "Search commands, shortcuts and tags")}
-              placeholder={trUi("搜索命令、快捷键、标签", "Search commands, shortcuts and tags")}
+              aria-label={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
+              placeholder={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
               style={{ width: 240 }}
             />
             <WindowPinButton />
@@ -736,9 +738,9 @@ export function QuickMemoryApp() {
                 overflow: "auto",
                 padding: 10,
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+                gridTemplateColumns: trUi("repeat(auto-fill, minmax(190px, 1fr))", "repeat(auto-fill, minmax(min(100%, 250px), 1fr))"),
                 alignContent: "start",
-                gap: 8,
+                gap: "12px 8px",
               }}
             >
               {filteredItems.map((item) => (
@@ -758,13 +760,14 @@ export function QuickMemoryApp() {
                     }
                   }}
                   style={{
-                    minHeight: 118,
+                    minHeight: 154,
                     borderRadius: 8,
                     border: dropTarget === item.id ? `1px solid ${activeMeta.accent}` : "1px solid var(--dl-border)",
                     background: dropTarget === item.id ? `${activeMeta.accent}16` : "var(--dl-panel)",
                     padding: 9,
                     display: "grid",
-                    gridTemplateRows: "auto auto 1fr auto",
+                    gridTemplateColumns: "minmax(0, 1fr)",
+                    gridTemplateRows: "auto auto minmax(30px, 1fr) auto",
                     gap: 6,
                     cursor: "grab",
                     opacity: draggingId === item.id ? 0.28 : 1,
@@ -775,7 +778,7 @@ export function QuickMemoryApp() {
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", minWidth: 0, overflowWrap: "anywhere" }}>{item.title}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                       {item.priority && (
                         <span
@@ -829,8 +832,8 @@ export function QuickMemoryApp() {
                     {item.detail}
                   </p>
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", overflowWrap: "anywhere" }}>
                       {item.tags.map((tag) => (
                         <span
                           key={tag}

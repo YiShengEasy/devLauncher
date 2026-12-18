@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { kindLabel } from "./model";
 import { t as trUi } from "../../i18n";
 import { useState, type ReactNode } from "react";
@@ -27,7 +28,7 @@ export function Sheet({ title, action, cancel, submit, children, danger, disable
       setError("");
       setBusy(true);
       try { await submit(); cancel(); }
-      catch (e) { setError(String(e)); }
+      catch (e) { setError(nativeMessage(e)); }
       finally { setBusy(false); }
     }}>
       <h2>{title}</h2>
@@ -62,7 +63,7 @@ export function Preferences({ initial, projects, cancel, save }: {
       if (!path) return;
       if (archive) set({ ...settings, root: path });
       else if (!folders.some(f => f.path === path)) set({ ...settings, folders: [...folders, { path, source: "", project: "" }] });
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
   }
   return <Sheet title={trUi("文件库设置", "Library settings")} action={trUi("保存设置", "Save settings")} cancel={cancel} submit={() => save(settings)}>
     <strong>{trUi("新文件归档位置", "Archive destination")}</strong>

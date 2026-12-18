@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import type { Pt } from "./geometry";
 import { readActiveScreenshotWorkflowRequest, type WorkflowCaptureInvoke } from "./workflowCapture";
 
@@ -60,7 +61,7 @@ type Overlay = { hide(): Promise<void>; show(): Promise<void>; setFocus(): Promi
 export async function openRecorder(overlay: Overlay, invoke: WorkflowCaptureInvoke) {
   // A workflow can also claim an already visible screenshot window.
   if (await readActiveScreenshotWorkflowRequest(invoke)) {
-    throw new Error("请先完成当前工作流截图");
+    throw new Error(trUi("请先完成当前工作流截图", "Finish the workflow screenshot first"));
   }
   await overlay.hide();
   try {

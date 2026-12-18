@@ -60,7 +60,7 @@ try {
     gateway.setWorkBuddy(d.id, true)
   })
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
-  const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 320, height: 700 },
+  const context = await browser.newContext({ locale: "zh-CN", ignoreHTTPSErrors: true, viewport: { width: 320, height: 700 },
     isMobile: true, hasTouch: true, serviceWorkers: 'block' })
   const print = await context.newPage()
   await print.setContent('<p>PDF A</p><p style="break-before:page">PDF B</p>')

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { Button } from "@/components/ui/controls";
 import {
@@ -411,7 +412,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
           failPendingRun(error);
           if (!disposed) {
             setTerminalReady(false);
-            terminal.write(trUi(`\r\n\x1b[31m[终端启动失败] ${String(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Terminal startup failed] ${String(error)}\x1b[0m\r\n`));
+            terminal.write(trUi(`\r\n\x1b[31m[终端启动失败] ${nativeMessage(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Terminal startup failed] ${nativeMessage(error)}\x1b[0m\r\n`));
           }
         }
       })();
@@ -447,7 +448,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       try {
         await invoke("terminal_kill", { sessionId });
       } catch (error) {
-        terminalRef.current?.write(trUi(`\r\n[关闭终端失败] ${String(error)}\r\n`, `\r\n[Close failed] ${String(error)}\r\n`));
+        terminalRef.current?.write(trUi(`\r\n[关闭终端失败] ${nativeMessage(error)}\r\n`, `\r\n[Close failed] ${nativeMessage(error)}\r\n`));
         return;
       }
       forgetSession(target.cwd, sessionId);
@@ -475,7 +476,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
       } catch (error) {
         setClearing(false);
         terminalRef.current?.write(
-          trUi(`\r\n\x1b[31m[清空终端失败] ${String(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Clear failed] ${String(error)}\x1b[0m\r\n`),
+          trUi(`\r\n\x1b[31m[清空终端失败] ${nativeMessage(error)}\x1b[0m\r\n`, `\r\n\x1b[31m[Clear failed] ${nativeMessage(error)}\x1b[0m\r\n`),
         );
       }
     };
@@ -492,7 +493,7 @@ export const ProjectTerminal = forwardRef<ProjectTerminalHandle, ProjectTerminal
             {taskMode && <Button variant="danger" density="compact" type="button"
               title={trUi("向当前终端发送 Ctrl+C", "Send Ctrl+C to terminal")} disabled={!activeSessionId || !ready}
               onClick={() => void invoke("terminal_write", { sessionId: activeSessionId, data: toBase64("\x03") })
-                .catch(error => terminalRef.current?.write(trUi(`\r\n[中断失败] ${String(error)}\r\n`, `\r\n[Interrupt failed] ${String(error)}\r\n`)))}>
+                .catch(error => terminalRef.current?.write(trUi(`\r\n[中断失败] ${nativeMessage(error)}\r\n`, `\r\n[Interrupt failed] ${nativeMessage(error)}\r\n`)))}>
               {trUi("停止任务", "Stop task")}
             </Button>}
             <Button variant="ghost" density="compact"

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useState, type WheelEvent } from "react";
 import { Button, Input } from "@/components/ui/controls";
@@ -22,7 +23,7 @@ export function PinnedScreenshotApp() {
   useEffect(() => {
     void invoke<PinnedScreenshotPayload>("get_pinned_screenshot", { label: appWindow.label })
       .then(setPayload)
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(nativeMessage(err)));
   }, [appWindow.label]);
 
   const handleWheel = (event: WheelEvent<HTMLDivElement>) => {

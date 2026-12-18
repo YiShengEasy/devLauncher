@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { Button, Input, Modal, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
@@ -244,7 +245,7 @@ export function ClipboardPanel({
         update(prior);
       }
     } catch (err) {
-      update({ ...prior, error: String(err) });
+      update({ ...prior, error: nativeMessage(err) });
     }
   };
 
@@ -255,7 +256,7 @@ export function ClipboardPanel({
         await invoke("copy_clipboard_files", { id: entry.id });
         if (!pinned) onClose();
       } catch (err) {
-        setArchives(prev => ({ ...prev, [entry.id]: { ...prev[entry.id], error: String(err) } }));
+        setArchives(prev => ({ ...prev, [entry.id]: { ...prev[entry.id], error: nativeMessage(err) } }));
         return;
       }
     }

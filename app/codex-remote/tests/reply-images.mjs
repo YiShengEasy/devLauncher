@@ -37,7 +37,7 @@ try {
   await once(gateway.server, 'listening')
   gateway.url.port = String(gateway.server.address().port)
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH })
-  const page = await browser.newPage({
+  const page = await browser.newPage({ locale: "zh-CN",
     viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block',
   })
   const errors = []

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +35,7 @@ export function PluginHostApp() {
         setError("");
       })
       .catch((err) => {
-        setError(String(err));
+        setError(nativeMessage(err));
         setEntryHtml("");
       });
   }, [pluginId, actionId]);

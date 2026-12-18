@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { Button, Input, Select, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useState } from "react";
@@ -208,7 +209,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     const subscription = listen<WorkflowRun>("workflow-run-status", ({ payload }) => update(payload));
     void subscription.then(async () => {
       if (!disposed) update(await getWorkflowRun(debugRunId));
-    }).catch(error => { if (!disposed) setStatus(String(error)); });
+    }).catch(error => { if (!disposed) setStatus(nativeMessage(error)); });
     return () => {
       disposed = true;
       void subscription.then(unlisten => unlisten()).catch(console.error);
@@ -256,7 +257,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
         ? t(`已显示前 ${discovery.files.length} 个配置文件`, `Showing the first ${discovery.files.length} configuration files`)
         : t(`发现 ${discovery.files.length} 个配置文件`, `Found ${discovery.files.length} configuration files`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setScanning(false);
     }
@@ -314,7 +315,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
       setDraft(null);
       setStatus(report.warnings.join("；") || t("步骤已保存", "Steps saved"));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setSaving(false);
     }
@@ -392,7 +393,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
     try {
       setDebugRun(await runWorkflowStep(workflow.id, step.id));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setStarting(false);
     }
@@ -438,7 +439,7 @@ export function WorkflowPanel({ workflows, workflowId: targetId, preview, onSave
           {debugStepResult?.message && " · " + debugStepResult.message}</span>
         {manualStep && debugStepResult && (
           <Button onClick={() => void confirmWorkflowStep(debugRun.id, debugStepResult.stepId)
-            .catch(error => setStatus(String(error)))}>{t("确认已完成", "Confirm completion")}</Button>
+            .catch(error => setStatus(nativeMessage(error)))}>{t("确认已完成", "Confirm completion")}</Button>
         )}
       </div>}
 

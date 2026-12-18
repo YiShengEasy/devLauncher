@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function controls(send) {
+export function controls(send, t) {
   const stage = $("stage"), canvas = $("screen"), text = $("text");
   let ready = false, mac = false, dragging = false;
   let zoom = 1, left = 0, top = 0, width = 0, height = 0;
@@ -14,10 +14,10 @@ export function controls(send) {
   let padPosition = { x: .5, y: .5 }, padTap = false, padButton = null;
 
   function explain() {
-    $("tip").textContent = dragging ? "单指拖拽远程对象 · 再点拖拽退出"
-      : zoom > 1 ? "滑动平移 · 双指缩放 · 长按右键"
-      : "轻点单击 · 长按右键 · 滑动滚屏 · 双指缩放";
-    $("scale").querySelector("span").textContent = zoom > 1 ? "适应" : "放大";
+    $("tip").textContent = dragging ? t("单指拖拽远程对象 · 再点拖拽退出", "Drag with one finger. Tap Drag again to stop.")
+      : zoom > 1 ? t("滑动平移 · 双指缩放 · 长按右键", "Pan · Pinch to zoom · Hold to right-click")
+      : t("轻点单击 · 长按右键 · 滑动滚屏 · 双指缩放", "Tap to click · Hold to right-click · Swipe to scroll · Pinch to zoom");
+    $("scale").querySelector("span").textContent = zoom > 1 ? t("适应", "Fit") : t("放大", "Zoom");
     $("drag").setAttribute("aria-pressed", String(dragging));
   }
 

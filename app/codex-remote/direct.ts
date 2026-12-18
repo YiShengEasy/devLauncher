@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 // Wire format shared with server/lan-channel.mjs. The browser sends its
 // fingerprint and ICE credentials via the original, paired HTTPS origin.
 // No pairing secret, SDP candidates from the phone, or media are exchanged.
@@ -61,7 +62,7 @@ export class Direct {
     if (this.closed) return;
     this.stopped.abort();
     this.peer.close();
-    for (const req of this.pending.values()) req.reject(new TypeError("直连已断开"));
+    for (const req of this.pending.values()) req.reject(new TypeError(tr("直连已断开", "Direct link lost")));
     this.pending.clear();
     this.lost();
   }

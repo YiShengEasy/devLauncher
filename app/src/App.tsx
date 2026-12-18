@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "./i18n";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { Button, Input } from "@/components/ui/controls";
@@ -237,7 +238,7 @@ export default function App() {
         const cfg = await loadConfig();
         setConfig(cfg);
       } catch (e) {
-        setError(String(e));
+        setError(nativeMessage(e));
       } finally {
         setLoading(false);
       }
@@ -257,7 +258,7 @@ export default function App() {
         useKeyboardStore.setState({ config: nextConfig, theme: nextConfig.theme ?? current.theme });
         showNotice(tr("已同步项目任务工作流", "Project tasks synced"), "success");
       } catch (error) {
-        showNotice(tr(`同步项目任务失败：${String(error)}`, `Could not sync project tasks: ${String(error)}`));
+        showNotice(tr(`同步项目任务失败：${nativeMessage(error)}`, `Could not sync project tasks: ${nativeMessage(error)}`));
       }
     }).then((dispose) => {
       unlisten = dispose;
@@ -276,7 +277,7 @@ export default function App() {
         useKeyboardStore.setState({ config: nextConfig, theme: nextConfig.theme ?? current.theme });
         showNotice(tr("工作流配置已同步", "Workflows synced"), "success");
       } catch (error) {
-        showNotice(tr(`同步工作流失败：${String(error)}`, `Could not sync workflows: ${String(error)}`));
+        showNotice(tr(`同步工作流失败：${nativeMessage(error)}`, `Could not sync workflows: ${nativeMessage(error)}`));
       }
     }).then((dispose) => {
       unlisten = dispose;
@@ -370,9 +371,9 @@ export default function App() {
       console.error("action execution failed:", e);
       if (capture) {
         void refreshPermissionIssue();
-        showNotice(tr(`${action.feature === "screenrecord" ? "录屏" : "截图"}失败：${String(e)}`, `${action.feature === "screenrecord" ? "录屏" : "截图"} failed: ${String(e)}`));
+        showNotice(tr(`${action.feature === "screenrecord" ? "录屏" : "截图"}失败：${nativeMessage(e)}`, `${action.feature === "screenrecord" ? "录屏" : "截图"} failed: ${nativeMessage(e)}`));
       } else {
-        showNotice(tr(`执行失败：${String(e)}`, `Execution failed: ${String(e)}`));
+        showNotice(tr(`执行失败：${nativeMessage(e)}`, `Execution failed: ${nativeMessage(e)}`));
       }
     }
   }, [config, activePageIndex, refreshPermissionIssue, showNotice]);
@@ -488,7 +489,7 @@ export default function App() {
 
     setup().catch((error) => {
       if (cancelled) return;
-      const issue = tr(`快捷键注册失败，${String(error)}`, `Shortcut registration failed: ${String(error)}`);
+      const issue = tr(`快捷键注册失败，${nativeMessage(error)}`, `Shortcut registration failed: ${nativeMessage(error)}`);
       setShortcutIssue(issue);
       showNotice(issue);
     });
@@ -540,7 +541,7 @@ export default function App() {
       useKeyboardStore.setState({ config: saved, theme: saved.theme });
       setBindingKey(null);
     } catch (error) {
-      showNotice(tr(`保存绑定失败：${String(error)}`, `Could not save binding: ${String(error)}`));
+      showNotice(tr(`保存绑定失败：${nativeMessage(error)}`, `Could not save binding: ${nativeMessage(error)}`));
     }
   }, [bindingKey, activePageIndex, showNotice]);
 
@@ -577,8 +578,8 @@ export default function App() {
         }}
       >
         <KeyboardHeader
-          onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(String(error)))}
-          onSearch={() => void invoke("show_search_window").catch(error => showNotice(String(error)))}
+          onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(nativeMessage(error)))}
+          onSearch={() => void invoke("show_search_window").catch(error => showNotice(nativeMessage(error)))}
           onSettings={() => { setAccountRequest(0); setSetupRequested(false); setShowSettings(true); }}
           onClose={() => {
             setPetActionState("cozy");
@@ -603,7 +604,7 @@ export default function App() {
                       onChange={e => setEditingName(e.target.value)}
                       onBlur={() => {
                         const n = editingName.trim();
-                        if (n) void persistPageEdit(() => renamePage(i, n)).catch((e) => showNotice(String(e)));
+                        if (n) void persistPageEdit(() => renamePage(i, n)).catch((e) => showNotice(nativeMessage(e)));
                         setEditingTabIndex(null);
                       }}
                       onKeyDown={e => {
@@ -639,7 +640,7 @@ export default function App() {
                           onConfirm: () => {
                             void persistPageEdit(() => removePage(i))
                               .then(() => showNotice(tr("页面已删除。", "Page deleted."), "success"))
-                              .catch((e) => showNotice(String(e)));
+                              .catch((e) => showNotice(nativeMessage(e)));
                             setConfirmRequest(null);
                           },
                         })}>
@@ -656,7 +657,7 @@ export default function App() {
             <Button variant="plain"
               onClick={() => {
                 const name = tr(`页面 ${config.pages.length + 1}`, `Page ${config.pages.length + 1}`);
-                void persistPageEdit(() => addPage(name)).catch((e) => showNotice(String(e)));
+                void persistPageEdit(() => addPage(name)).catch((e) => showNotice(nativeMessage(e)));
               }}
               className="keyboard-add"
               title={tr("添加页面", "Add page")}
@@ -765,7 +766,7 @@ export default function App() {
               <h2>{tr("创建你的第一个键盘", "Create your first keyboard")}</h2>
               <p>{tr("创建后，点击空键就能绑定应用、文件或常用工具。", "Click an empty key to bind an app, file or tool.")}</p>
               <div>
-                <Button variant="primary" onClick={() => void persistPageEdit(() => addPage(tr("常用", "Favorites"))).catch(e => showNotice(String(e)))}>
+                <Button variant="primary" onClick={() => void persistPageEdit(() => addPage(tr("常用", "Favorites"))).catch(e => showNotice(nativeMessage(e)))}>
                   {tr("创建键盘", "Create keyboard")}
                 </Button>
                 {isMacPlatform() && <Button onClick={() => {

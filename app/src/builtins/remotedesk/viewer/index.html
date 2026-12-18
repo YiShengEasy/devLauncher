@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#111418">
-  <title>远程桌面 · DevLauncher</title>
+  <title data-en="Remote Desktop · DevLauncher">远程桌面 · DevLauncher</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/viewer.css">
   <script type="module" src="/viewer.js"></script>
@@ -21,39 +21,40 @@
   <main id="gate">
     <form id="login">
       <svg class="logo"><use href="#monitor"/></svg>
-      <h1>远程桌面</h1>
+      <h1 data-en="Remote Desktop">远程桌面</h1>
       <p id="host"></p>
       <div id="credentials">
-        <label for="pin">输入共享电脑上显示的 6 位 PIN</label>
+        <label for="pin" data-en="Enter the 6-digit PIN on the shared computer">输入共享电脑上显示的 6 位 PIN</label>
         <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
       </div>
-      <button class="primary" id="connect">连接电脑</button>
-      <button type="button" id="cancel" hidden>取消连接</button>
+      <button class="primary" id="connect" data-en="Connect">连接电脑</button>
+      <button type="button" id="cancel" hidden data-en="Cancel">取消连接</button>
+      <button id="locale" type="button">English</button>
       <p id="notice" role="status"></p>
     </form>
   </main>
   <main id="desk" hidden>
     <header>
-      <div class="connection"><i></i><b id="status">正在获取画面</b><span id="details"></span></div>
-      <select id="quality" aria-label="画面质量">
-        <option value="auto">自动</option><option value="smooth">流畅</option><option value="sharp">高清</option>
+      <div class="connection"><i></i><b id="status" data-en="Loading">正在获取画面</b><span id="details"></span></div>
+      <select id="quality" aria-label="画面质量" data-en-aria-label="Quality">
+        <option value="auto" data-en="Auto">自动</option><option value="smooth" data-en="Smooth">流畅</option><option value="sharp" data-en="Sharp">高清</option>
       </select>
-      <button id="leave" aria-label="断开连接"><svg><use href="#power"/></svg><span>断开</span></button>
+      <button id="leave" aria-label="断开连接" data-en-aria-label="Disconnect"><svg><use href="#power"/></svg><span data-en="Leave">断开</span></button>
     </header>
     <div id="stage">
-      <canvas id="screen" tabindex="0" aria-label="远程电脑画面"></canvas>
+      <canvas id="screen" tabindex="0" aria-label="远程电脑画面" data-en-aria-label="Remote screen"></canvas>
       <div id="cursor" hidden></div>
       <svg id="pointer" hidden viewBox="0 0 22 26" aria-hidden="true"><path d="M2 2L19 15L11 16L6 23Z"/></svg>
-      <div id="loading">正在获取画面…</div>
+      <div id="loading" data-en="Loading screen…">正在获取画面…</div>
     </div>
-    <section id="pad" aria-label="触控板">
+    <section id="pad" aria-label="触控板" data-en-aria-label="Trackpad">
       <div id="surface">
-        <span>触控板</span>
-        <small>滑动移动鼠标 · 轻点单击 · 双指滚屏</small>
+        <span data-en="Trackpad">触控板</span>
+        <small data-en="Swipe to move · Tap to click · Two fingers to scroll">滑动移动鼠标 · 轻点单击 · 双指滚屏</small>
       </div>
       <div class="pad-buttons">
-        <button data-button="0">左键</button>
-        <button data-button="2">右键</button>
+        <button data-button="0" data-en="Left">左键</button>
+        <button data-button="2" data-en="Right">右键</button>
       </div>
     </section>
     <footer>
@@ -61,25 +62,25 @@
       <section id="panel" hidden>
         <div id="shortcuts">
           <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
-          <button data-key="Backspace">退格</button><button data-key="Enter">回车</button>
+          <button data-key="Backspace" data-en="Backspace">退格</button><button data-key="Enter" data-en="Enter">回车</button>
           <button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button>
           <button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button>
-          <button data-combo="a">全选</button><button data-combo="c">复制</button>
-          <button data-combo="v">粘贴</button><button data-combo="z">撤销</button>
+          <button data-combo="a" data-en="Select all">全选</button><button data-combo="c" data-en="Copy">复制</button>
+          <button data-combo="v" data-en="Paste">粘贴</button><button data-combo="z" data-en="Undo">撤销</button>
         </div>
         <form id="typing">
-          <input aria-label="远程输入" id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入文字或粘贴后发送" maxlength="8000">
-          <button class="primary">发送</button>
+          <input aria-label="远程输入" data-en-aria-label="Remote input" id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入文字或粘贴后发送" data-en-placeholder="Type or paste" maxlength="8000">
+          <button class="primary" data-en="Send">发送</button>
         </form>
       </section>
       <nav>
-        <button id="keyboard" aria-pressed="false"><svg><use href="#keys"/></svg>键盘</button>
-        <button id="drag" aria-pressed="false"><svg><use href="#move"/></svg>拖拽</button>
-        <button id="scale"><svg><use href="#zoom"/></svg><span>放大</span></button>
-        <button id="full" aria-pressed="false"><svg><use href="#expand"/></svg><span>全屏</span></button>
+        <button id="keyboard" aria-pressed="false"><svg><use href="#keys"/></svg><span data-en="Keys">键盘</span></button>
+        <button id="drag" aria-pressed="false"><svg><use href="#move"/></svg><span data-en="Drag">拖拽</span></button>
+        <button id="scale"><svg><use href="#zoom"/></svg><span data-en="Zoom">放大</span></button>
+        <button id="full" aria-pressed="false"><svg><use href="#expand"/></svg><span data-en="Full">全屏</span></button>
       </nav>
     </footer>
-    <button id="restore" hidden aria-label="退出全屏"><svg><use href="#expand"/></svg></button>
+    <button id="restore" hidden aria-label="退出全屏" data-en-aria-label="Exit fullscreen"><svg><use href="#expand"/></svg></button>
   </main>
 </body>
 </html>

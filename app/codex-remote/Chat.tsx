@@ -1,3 +1,4 @@
+import { t as tr } from "./locale";
 import { useControls } from "./controls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, FileDiff, Paperclip, Square, Timer, X } from "lucide-react";
@@ -33,13 +34,13 @@ function encode(file: File): Promise<{name: string; data: string}> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve({ name: file.name, data: String(reader.result) });
-    reader.onerror = () => reject(Error("无法读取 " + file.name));
+    reader.onerror = () => reject(Error(tr("无法读取 ", "Cannot read ") + file.name));
     reader.readAsDataURL(file);
   });
 }
 
 const efforts: Record<string, string> = {
-  none: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高",
+  none: tr("关闭", "Close"), minimal: tr("极低", "Minimal"), low: tr("低", "Low"), medium: tr("中", "Medium"), high: tr("高", "High"), xhigh: tr("极高", "Extra high"),
 };
 
 function merge(older: Item[], newer: Item[]) {
@@ -192,7 +193,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
       const data = await api<HistoryUpdate>(path, undefined, state.identity, signal);
       if (mounted.current && !signal.aborted && !("unchanged" in data)) {
         const receivedAt = performance.now();
-        if (data.thread.id !== threadId) throw Error("会话已变化，请刷新后重试");
+        if (data.thread.id !== threadId) throw Error(tr("会话已变化，请刷新后重试", "Session changed. Refresh and try again."));
         const fresh = data.items.filter(item => !seen.current.has(item.id) &&
           (item.kind === "user" || inQueue(item)));
         for (const item of fresh) seen.current.add(item.id);
@@ -351,7 +352,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
           files: !queue && files.length ? await Promise.all(files.map(encode)) : undefined,
         }, state.identity);
         if (!mounted.current) return;
-        if (!result.threadId || threadId && result.threadId !== threadId) throw Error("请刷新确认发送结果");
+        if (!result.threadId || threadId && result.threadId !== threadId) throw Error(tr("请刷新确认发送结果", "Refresh to confirm delivery"));
         if (workbuddy) workBuddyPost.current = post;
         record?.(result);
         setOutgoing(list => list.map(item => item === post
@@ -377,9 +378,9 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
     if (!list) return;
     const next = [...files, ...list];
     if (next.length > 10) {
-      setProblem("最多添加 10 个附件");
+      setProblem(tr("最多添加 10 个附件", "Up to 10 attachments"));
     } else if (next.reduce((sum, file) => sum + file.size, 0) > 8 * 1024 * 1024) {
-      setProblem("单次附件总大小不能超过 8 MB");
+      setProblem(tr("单次附件总大小不能超过 8 MB", "Attachments must total 8 MB or less"));
     } else {
       setFiles(next);
       setProblem("");
@@ -387,30 +388,30 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
   }
 
   if (unavailable) return <div className="center">
-    <Notice text="会话不存在或未授权" />
-    <Action intent="default" className="secondary" onClick={back}>返回</Action>
+    <Notice text={tr("会话不存在或未授权", "Session missing or unauthorized")} />
+    <Action intent="default" className="secondary" onClick={back}>{tr("返回", "Back")}</Action>
   </div>;
-  const title = <strong className="truncate">{threadId ? thread?.title || (guest ? "对话" : "会话") : guest ? "新对话" : "新会话"}</strong>;
+  const title = <strong className="truncate">{threadId ? thread?.title || (guest ? tr("对话", "Chat") : tr("会话", "Session")) : guest ? tr("新对话", "New chat") : tr("新会话", "New session")}</strong>;
   return <div className="screen chat" data-provider={workbuddy ? "WorkBuddy" : "Codex"}>
     <header className="chat-head">
-      <Action className="icon back" aria-label="返回" onClick={back}><ArrowLeft /></Action>
+      <Action className="icon back" aria-label={tr("返回", "Back")} onClick={back}><ArrowLeft /></Action>
       <div className="rowbody">
         {connection ? <div className="spread">{title}{connection}</div> : title}
         <span className="meta">
           {thread && <StatusLabel status={thread.status} />}
-          <span className="truncate">{workbuddy && "WorkBuddy · "}{guest ? "游客模式" : project?.name || thread?.cwd || cwd}</span>
+          <span className="truncate">{workbuddy && "WorkBuddy · "}{guest ? tr("游客模式", "Guest mode") : project?.name || thread?.cwd || cwd}</span>
           {quota}
         </span>
       </div>
-      {timing && <Action className="icon" aria-label="查看发送耗时" aria-expanded={showTiming}
+      {timing && <Action className="icon" aria-label={tr("查看发送耗时", "View delivery timing")} aria-expanded={showTiming}
         onClick={() => setShowTiming(open => !open)}><Timer size={20} /></Action>}
-      {!textOnly && threadId && <Action className="icon" aria-label="查看变更" aria-pressed={diff}
+      {!textOnly && threadId && <Action className="icon" aria-label={tr("查看变更", "Changes")} aria-pressed={diff}
         onClick={() => { follow.current = true; setDiff(!diff); }}><FileDiff /></Action>}
       {uploadButton}
     </header>
     {timing && showTiming && <ReplyTiming timing={timing} />}
     {(error || historyError) && <div className="spread warning"><Notice text={error || historyError} />
-      <Action intent="default" className="secondary" onClick={refresh}>重试</Action></div>}
+      <Action intent="default" className="secondary" onClick={refresh}>{tr("重试", "Retry")}</Action></div>}
     <div className="chat-main">
       <main className="scroll messages" ref={feed} onScroll={trackScroll} onClick={e => {
         // Opening a long command changes the distance to the bottom without
@@ -418,10 +419,10 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         if ((e.target as Element).closest(".activity-toggle, summary")) requestAnimationFrame(trackScroll);
       }}>
         {!guest && page?.nextCursor && <Action className="more" disabled={loadingMore} onClick={more}>
-          {loadingMore ? "正在加载…" : "加载更早的记录"}</Action>}
-        {loading && !outgoing.length && !historyError && <Empty>正在读取会话…</Empty>}
-        {!loading && !outgoing.length && !items?.length && <Empty>{guest ? "给 Codex 发一条文字消息" :
-          workbuddy ? "暂无文字记录" : diff ? "当前记录中没有文件变更" : "发送消息，开始会话"}</Empty>}
+          {loadingMore ? tr("正在加载…", "Loading…") : tr("加载更早的记录", "Load earlier messages")}</Action>}
+        {loading && !outgoing.length && !historyError && <Empty>{tr("正在读取会话…", "Loading session…")}</Empty>}
+        {!loading && !outgoing.length && !items?.length && <Empty>{guest ? tr("给 Codex 发一条文字消息", "Send a text message to Codex") :
+          workbuddy ? tr("暂无文字记录", "No text yet") : diff ? tr("当前记录中没有文件变更", "No file changes") : tr("发送消息，开始会话", "Send a message to start")}</Empty>}
         {items && <MessageList items={items} />}
         {!diff && outgoing.map(post => <div className="outgoing" key={post.id}>
           <div className="question">{[post.text, ...post.files].filter(Boolean).join("\n")}</div>
@@ -433,61 +434,61 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
             setResolved(ids => [...ids, p.id]);
           })} />)}
       </main>
-      {away && <Action className="icon jump" aria-label="回到最新" onClick={() => {
+      {away && <Action className="icon jump" aria-label={tr("回到最新", "Latest")} onClick={() => {
         if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
       }}><ArrowDown size={19} /></Action>}
     </div>
     {problem && <Notice text={problem} dismiss={() => setProblem("")} />}
-    {view ? <p className="readonly">{state.readOnly ? "此设备仅可查看" :
-      workBuddyWarning || (workbuddy && !running ? "此会话暂时只可查看" : "此会话由电脑端控制，请在电脑上操作")}</p> :
+    {view ? <p className="readonly">{state.readOnly ? tr("此设备仅可查看", "Read-only device") :
+      workBuddyWarning || (workbuddy && !running ? tr("此会话暂时只可查看", "Temporarily read-only") : tr("此会话由电脑端控制，请在电脑上操作", "This session is controlled from the computer."))}</p> :
       <form className="composer" onSubmit={e => { e.preventDefault(); send(); }}>
-        {queue && !phase && <small className="queue-note">{running ? "电脑正在执行任务，新消息将在本轮结束后处理。" :
-          "电脑已打开此会话，消息将排队发送。"}</small>}
+        {queue && !phase && <small className="queue-note">{running ? tr("电脑正在执行任务，新消息将在本轮结束后处理。", "New messages will be handled after the current task.") :
+          tr("电脑已打开此会话，消息将排队发送。", "Session open on desktop. Messages will be queued.")}</small>}
         {queue && customModel && <Action type="button" className="more" onClick={() => {
           setModel(""); setEffort("");
-        }}>改用电脑的模型设置</Action>}
+        }}>{tr("改用电脑的模型设置", "Use desktop model settings")}</Action>}
         {!textOnly && direct && running && thread?.turnId &&
-          <small>实时共享 · 手机和 DevLauncher「共享会话」都可追加指令或停止。</small>}
-        {!textOnly && direct && running && !thread?.turnId && <small>等待电脑同步当前任务，暂时无法追加指令。</small>}
-        {files.length > 0 && <small>{queue ? "排队仅支持文字。请移除附件或等电脑释放会话。" : "临时附件在电脑上保留约 1 小时。"}</small>}
+          <small>{tr("实时共享 · 手机和 DevLauncher「共享会话」都可追加指令或停止。", "Shared live. Add instructions or stop on mobile or desktop.")}</small>}
+        {!textOnly && direct && running && !thread?.turnId && <small>{tr("等待电脑同步当前任务，暂时无法追加指令。", "Waiting for desktop sync before accepting instructions.")}</small>}
+        {files.length > 0 && <small>{queue ? tr("排队仅支持文字。请移除附件或等电脑释放会话。", "Only text can be queued. Remove attachments or wait for desktop release.") : tr("临时附件在电脑上保留约 1 小时。", "Temporary files stay on your computer for about an hour.")}</small>}
         {files.length > 0 && <div className="files">{files.map((file, i) =>
           <Action key={i} type="button" disabled={busy} onClick={() => setFiles(files.filter((_, j) => i !== j))}>
             <span className="truncate">{file.name}</span><X size={15} />
           </Action>)}</div>}
-        <Draft aria-label="消息" rows={2} value={sending ? "" : message} disabled={busy} maxLength={textOnly ? 8000 : 64000}
-          placeholder={queue ? "发送排队消息…" : running ? textOnly ? "可先写下一条消息…" : "追加指令…" :
-            workbuddy ? "给 WorkBuddy 发消息…" : "给 Codex 发消息…"}
+        <Draft aria-label={tr("消息", "Message")} rows={2} value={sending ? "" : message} disabled={busy} maxLength={textOnly ? 8000 : 64000}
+          placeholder={queue ? tr("发送排队消息…", "Queue a message…") : running ? textOnly ? tr("可先写下一条消息…", "Draft the next message…") : tr("追加指令…", "Add instructions…") :
+            workbuddy ? tr("给 WorkBuddy 发消息…", "Message WorkBuddy…") : tr("给 Codex 发消息…", "Message Codex…")}
           onChange={e => setMessage(e.target.value)}
           onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing) send(); }} />
         <div className="toolbar">
-          {guest && <span className="guest-compose">{otherGuestReply ? "另一条对话正在回复" : "仅支持文字"}</span>}
-          {workbuddy && <small className="queue-note wb-hint">仅文字续聊，无法读写文件或运行命令<br />请勿在两端同时发送，重开桌面对话可查看回复</small>}
+          {guest && <span className="guest-compose">{otherGuestReply ? tr("另一条对话正在回复", "Another chat is active") : tr("仅支持文字", "Text only")}</span>}
+          {workbuddy && <small className="queue-note wb-hint">{tr("仅文字续聊，无法读写文件或运行命令", "Text only. Files and commands unavailable.")}<br />{tr("请勿在两端同时发送，重开桌面对话可查看回复", "Send from one device at a time. Reopen desktop chat to see replies.")}</small>}
           {!textOnly && !queue && <>
             <input ref={filePicker} type="file" multiple hidden onChange={e => {
               addFiles(e.target.files); e.target.value = "";
             }} />
-            <Action type="button" className="icon" aria-label="添加附件" disabled={busy}
+            <Action type="button" className="icon" aria-label={tr("添加附件", "Attach")} disabled={busy}
               onClick={() => filePicker.current?.click()}><Paperclip size={20} /></Action>
           </>}
           {!textOnly && !fixed && <>
-            <Picker aria-label="模型" disabled={busy} value={model} onValueChange={value => { setModel(value); setEffort(""); }}>
-              <option value="">{page?.model || "默认模型"}</option>
+            <Picker aria-label={tr("模型", "Model")} disabled={busy} value={model} onValueChange={value => { setModel(value); setEffort(""); }}>
+              <option value="">{page?.model || tr("默认模型", "Default")}</option>
               {state.models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </Picker>
-            <Picker aria-label="推理强度" disabled={busy || !chosen?.efforts.length} value={effort} onValueChange={setEffort}>
-              <option value="">{!model && page?.effort ? efforts[page.effort] || page.effort : "强度"}</option>
+            <Picker aria-label={tr("推理强度", "Reasoning effort")} disabled={busy || !chosen?.efforts.length} value={effort} onValueChange={setEffort}>
+              <option value="">{!model && page?.effort ? efforts[page.effort] || page.effort : tr("强度", "Effort")}</option>
               {chosen?.efforts.map(level => <option key={level} value={level}>{efforts[level] || level}</option>)}
             </Picker>
           </>}
           {direct && thread?.turnId && <Action type="button" intent="danger" disabled={blocked} className="icon danger stop"
-            aria-label={textOnly ? "停止回复" : "停止任务"} onClick={async () => {
-              if (await confirmAction(textOnly ? "停止当前回复？" : "停止当前任务？已执行的操作会保留。") && mounted.current) {
+            aria-label={textOnly ? tr("停止回复", "Stop reply") : tr("停止任务", "Stop task")} onClick={async () => {
+              if (await confirmAction(textOnly ? tr("停止当前回复？", "Stop this reply?") : tr("停止当前任务？已执行的操作会保留。", "Stop this task? Completed actions will remain.")) && mounted.current) {
                 void mutate(() => api("interrupt", { threadId, turnId: thread.turnId }, state.identity));
               }
             }}><Square size={16} fill="currentColor" /></Action>}
           {queue ? <Action type="submit" intent="primary" className="primary queue-send" disabled={!canSend}>
-            排队发送<ArrowUp size={18} aria-hidden="true" />
-          </Action> : !(textOnly && running) && <Action type="submit" intent="primary" className="icon send" aria-label={running ? "追加指令" : "发送"}
+            {tr("排队发送", "Queue")}<ArrowUp size={18} aria-hidden="true" />
+          </Action> : !(textOnly && running) && <Action type="submit" intent="primary" className="icon send" aria-label={running ? tr("追加指令", "Guide") : tr("发送", "Send")}
             disabled={!canSend}><ArrowUp /></Action>}
         </div>
       </form>}

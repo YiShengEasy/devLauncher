@@ -28,7 +28,7 @@ const posts = [], errors = [];
 let version = "initial", conflict = true;
 const finish = status => Object.assign(thread, { status, turnId: undefined, updatedAt: Date.now() });
 try {
-  const context = await browser.newContext({
+  const context = await browser.newContext({ locale: "zh-CN",
     viewport: { width: 320, height: 660 }, isMobile: true, hasTouch: true, serviceWorkers: "block",
   });
   const page = await context.newPage();

@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { Button, Input, TextArea } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -117,7 +118,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
         setFavorites(data.configFavorites);
         if (!initialRoot && data.lastRoot) setRoot(data.lastRoot);
       })
-      .catch((error) => setStatus(trUi(`读取项目记录失败：${String(error)}`, `Cannot read projects: ${String(error)}`)))
+      .catch((error) => setStatus(trUi(`读取项目记录失败：${nativeMessage(error)}`, `Cannot read projects: ${nativeMessage(error)}`)))
       .finally(() => {
         if (!cancelled) setStorageLoaded(true);
       });
@@ -201,7 +202,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setProductionConfirmed(false);
       setStatus(trUi(`已加载 ${file.path}`, `Loaded ${file.path}`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }
@@ -236,7 +237,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       const first = sortConfigsByFavorite(result.files, result.root, favorites)[0];
       if (first) await openFile(result.root, first, true);
     } catch (error) {
-      if (requestId === scanSequence.current) setStatus(String(error));
+      if (requestId === scanSequence.current) setStatus(nativeMessage(error));
     } finally {
       if (requestId === scanSequence.current) setBusy(false);
     }
@@ -272,7 +273,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setProductionConfirmed(false);
       setStatus(trUi("语法校验通过，请确认差异", "Syntax valid. Review changes."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }
@@ -302,7 +303,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setProductionConfirmed(false);
       setStatus(trUi(`已安全保存 ${loaded.path}`, `Saved ${loaded.path}`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }

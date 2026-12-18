@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, TextArea, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
@@ -43,7 +44,7 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
   const close = async () => { if (!busy && await allowed()) onClose(); };
   const request = async (action: () => Promise<unknown>) => {
     if (lock.current) return; lock.current = true; setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { setError(String(e)); } finally { lock.current = false; setBusy(false); }
+    try { await action(); } catch (e) { setError(nativeMessage(e)); } finally { lock.current = false; setBusy(false); }
   };
   const list = async (path: string) => {
     const result = await invoke<{ entries: Entry[]; truncated: boolean }>("operations_files_list", { projectId: project.id, directory: path });

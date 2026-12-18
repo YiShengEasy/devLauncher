@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { Action, CapabilityValue, CompletionRule, WorkflowDefinition, WorkflowFailurePolicy, WorkflowRetryPolicy, WorkflowStep } from "@/types/actions";
 import { workflowId } from "./workflow";
 
@@ -76,12 +77,12 @@ function capabilityStep(
 const TEMPLATES: WorkflowTemplateDefinition[] = [
   {
     id: "interactive-screenshot",
-    name: "交互式截图",
+    name: t("交互式截图", "Interactive screenshot"),
     category: "dev",
-    description: "等待你选择并确认截图，再把 PNG 作为可供后续步骤引用的工作流产物。",
+    description: t("等待你选择并确认截图，再把 PNG 作为可供后续步骤引用的工作流产物。", "Confirm a capture to save a PNG for later workflow steps."),
     failurePolicy: "stop",
     steps: [
-      capabilityStep("capture", "选择并确认截图", "screenshot.capture", {
+      capabilityStep("capture", t("选择并确认截图", "Confirm screenshot"), "screenshot.capture", {
         copyToClipboard: true,
         timeoutSeconds: 300,
       }),
@@ -89,62 +90,62 @@ const TEMPLATES: WorkflowTemplateDefinition[] = [
   },
   {
     id: "screenshot-ocr-translate",
-    name: "截图 OCR 并翻译",
+    name: t("截图 OCR 并翻译", "Screenshot OCR and translation"),
     category: "dev",
-    description: "确认截图后使用系统 OCR 识别文字，翻译成中文并把译文写入剪贴板。",
+    description: t("确认截图后使用系统 OCR 识别文字，翻译成中文并把译文写入剪贴板。", "Recognize text with system OCR, translate to Chinese and copy the result."),
     failurePolicy: "stop",
     steps: [
-      capabilityStep("capture", "选择并确认截图", "screenshot.capture", {
+      capabilityStep("capture", t("选择并确认截图", "Confirm screenshot"), "screenshot.capture", {
         copyToClipboard: false,
         timeoutSeconds: 300,
       }),
-      capabilityStep("ocr", "识别截图文字", "ocr.recognize", {
+      capabilityStep("ocr", t("识别截图文字", "Recognize text"), "ocr.recognize", {
         path: "${steps.$capture.outputs.path}",
       }),
-      capabilityStep("translate", "翻译成中文", "translation.translate", {
+      capabilityStep("translate", t("翻译成中文", "Translate to Chinese"), "translation.translate", {
         text: "${steps.$ocr.outputs.text}",
         targetLanguage: "zh-Hans",
       }),
-      capabilityStep("copy", "复制译文", "clipboard.write_text", {
+      capabilityStep("copy", t("复制译文", "Copy translation"), "clipboard.write_text", {
         text: "${steps.$translate.outputs.targetText}",
       }),
     ],
   },
   {
     id: "clipboard-text-pipeline",
-    name: "剪贴板文本处理",
+    name: t("剪贴板文本处理", "Process clipboard text"),
     category: "dev",
-    description: "读取剪贴板，移除“[草稿]”标记，组合结果后写回剪贴板；无需脚本。",
+    description: t("读取剪贴板，移除“[草稿]”标记，组合结果后写回剪贴板；无需脚本。", "Remove the [Draft] tag and write the result back without a script."),
     failurePolicy: "stop",
     steps: [
-      capabilityStep("read", "读取剪贴板", "clipboard.read_text", {}),
-      capabilityStep("replace", "移除草稿标记", "text.replace", {
+      capabilityStep("read", t("读取剪贴板", "Read clipboard"), "clipboard.read_text", {}),
+      capabilityStep("replace", t("移除草稿标记", "Remove draft tag"), "text.replace", {
         text: "${steps.$read.outputs.text}",
-        find: "[草稿]",
+        find: t("[草稿]", "[Draft]"),
         replace: "",
       }),
-      capabilityStep("template", "组合结果", "text.template", {
-        template: "整理结果：\n${steps.$replace.outputs.text}",
+      capabilityStep("template", t("组合结果", "Combine results"), "text.template", {
+        template: t("整理结果：\n${steps.$replace.outputs.text}", "Result:\n${steps.$replace.outputs.text}"),
       }),
-      capabilityStep("write", "写回剪贴板", "clipboard.write_text", {
+      capabilityStep("write", t("写回剪贴板", "Write clipboard"), "clipboard.write_text", {
         text: "${steps.$template.outputs.text}",
       }),
     ],
   },
   {
     id: "start-local-project",
-    name: "启动本地项目",
+    name: t("启动本地项目", "Start local project"),
     category: "dev",
-    description: "进入项目目录，安装依赖并启动开发服务；生成后先把路径和端口改成你的项目。",
+    description: t("进入项目目录，安装依赖并启动开发服务；生成后先把路径和端口改成你的项目。", "Install dependencies and start the dev server. Set your folder and port first."),
     failurePolicy: "stop",
     steps: [
       shellStep(
-        "启动开发服务",
+        t("启动开发服务", "Start dev server"),
         `cd ${PROJECT_DIR} && npm install && npm run dev`,
         { type: "process_started", stabilizationMs: 1200, timeoutMs: 20_000 },
       ),
       shellStep(
-        "检查本地端口",
+        t("检查本地端口", "Check local port"),
         `curl -fsS ${LOCAL_BASE_URL}/ >/dev/null`,
         { type: "process_exit", successCodes: [0], timeoutMs: 30_000 },
       ),
@@ -152,18 +153,18 @@ const TEMPLATES: WorkflowTemplateDefinition[] = [
   },
   {
     id: "test-and-build",
-    name: "测试并构建",
+    name: t("测试并构建", "Test and build"),
     category: "test",
-    description: "执行前端测试和构建，适合提交前绑定到虚拟键盘。",
+    description: t("执行前端测试和构建，适合提交前绑定到虚拟键盘。", "Run frontend tests and build before committing."),
     failurePolicy: "stop",
     steps: [
       shellStep(
-        "运行测试",
+        t("运行测试", "Run tests"),
         `cd ${PROJECT_DIR} && npm test`,
         { type: "process_exit", successCodes: [0], timeoutMs: 180_000 },
       ),
       shellStep(
-        "运行构建",
+        t("运行构建", "Build"),
         `cd ${PROJECT_DIR} && npm run build`,
         { type: "process_exit", successCodes: [0], timeoutMs: 180_000 },
       ),
@@ -171,42 +172,42 @@ const TEMPLATES: WorkflowTemplateDefinition[] = [
   },
   {
     id: "release-preflight",
-    name: "发布前检查",
+    name: t("发布前检查", "Release checks"),
     category: "release",
-    description: "检查工作区、测试、构建和基础安全扫描入口，适合发布前跑一遍。",
+    description: t("检查工作区、测试、构建和基础安全扫描入口，适合发布前跑一遍。", "Check workspace, tests, build and an optional security scan before release."),
     failurePolicy: "stop",
     steps: [
       shellStep(
-        "查看 Git 状态",
+        t("查看 Git 状态", "Git status"),
         `cd ${PROJECT_DIR} && git status --short`,
         { type: "process_exit", successCodes: [0], timeoutMs: 20_000 },
       ),
       shellStep(
-        "运行测试",
+        t("运行测试", "Run tests"),
         `cd ${PROJECT_DIR} && npm test`,
         { type: "process_exit", successCodes: [0], timeoutMs: 180_000 },
       ),
       shellStep(
-        "运行构建",
+        t("运行构建", "Build"),
         `cd ${PROJECT_DIR} && npm run build`,
         { type: "process_exit", successCodes: [0], timeoutMs: 180_000 },
       ),
       shellStep(
-        "可选 Trivy 扫描",
-        `cd ${PROJECT_DIR} && command -v trivy >/dev/null && trivy fs --scanners vuln,secret . || echo "trivy 未安装，跳过扫描"`,
+        t("可选 Trivy 扫描", "Optional Trivy scan"),
+        `cd ${PROJECT_DIR} && command -v trivy >/dev/null && trivy fs --scanners vuln,secret . || echo "${t("trivy 未安装，跳过扫描", "Trivy missing, skipping scan")}"`,
         { type: "process_exit", successCodes: [0], timeoutMs: 300_000 },
       ),
     ],
   },
   {
     id: "api-smoke-test",
-    name: "API Smoke 测试",
+    name: t("API Smoke 测试", "API smoke test"),
     category: "test",
-    description: "用 curl 检查健康接口，后续可替换成 Newman、Bruno CLI 或 Hurl。",
+    description: t("用 curl 检查健康接口，后续可替换成 Newman、Bruno CLI 或 Hurl。", "Check health using curl. You can substitute Newman, Bruno CLI or Hurl."),
     failurePolicy: "stop",
     steps: [
       shellStep(
-        "检查健康接口",
+        t("检查健康接口", "Check health"),
         `curl -fsS ${LOCAL_BASE_URL}/health`,
         { type: "process_exit", successCodes: [0], timeoutMs: 30_000 },
       ),
@@ -214,18 +215,18 @@ const TEMPLATES: WorkflowTemplateDefinition[] = [
   },
   {
     id: "local-service-monitor",
-    name: "本地服务监控",
+    name: t("本地服务监控", "Monitor local service"),
     category: "monitor",
-    description: "检查本地服务 URL，失败时停止；适合作为监控/巡检工作流的起点。",
+    description: t("检查本地服务 URL，失败时停止；适合作为监控/巡检工作流的起点。", "Check a local URL and stop on failure. Use as a monitoring template."),
     failurePolicy: "stop",
     steps: [
       shellStep(
-        "检查服务首页",
+        t("检查服务首页", "Check homepage"),
         `curl -fsS ${LOCAL_BASE_URL}/ >/dev/null`,
         { type: "process_exit", successCodes: [0], timeoutMs: 20_000 },
       ),
       shellStep(
-        "检查健康接口",
+        t("检查健康接口", "Check health"),
         `curl -fsS ${LOCAL_BASE_URL}/health >/dev/null`,
         { type: "process_exit", successCodes: [0], timeoutMs: 20_000 },
       ),
@@ -237,15 +238,15 @@ export const BUILTIN_WORKFLOW_TEMPLATE_PACKAGE: WorkflowTemplatePackage = {
   id: "devlauncher.workflow-pack.devops-core",
   name: "DevOps Core Workflows",
   version: "1.0.0",
-  description: "开发、测试、发布前检查和本地服务监控工作流模板。",
+  description: t("开发、测试、发布前检查和本地服务监控工作流模板。", "Workflows for development, testing, release and local monitoring."),
   templates: TEMPLATES,
 };
 
 export const WORKFLOW_TEMPLATE_CATEGORY_LABELS: Record<WorkflowTemplateCategory, string> = {
-  dev: "开发",
-  test: "测试",
-  release: "发布",
-  monitor: "监控",
+  dev: t("开发", "Development"),
+  test: t("测试", "Testing"),
+  release: t("发布", "Release"),
+  monitor: t("监控", "Monitoring"),
 };
 
 export function listWorkflowTemplates(): WorkflowTemplateSummary[] {
@@ -366,6 +367,6 @@ export function createWorkflowFromTemplate(templateId: string): WorkflowDefiniti
 }
 
 export function createWorkflowsFromTemplatePackage(pkg: WorkflowTemplatePackage): WorkflowDefinition[] {
-  if (!pkg.templates.length) throw new Error("模板包没有可导入的工作流。");
+  if (!pkg.templates.length) throw new Error(t("模板包没有可导入的工作流。", "No workflows to import."));
   return pkg.templates.map(createWorkflowFromTemplateDefinition);
 }

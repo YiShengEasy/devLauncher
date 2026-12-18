@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { createWorkflow, createWorkflowStep } from "@/api/workflow";
 import { matchingOfficialTemplateId } from "@/api/workflowTemplates";
 import type {
@@ -55,9 +56,9 @@ export function importTaskIntoWorkflow(
   const workflows = config.workflows ?? [];
   if (target.type === "new") {
     const name = target.name.trim();
-    if (!name) throw new Error("请输入工作流名称");
+    if (!name) throw new Error(trUi("请输入工作流名称", "Enter a workflow name"));
     const workflow = createWorkflow(name);
-    workflow.description = `项目：${source.projectName}\n来源：${source.file}:${source.line}`;
+    workflow.description = trUi(`项目：${source.projectName}\n来源：${source.file}:${source.line}`, `Project: ${source.projectName}\nSource: ${source.file}:${source.line}`);
     workflow.steps = [createWorkflowStep(action)];
     return {
       config: {
@@ -73,9 +74,9 @@ export function importTaskIntoWorkflow(
 
   const workflow = listUserCreatedWorkflows(workflows)
     .find((item) => item.id === target.workflowId);
-  if (!workflow) throw new Error("请选择一个用户自建的工作流");
+  if (!workflow) throw new Error(trUi("请选择一个用户自建的工作流", "Select a custom workflow"));
   if (containsAction(workflow, action)) {
-    throw new Error(`“${workflow.name}”中已经包含该任务`);
+    throw new Error(trUi(`“${workflow.name}”中已经包含该任务`, `“${workflow.name}” already contains this task`));
   }
   const step = createWorkflowStep(action);
   return {

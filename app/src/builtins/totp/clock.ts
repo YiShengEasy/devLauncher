@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -58,7 +59,7 @@ export function watchCodes(
         const current = stepAt(Date.now());
         if (current !== batch.step) {
           // A delayed response can outlive a time step. Never relabel an old code.
-          if (current === step) throw new Error("验证码时间不同步，请检查系统时间");
+          if (current === step) throw new Error(trUi("验证码时间不同步，请检查系统时间", "Codes out of sync. Check the system clock."));
           return;
         }
         activeStep = current;

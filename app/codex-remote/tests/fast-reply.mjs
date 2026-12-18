@@ -70,7 +70,7 @@ try {
   browser = await chromium.launch({
     headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   })
-  const page = await browser.newPage({
+  const page = await browser.newPage({ locale: "zh-CN",
     viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, serviceWorkers: 'block',
   })
   page.setDefaultTimeout(4000)

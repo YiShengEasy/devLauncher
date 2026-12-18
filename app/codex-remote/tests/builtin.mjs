@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../../dist/", import.meta.url));
 const host = "https://devlauncher.invalid";
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 800, height: 680 }, serviceWorkers: "block" });
+  const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 800, height: 680 }, serviceWorkers: "block" });
   page.setDefaultTimeout(4500);
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", route => {

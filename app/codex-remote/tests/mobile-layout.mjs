@@ -65,10 +65,10 @@ const history = new Map([
   ]],
 ]);
 
-async function exercise(browser, width, height) {
+async function exercise(browser, width, height, en) {
   const context = await browser.newContext({
     viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: "block",
-    locale: "zh-CN", reducedMotion: "reduce",
+    locale: en ? "en-US" : "zh-CN", reducedMotion: "reduce",
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -121,8 +121,8 @@ async function exercise(browser, width, height) {
   const button = name => page.getByRole("button", { name, exact: true });
   const visit = name => page.getByRole("button", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") }).tap();
   const check = async name => {
-    const key = "layout-" + width + "-" + name;
-    if (!name.endsWith("-sheet")) assert.equal(await button("传到 Mac").count(), paired ? 1 : 0, key);
+    const key = (en ? "layout-en-" : "layout-") + width + "-" + name;
+    if (!name.endsWith("-sheet")) assert.equal(await button(en ? "Send to Mac" : "传到 Mac").count(), paired ? 1 : 0, key);
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     if (shots) await page.screenshot({ path: resolve(shots, key + ".png"), animations: "disabled" });
     // Code blocks can scroll horizontally inside the conversation. The page,
@@ -135,62 +135,62 @@ async function exercise(browser, width, height) {
   };
   const openChat = async (thread, name) => {
     await text(thread.title).tap();
-    const composer = page.getByRole("textbox", { name: "消息", exact: true });
+    const composer = page.getByRole("textbox", { name: en ? "Message" : "消息", exact: true });
     await composer.waitFor();
     await page.getByText(history.get(thread.id).at(-1).text.split("\n").at(-1), { exact: true }).waitFor();
     await composer.fill("能把这几项整理成清单吗？");
-    await button("发送").tap({ trial: true });
+    await button(en ? "Send" : "发送").tap({ trial: true });
     if (thread === codexChat) {
-      assert.match(await page.locator(".quota-summary").innerText(), width === 390 ? /7 天剩余 37%/ : /5 小时剩余 8%/);
+      assert.match(await page.locator(".quota-summary").innerText(), en ? (width === 390 ? /7d left 37%/ : /5h left 8%/) : width === 390 ? /7 天剩余 37%/ : /5 小时剩余 8%/);
     } else assert.equal(await page.locator(".quota-summary").count(), 0);
     await check(name);
-    await button("传到 Mac").tap();
-    await button("粘贴截图").waitFor();
+    await button(en ? "Send to Mac" : "传到 Mac").tap();
+    await button(en ? "Paste image" : "粘贴截图").waitFor();
     await check(name + "-sheet");
     receipt = Promise.withResolvers();
-    const [picker] = await Promise.all([page.waitForEvent("filechooser"), button("选择文件").tap()]);
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), button(en ? "Files" : "选择文件").tap()]);
     await picker.setFiles({ name: "验收记录.pdf", mimeType: "application/pdf", buffer: Buffer.from("mobile-test") });
-    await button("收起").tap();
+    await button(en ? "Hide" : "收起").tap();
     receipt.resolve();
     await page.locator(".upload-toast").tap();
-    await text("已存入收件夹").waitFor();
+    await text(en ? "Saved to Inbox" : "已存入收件夹").waitFor();
     await text("验收记录.pdf").waitFor();
-    await button("完成").tap();
+    await button(en ? "Done" : "完成").tap();
     assert.equal(await composer.inputValue(), "能把这几项整理成清单吗？");
     assert.equal(await page.locator(".composer .files").count(), 0);
     await page.setViewportSize({ width, height: 350 });
-    await button("发送").tap({ trial: true });
+    await button(en ? "Send" : "发送").tap({ trial: true });
     await check(name + "-keyboard");
     await page.setViewportSize({ width, height });
-    await button("返回").tap();
+    await button(en ? "Back" : "返回").tap();
   };
   try {
     await page.goto(origin);
-    await page.getByLabel("配对码").fill("ABCDEF123456");
+    await page.getByLabel(en ? "Pairing code" : "配对码").fill("ABCDEF123456");
     await check("pair");
-    await button("连接电脑").tap();
+    await button(en ? "Connect" : "连接电脑").tap();
     await text(codexChat.title).waitFor();
     await text("37%").waitFor();
     await page.locator(".quota time").first().waitFor();
     await check("tasks");
-    await page.getByRole("tab", { name: /^执行中/ }).tap();
+    await page.getByRole("tab", { name: en ? /^Running/ : /^执行中/ }).tap();
     assert.equal(await page.locator(".thread").count(), 2);
     const search = page.getByRole("searchbox");
     await search.fill("订单");
     assert.equal(await page.locator(".thread").count(), 1);
     await search.fill("");
-    await page.getByRole("tab", { name: /^全部/ }).tap();
+    await page.getByRole("tab", { name: en ? /^All/ : /^全部/ }).tap();
     await openChat(codexChat, "chat");
-    await visit("项目");
-    await button("置顶 设计系统").tap();
+    await visit(en ? "Projects" : "项目");
+    await button(en ? "Pin 设计系统" : "置顶 设计系统").tap();
     await check("projects");
-    await visit("消息");
+    await visit(en ? "Inbox" : "消息");
     await text(codexChat.title).waitFor();
     await check("inbox");
-    await visit("设置");
-    await button("退出此设备").waitFor();
+    await visit(en ? "Settings" : "设置");
+    await button(en ? "Sign out" : "退出此设备").waitFor();
     await check("settings");
-    await visit("任务");
+    await visit(en ? "Tasks" : "任务");
     await text("WorkBuddy").tap();
     await text(workChat.title).waitFor();
     assert.equal(await page.locator(".quota").count(), 0);
@@ -205,5 +205,5 @@ const browser = await chromium.launch({
   headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
 });
 try {
-  for (const [width, height] of [[390, 844], [320, 660], [430, 932]]) await exercise(browser, width, height);
+  for (const [width, height] of [[390, 844], [320, 660], [430, 932]]) for (const en of [false, true]) await exercise(browser, width, height, en);
 } finally { await browser.close(); }

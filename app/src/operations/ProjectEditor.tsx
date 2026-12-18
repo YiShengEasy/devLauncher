@@ -1,3 +1,4 @@
+import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button, Input, Select } from "@/components/ui/controls";
 import { ThemedIcon } from "@/icons/ThemedIcon";
@@ -72,7 +73,7 @@ export function ProjectEditor(props: Props) {
     try {
       if (confirm && initial) await props.onRemove(initial);
       else await props.onSave(validatedProject(project, portText));
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(nativeMessage(e)); }
     finally { setSaving(false); }
   };
   return <EditorDialog title={confirm ? tr("移除项目", "Remove project") : initial ? tr("项目配置", "Project settings") : tr("添加项目", "Add project")} busy={saving} onClose={onClose}>

@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { isTaskFavorite, type FavoriteTaskRef } from "./favorites";
 import type { ProjectTasksData } from "./storage";
@@ -46,7 +47,7 @@ export function taskRows(source: TaskDiscovery, favorites: FavoriteTaskRef[], qu
 }
 
 export function taskCommand(source: TaskDiscovery, task: ProjectTask, input: string) {
-  if (!task.runnable) throw new Error("任务暂不可执行，请检查任务来源");
+  if (!task.runnable) throw new Error(trUi("任务暂不可执行，请检查任务来源", "Check the task source before running it"));
   return invoke<string>("project_task_command", {
     projectId: source.projectId, provider: task.provider, sourceKey: task.sourceKey,
     file: task.file, name: task.name, arguments: parseTaskArguments(input),

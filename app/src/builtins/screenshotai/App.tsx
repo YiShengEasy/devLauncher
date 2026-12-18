@@ -1,4 +1,5 @@
-import { t as trUi } from "../../i18n";
+import { nativeMessage } from "@/nativeMessage";
+import { locale, t as trUi } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, TextArea } from "@/components/ui/controls";
 import type { CSSProperties, ReactNode } from "react";
@@ -74,6 +75,22 @@ function buildPrompt(appName: string, page: string, operation: string, expected:
     .filter((annotation) => annotation.label.trim())
     .map((annotation) => `${annotation.id}. [${toneMeta[annotation.tone].label}] ${annotation.label.trim()} (${describePosition(annotation)})`)
     .join("\n");
+
+  if (locale === "en") return `Analyze this UI issue using the numbered screenshot annotations.
+
+Context
+- App: ${appName || "Not provided"}
+- Page: ${page || "Not provided"}
+- Action: ${operation || "Not provided"}
+
+Annotations
+${lines || "None provided"}
+
+Expected result
+${expected || "Not provided"}
+
+Identify likely causes, components, state or APIs to inspect, and a recommended fix.
+If this is part of the current project, search the related code before proposing implementation steps.`;
 
   return `请根据截图中的编号分析这个 UI 问题。
 
@@ -327,7 +344,7 @@ export function ScreenshotAiApp() {
       await invoke("show_screenshot_editor_window", { width, height });
       setPendingScreenshotEdit(selected);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = error instanceof Error ? error.message : nativeMessage(error);
       setEditorError(reason || trUi("无法打开截图编辑器，请重试", "Cannot open editor. Retry."));
     } finally {
       editInFlight.current = false;
@@ -383,7 +400,7 @@ export function ScreenshotAiApp() {
       setOperation((current) => current ? `${current}\n\nOCR:\n${text}` : `OCR:\n${text}`);
       setStatus(trUi("已识别截图文字并附加到当前操作", "Text added to current action"));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setRecognizingText(false);
     }
