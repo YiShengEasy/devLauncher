@@ -27,7 +27,6 @@ export const remote: Item[] = [
   { id: "npm", name: "npm", usage: "仅 WorkBuddy 续聊首次安装 CodeBuddy CLI 时需要，随 Node.js 安装包提供", url: nodeDownload },
 ];
 export const development: Item[] = [
-  { id: "python", name: "Python 3", usage: "运行本机启动方案需要 3.10+、启动清单和配套的 launch.py", url: "https://www.python.org/downloads/macos/" },
   { id: "docker", name: "Docker", usage: "管理 Docker 容器，安装后需启动引擎", url: "https://docs.docker.com/desktop/setup/install/mac-install/" },
   { id: "podman", name: "Podman", usage: "管理 Podman 容器，需配置可用连接", url: "https://podman.io/docs/installation", action: "安装指南" },
 ];
@@ -38,5 +37,3 @@ export const extra: Item[] = [
   { id: "freerdp", name: "FreeRDP", usage: "通过 RDP 连接其他电脑", url: "https://www.freerdp.com/", action: "项目官网" },
   { id: "ngrok", name: "ngrok", usage: "浏览器远程桌面的可选公网隧道，需配置账号", url: "https://ngrok.com/download/mac-os" },
 ];
-
-export const openssl = { id: "openssl", name: "OpenSSL 3", usage: "生成局域网证书", url: "https://formulae.brew.sh/formula/openssl@3", action: "安装指南" };

@@ -17,7 +17,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const RUNNER: &[u8] = include_bytes!("../../../../scripts/project-launch/launch.py");
+#[cfg(target_os = "macos")]
+mod probe;
+#[cfg(target_os = "macos")]
+mod runner;
+#[cfg(target_os = "macos")]
+mod supervisor;
+#[cfg(target_os = "macos")]
+pub(crate) use runner::dispatch;
+
 const FILENAME: &str = "profiles.local.json";
 
 #[derive(Default, Deserialize)]
@@ -26,6 +34,7 @@ struct Binding {
     file: Option<String>,
     env: Option<String>,
     selectable: bool,
+    pass_default: bool,
     extensions: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -42,6 +51,9 @@ struct Recipe {
 struct Entry {
     name: String,
     cwd: Option<String>,
+    identity: Option<[u64; 2]>,
+    #[serde(default)]
+    pass_config: bool,
     command: Vec<String>,
     #[serde(default)]
     before: Vec<Vec<String>>,
@@ -66,6 +78,8 @@ pub struct LocalPlan {
     note: String,
     config_file: Option<String>,
     config_env: Option<String>,
+    #[serde(skip)]
+    pass_default: bool,
     selectable: bool,
     extensions: Vec<String>,
     services: Vec<LocalService>,
@@ -79,6 +93,19 @@ struct LocalService {
     ports: Vec<u16>,
     health_path: Option<String>,
     command: String,
+    native_ini: bool,
+    #[serde(skip)]
+    commands: Vec<Vec<String>>,
+    #[serde(skip)]
+    identity: Option<[u64; 2]>,
+    #[serde(skip)]
+    health: Option<Value>,
+    #[serde(skip)]
+    pass_config: bool,
+    #[serde(skip)]
+    timeout: u64,
+    #[serde(skip)]
+    build_timeout: u64,
     reuse: bool,
     #[serde(skip)]
     timeout_ms: u64,
@@ -127,7 +154,7 @@ fn parse_plan(
     name: &str,
     value: &Value,
 ) -> Result<LocalPlan, String> {
-    // Match launch.py's plan_digest. Editing one project must not invalidate another.
+    // Preserve the digest used by existing desktop bindings and CLI catalogs.
     let mut material = serde_json::json!([root, name, value]);
     material.sort_all_objects();
     let digest = format!("{:x}", Sha256::digest(material.to_string()));
@@ -175,18 +202,29 @@ fn parse_plan(
             .map(|args| describe(args))
             .collect::<Vec<_>>()
             .join(" && ");
-        let seconds = s.timeout.unwrap_or(120).clamp(1, 600)
-            + s.build_timeout.unwrap_or(180).clamp(1, 600) * s.before.len().min(12) as u64
-            + 10;
+        let timeout = s.timeout.unwrap_or(120).clamp(1, 600);
+        let build_timeout = s.build_timeout.unwrap_or(180).clamp(1, 600);
+
+        #[cfg(target_os = "macos")]
+        let native_ini = s.before.is_empty() && runner::known_ini_helper(&cwd, &s.command);
+        #[cfg(not(target_os = "macos"))]
+        let native_ini = false;
         // A prior build can produce a later executable in the working tree.
-        let tools = s
-            .before
-            .iter()
-            .chain(std::iter::once(&s.command))
-            .enumerate()
-            .filter(|(index, args)| *index == 0 || !args[0].contains('/'))
-            .map(|(_, args)| args[0].clone())
-            .collect();
+        let seconds =
+            timeout + build_timeout * (s.before.len().min(12) as u64 + u64::from(native_ini)) + 10;
+        let tools = if native_ini {
+            vec!["go".into()]
+        } else {
+            s.before
+                .iter()
+                .chain(std::iter::once(&s.command))
+                .enumerate()
+                .filter(|(index, args)| *index == 0 || !args[0].contains('/'))
+                .map(|(_, args)| args[0].clone())
+                .collect()
+        };
+        let mut commands = s.before;
+        commands.push(s.command);
         services.push(LocalService {
             name: s.name,
             step_id: format!("local-{}", i + 1),
@@ -194,6 +232,13 @@ fn parse_plan(
             ports,
             health_path,
             command,
+            native_ini,
+            commands,
+            identity: s.identity,
+            health: s.health,
+            pass_config: s.pass_config,
+            timeout,
+            build_timeout,
             reuse,
             timeout_ms: seconds * 1000,
             requires: s.requires,
@@ -210,6 +255,7 @@ fn parse_plan(
         note: recipe.note,
         config_file: recipe.config.file,
         config_env: recipe.config.env,
+        pass_default: recipe.config.pass_default,
         selectable: recipe.config.selectable,
         extensions: recipe.config.extensions,
         services,
@@ -245,12 +291,6 @@ fn read_catalog(catalog: Option<String>) -> Result<(PathBuf, Value), String> {
         || !fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
     {
         return Err("需要 1 MB 以内的 profiles.local.json".into());
-    }
-    let runner = path.with_file_name("launch.py");
-    if !fs::symlink_metadata(&runner).is_ok_and(|m| m.is_file() && m.len() == RUNNER.len() as u64)
-        || fs::read(&runner).as_deref().ok() != Some(RUNNER)
-    {
-        return Err("请将当前版本的 launch.py 放在清单旁，再重新核对".into());
     }
     let data: Value = serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
         .map_err(|e| format!("清单第 {} 行的 JSON 格式有误", e.line()))?;
@@ -378,12 +418,7 @@ pub(super) fn allows_reuse(launch: &LaunchPlan, step: &str) -> bool {
         .is_ok_and(|p| p.services.iter().any(|s| s.step_id == step && s.reuse))
 }
 
-fn definition(
-    project: &Project,
-    launch: &LaunchPlan,
-    source: &LocalPlan,
-    config: Option<&str>,
-) -> Result<WorkflowDefinition, String> {
+fn resolve_config(source: &LocalPlan, config: Option<&str>) -> Result<Option<PathBuf>, String> {
     let root = Path::new(&source.root)
         .canonicalize()
         .map_err(|_| "本机项目目录不存在")?;
@@ -404,7 +439,21 @@ fn definition(
         {
             return Err("此配置不属于项目目录或文件类型与方案不匹配".into());
         }
+        return Ok(Some(path));
     }
+    Ok(None)
+}
+
+fn definition(
+    project: &Project,
+    launch: &LaunchPlan,
+    source: &LocalPlan,
+    config: Option<&str>,
+) -> Result<WorkflowDefinition, String> {
+    #[cfg(not(target_os = "macos"))]
+    resolve_config(source, config)?;
+    #[cfg(target_os = "macos")]
+    runner::validate(source, config)?;
     let bound = project
         .services
         .iter()
@@ -425,12 +474,15 @@ fn definition(
     {
         return Err("服务目录、端口或步骤与本机方案不一致，请核对后重新导入".into());
     }
-    let script = Path::new(&source.catalog).with_file_name("launch.py");
-    let mut cmd = format!("exec env PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\" python3 -I {} {} --plan={} --digest {}",
-        quoted(&script.to_string_lossy()),quoted(&source.profile),quoted(&source.plan),source.digest);
-    if let Some(path) = config {
-        cmd.push_str(&format!(" --config={}", quoted(path)));
-    }
+    // Only the reference crosses the PTY. Commands and environment are resolved
+    // from the fingerprinted catalog in the child, never from display text.
+    let exe = std::env::current_exe().map_err(|_| "无法定位本机启动器")?;
+    let exe = exe.to_str().ok_or("启动器路径不是有效 UTF-8")?;
+    let cmd = format!("exec env PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\" {} --devlauncher-local-step {} {} {} {}",
+        quoted(exe), quoted(&source.catalog), quoted(&source.profile), quoted(&source.plan), source.digest);
+    let extra = config
+        .map(|file| format!(" {}", quoted(file)))
+        .unwrap_or_default();
     let mut steps = vec![];
     for (i, service) in source.services.iter().enumerate() {
         let index = i + 1;
@@ -475,7 +527,10 @@ fn definition(
                     name,
                     icon: None,
                     shell: "terminal".into(),
-                    content: Some(format!("{cmd} --service {index} {flag}")),
+                    content: Some(format!(
+                        "{cmd} {index} {flag} {}{extra}",
+                        quoted(&service.worktree)
+                    )),
                     file: None,
                 },
             });
@@ -516,6 +571,41 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    #[ignore = "Requires a local desktop installation with bound launch plans"]
+    fn audit_desktop_bindings_read_only() -> Result<(), String> {
+        let file = std::env::home_dir()
+            .unwrap()
+            .join("Library/Application Support/com.yisheng.app/operations.json");
+        let desktop: super::super::Desktop =
+            serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let mut plans = 0;
+        let mut services = 0;
+        let mut native = 0;
+        for project in &desktop.projects {
+            for launch in &project.launch_plans {
+                if let LaunchTarget::Local {
+                    catalog,
+                    profile,
+                    plan,
+                    digest,
+                    config,
+                } = &launch.target
+                {
+                    let source = lookup(catalog, profile, plan, digest)?;
+                    definition(project, launch, &source, config.as_deref())?;
+                    plans += 1;
+                    services += source.services.len();
+                    native += source.services.iter().filter(|s| s.native_ini).count();
+                }
+            }
+        }
+        assert!(plans > 0);
+        eprintln!("checked {plans} plans / {services} services / {native} native INI adapters");
+        Ok(())
+    }
+
     fn fixture() -> (tempfile::TempDir, PathBuf, Value) {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(FILENAME);
@@ -523,7 +613,6 @@ mod tests {
             "command":["./run.sh"],"reuse":true,"health":{"path":"/health","expect":{"ok":true}}}]});
         let catalog =
             json!({"projects":{"demo":{"root":tmp.path(),"plans":{"sl":plan,"test":plan}}}});
-        fs::write(tmp.path().join("launch.py"), RUNNER).unwrap();
         fs::write(tmp.path().join("app.ini"), []).unwrap();
         fs::write(&path, catalog.to_string()).unwrap();
         (tmp, path, catalog)
@@ -597,7 +686,7 @@ mod tests {
         fs::write(&path, data.to_string()).unwrap();
         assert!(lookup(&source.catalog, "demo", "sl", &source.digest).is_err());
         fs::write(path.with_file_name("launch.py"), "untrusted").unwrap();
-        assert!(local_launch_catalog(Some(source.catalog.clone())).is_err());
+        assert!(local_launch_catalog(Some(source.catalog.clone())).is_ok());
     }
 
     #[test]

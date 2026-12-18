@@ -13,6 +13,7 @@ include!("../src/lib.rs");
 
 #[cfg(all(target_os = "macos", not(test)))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    operations::local::dispatch();
     smoke::run()
 }
 
@@ -59,26 +60,39 @@ mod smoke {
         }
     }
     // Each fixture has a hard deadline even if the host itself is interrupted.
-    const SERVICE: &str = r#"
-import http.server, os, signal, sys
-from pathlib import Path
-signal.alarm(60)
-if Path('fail').exists():
-    sys.exit(17)
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200 if self.path == '/health' else 404)
-        self.end_headers()
-        self.wfile.write(b'{"ok":true}')
-    def log_message(self, *args):
-        pass
-parent = os.getppid()
-with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
-    Path('pid').write_text(str(os.getpid()))
-    server.timeout = 0.2
-    while os.getppid() == parent:
-        server.handle_request()
-"#;
+    fn fixture_server() -> std::io::Result<()> {
+        use std::io::{Read, Write};
+        if Path::new("fail").exists() {
+            std::process::exit(17);
+        }
+        let port = env::args().nth(2).unwrap().parse::<u16>().unwrap();
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        server.set_nonblocking(true)?;
+        fs::write("pid", std::process::id().to_string())?;
+        let parent = unsafe { libc::getppid() };
+        let start = std::time::Instant::now();
+        while start.elapsed().as_secs() < 60 && unsafe { libc::getppid() } == parent {
+            match server.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+                    let mut buf = [0; 1024];
+                    if let Ok(1..) = stream.read(&mut buf) {
+                        let status = if buf.starts_with(b"GET /health ") {
+                            "200 OK"
+                        } else {
+                            "404 Not Found"
+                        };
+                        let _ = write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: 11\r\n\r\n{{\"ok\":true}}");
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(15))
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
 
     fn check(ok: bool, message: &str) -> Result<()> {
         if ok {
@@ -96,10 +110,9 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
         for (i, name) in ["ui", "api"].iter().enumerate() {
             let dir = root.join(name);
             fs::create_dir_all(&dir)?;
-            fs::write(dir.join("service.py"), SERVICE)?;
             entries.push(json!({
                 "name": name, "cwd": name, "port": ports[i], "timeout": 5,
-                "command": ["python3", "-I", "service.py", ports[i].to_string()],
+                "command": [env::current_exe()?, "--fixture-server", ports[i].to_string()],
                 "health": {"path": "/health", "expect": {"ok": true}}
             }));
             services.push(json!({
@@ -108,10 +121,6 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
                 "launch": {"planId": PLAN, "stepId": format!("local-{}", i+1), "worktree": dir}
             }));
         }
-        fs::write(
-            home.join("launch.py"),
-            include_bytes!("../../../scripts/project-launch/launch.py"),
-        )?;
         fs::write(
             &catalog,
             serde_json::to_vec(&json!({"projects": {
@@ -507,6 +516,9 @@ with http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler) as server:
     }
 
     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+        if env::args().nth(1).as_deref() == Some("--fixture-server") {
+            return Ok(fixture_server()?);
+        }
         let temp = tempfile::Builder::new()
             .prefix("devlauncher-native-smoke-")
             .tempdir()?;

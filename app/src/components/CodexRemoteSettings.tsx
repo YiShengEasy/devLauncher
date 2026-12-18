@@ -613,8 +613,7 @@ export function CodexRemoteSettings({ standalone = false }: { standalone?: boole
               save(updated);
             })}>生成 30 天证书</Button>
           </div>
-          {/(未找到 openssl|请安装 OpenSSL 3)/i.test(error) && <div><DependencyHelp id="openssl" /></div>}
-          <p>手机和电脑连接同一局域网。用 OpenSSL 3 生成证书后，需在手机上信任公钥证书。也可选取与此 IP 匹配的可信证书。</p>
+          <p>手机和电脑连接同一局域网。生成证书后，在手机上安装并信任公钥证书。也可选取与此 IP 匹配的可信证书。</p>
           <details open={!generated && !!(options.cert || options.key)}>
             <summary>{generated ? "已生成本机证书" : "已有 PEM 证书"}</summary>
             {pathInput("cert", "服务器证书", "含服务器证书及所需证书链")}

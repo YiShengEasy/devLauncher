@@ -4,9 +4,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowUpRight } from "lucide-react";
 import { isMacPlatform } from "@/platform/shortcuts";
 import { Button } from "./ui/controls";
-import { remote, development, extra, openssl, type EnvironmentCheck } from "./dependencies";
+import { remote, development, extra, type EnvironmentCheck } from "./dependencies";
 
-const sources = [...remote, ...development, ...extra, openssl];
+const sources = [...remote, ...development, ...extra];
 
 export function DependencyHelp({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);

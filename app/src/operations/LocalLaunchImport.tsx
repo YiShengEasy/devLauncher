@@ -1,6 +1,4 @@
 import { wrapPanelTab } from "./panelFocus";
-import { DependencyHelp } from "@/components/DependencyHelp";
-import { isMacPlatform } from "@/platform/shortcuts";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,7 +21,6 @@ const envLabel = { local: "本地", test: "测试", production: "生产" };
 export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
   const [catalog, setCatalog] = useState<string | null>(null);
   const [plans, setPlans] = useState<LocalPlan[]>([]);
-  const [pythonHint, setPythonHint] = useState("");
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -65,7 +62,6 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
     setCatalog(path);
     setLoading(true);
     setError("");
-    setPythonHint("");
     setPlans([]);
     try {
       const list = await invoke<LocalPlan[]>("local_launch_catalog", { catalog: path });
@@ -84,25 +80,6 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
     void readCatalog(null);
     return () => { ++request.current; };
   }, []);
-
-  // Reading a catalog needs no interpreter. Check only after it contains a usable plan.
-  useEffect(() => {
-    if (!plans.length || !isMacPlatform()) return;
-    let generation = 0;
-    const check = async () => {
-      const current = ++generation;
-      try {
-        const rows = await invoke<{ id: string; state: string; detail: string }[]>("check_environment", { scope: "python" });
-        const python = rows.find(row => row.id === "python");
-        if (current === generation) setPythonHint(python && python.state !== "ready" ? python.detail : "");
-      } catch {
-        if (current === generation) setPythonHint("");
-      }
-    };
-    void check();
-    window.addEventListener("focus", check);
-    return () => { ++generation; window.removeEventListener("focus", check); };
-  }, [plans]);
 
   async function chooseFile(kind: "catalog" | "config") {
     const token = request.current;
@@ -168,7 +145,6 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
         {loading && <p role="status">正在读取本机启动清单…</p>}
         {!loading && !source && <p>请选择本机的 <code>profiles.local.json</code> 文件。</p>}
         {source && <>
-          {pythonHint && <p role="status">启动时需要 Python 3.10+（{pythonHint}）。可先导入方案。<DependencyHelp id="python" /></p>}
           <div className="ops-form-row">
             <label>清单中的方案
               <Select aria-label="清单中的方案" value={index} onValueChange={value => chooseSource(plans, Number(value))}>
@@ -222,6 +198,7 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
                 ? `HTTP :${port}${service.healthPath} → 200` : `TCP :${port}`).join(" · ")}</span>
               <span>工作树 · {service.worktree}</span>
               {service.reuse && !config && <span>可复用同一目录、接口身份一致的服务，实际配置需另行核实。</span>}
+              {service.nativeIni && <span>使用内置 Go 启动器，临时挂载所选 INI，保留项目原配置。</span>}
               <code>{service.command.replaceAll("{config}", () => selectedFile ?? "{config}")}</code>
             </li>)}
           </ol>

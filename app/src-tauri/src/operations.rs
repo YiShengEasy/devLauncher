@@ -1155,7 +1155,7 @@ pub async fn operations_stop(
     choose_runs(&project, &history, |run| session_count(&app, run))?
         .check_active(expected_run_id.as_deref())?;
     let stopped = cancel_project_runs(&app, &project, &history)?;
-    // The Python supervisor allows its children two seconds to shut down.
+    // The native supervisor allows its children two seconds to shut down.
     // A closed terminal alone doesn't mean the child process group has exited.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     while workflow::has_live_processes(&app.state(), &stopped)? {

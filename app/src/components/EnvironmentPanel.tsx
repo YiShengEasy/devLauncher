@@ -7,7 +7,7 @@ import { isMacPlatform } from "@/platform/shortcuts";
 import { Button } from "./ui/controls";
 import "./environment.css";
 
-import { permissions, remote, development, extra, openssl, type EnvironmentCheck as Check, type Item } from "./dependencies";
+import { permissions, remote, development, extra, type EnvironmentCheck as Check, type Item } from "./dependencies";
 
 const states = {
   ready: [CheckCircle2, "已检测到"],
@@ -95,8 +95,6 @@ export function EnvironmentPanel({ remoteOnly = false, onConfigureRemote }: {
       <h3>手机远程{onConfigureRemote && <Button density="compact" variant="ghost" onClick={onConfigureRemote}>配置连接 →</Button>}</h3>
     </>}
     <div className="env-list">{remote.map(row)}</div>
-    <p>局域网可使用已有的 PEM 证书和私钥。生成证书失败时，可安装
-      <Button variant="plain" onClick={() => openUrl(openssl.url).catch(() => setError("请在 Homebrew 中查找 openssl@3"))}>OpenSSL 3</Button> 后重试。</p>
     {!remoteOnly && <>
       <h3>项目开发</h3>
       <div className="env-list">{development.map(row)}</div>

@@ -12,14 +12,12 @@ pub enum Scope {
     All,
     Remote,
     Startup,
-    Python,
     Chrome,
 }
 
 impl Scope {
     fn allowed(self, label: &str) -> bool {
         match self {
-            Self::Python => label == "operations",
             Self::All | Self::Chrome => label == "main",
             Self::Remote | Self::Startup => {
                 matches!(label, "main" | crate::builtins::codexremote::LABEL)
@@ -127,15 +125,6 @@ mod mac {
             .find(|file| executable(file))
     }
 
-    fn python() -> Option<PathBuf> {
-        // Keep launch.py's lookup order. /usr/bin/python3 may launch the Xcode installer.
-        ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-            .map(PathBuf::from)
-            .into_iter()
-            .find(|file| executable(file))
-            .or_else(|| binary("python3"))
-    }
-
     fn codex(home: &Path, applications: &[PathBuf]) -> bool {
         env::var_os("CODEX_APP_RUNTIME_CLI_PATH").is_some_and(|p| executable(Path::new(&p)))
             || executable(
@@ -158,7 +147,6 @@ mod mac {
             "/usr/local/Cellar",
             "/usr/local/bin",
             "/opt/homebrew/bin",
-            "/Library/Frameworks/Python.framework/Versions",
         ]
         .iter()
         .any(|dir| path.starts_with(dir))
@@ -185,15 +173,7 @@ mod mac {
             return Check::new(id, "unknown", "无法访问程序");
         };
         if !probe_allowed(&path) || !native_binary(&path) {
-            return Check::new(
-                id,
-                "unknown",
-                if path == Path::new("/usr/bin/python3") {
-                    "仅找到系统入口，请确认已安装 Python 3.10+"
-                } else {
-                    "自定义安装位置，请手动确认版本"
-                },
-            );
+            return Check::new(id, "unknown", "自定义安装位置，请手动确认版本");
         }
         let read = async {
             let mut child = Command::new(path)
@@ -245,9 +225,6 @@ mod mac {
     }
 
     pub(super) async fn checks(scope: Scope) -> Result<Vec<Check>, String> {
-        if scope == Scope::Python {
-            return Ok(vec![runtime("python", python(), (3, 10)).await]);
-        }
         let home = env::home_dir().ok_or("无法定位用户目录")?;
         let applications = [PathBuf::from("/Applications"), home.join("Applications")];
         let app = |name: &str| applications.iter().any(|dir| dir.join(name).is_dir());
@@ -282,7 +259,7 @@ mod mac {
             return Ok(remote(node_check.await));
         }
         let screen = crate::platform::get_macos_permission_status("screenRecording".into())?;
-        let (node, python) = tokio::join!(node_check, runtime("python", python(), (3, 10)));
+        let node = node_check.await;
         let docker = if tool("docker") && !Path::new("/var/run/docker.sock").exists() {
             Check::new(
                 "docker",
@@ -299,7 +276,6 @@ mod mac {
         ];
         results.extend(remote(node));
         results.extend([
-            python,
             docker,
             Check::found(
                 "podman",
@@ -340,10 +316,6 @@ mod mac {
                 assert_eq!(Check::version("node", text, (22, 13)).state, state);
             }
             assert_eq!(
-                Check::version("python", "Python 3.9.9", (3, 10)).state,
-                "outdated"
-            );
-            assert_eq!(
                 Check::version("translation", "15.0", (15, 0)).state,
                 "ready"
             );
@@ -370,7 +342,6 @@ mod mac {
 
 #[test]
 fn environment_scopes_are_limited_to_their_windows() {
-    assert!(Scope::Python.allowed("operations"));
     assert!(!Scope::All.allowed("operations"));
     assert!(Scope::Startup.allowed("codexremote"));
     assert!(!Scope::All.allowed("codexremote"));

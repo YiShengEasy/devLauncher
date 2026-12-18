@@ -20,6 +20,7 @@ export interface LocalPlan {
     ports: number[];
     healthPath: string | null;
     command: string;
+    nativeIni?: boolean;
     issues?: string[];
     reuse: boolean;
   }[];

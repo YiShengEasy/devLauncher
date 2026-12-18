@@ -1,6 +1,7 @@
 """Read-only preflight of all local launch plans bound to the project workbench."""
 import argparse
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,16 +12,29 @@ from types import SimpleNamespace
 import launch
 
 DESKTOP = Path.home() / "Library/Application Support/com.yisheng.app/operations.json"
+INI_HELPER = "bc625c2e0e73ec95b50fc5a8fad6442918ac1b4418c6b692d84ef6e83f76d0df"
+
+
+def desktop_tools(service):
+    # Match the desktop adapter against the original argv, before substitution.
+    args = service["command"]
+    if not service.get("before") and len(args) == 4 and args[:2] == ["python3", "-I"] and args[3] == "{config}":
+        helper = service["cwd"] / args[2]
+        if (helper.is_file() and helper.stat().st_size <= 8192
+                and hashlib.sha256(helper.read_bytes()).hexdigest() == INI_HELPER):
+            yield "go"
+            return
+    for index, command in enumerate(service["commands"]):
+        # The build step can generate subsequent executables.
+        if index == 0 or "/" not in command[0]:
+            yield command[0]
 
 
 def check_plan(project, plan):
     target = plan["target"]
     catalog = Path(target["catalog"]).expanduser().resolve(strict=True)
-    runner = catalog.with_name("launch.py")
     launch.require(catalog.name == "profiles.local.json" and catalog.stat().st_size <= 1024 * 1024,
                    "请重新选择启动清单")
-    launch.require(not runner.is_symlink() and runner.read_bytes() == Path(launch.__file__).read_bytes(),
-                   "清单旁的启动器版本不一致")
     data = json.loads(catalog.read_text(encoding="utf-8"))["projects"][target["profile"]]
     name = target["plan"]
     digest = launch.plan_digest(data, name)
@@ -39,8 +53,7 @@ def check_plan(project, plan):
     search_path = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
     for index, service in enumerate(services, start=1):
         cwd = service["cwd"]
-        for command in service["commands"]:
-            tool = command[0]
+        for tool in desktop_tools(service):
             executable = str(cwd / tool) if "/" in tool else tool
             launch.require(tool and shutil.which(executable, path=search_path),
                            f"第 {index} 个服务缺少可执行的启动工具或脚本")

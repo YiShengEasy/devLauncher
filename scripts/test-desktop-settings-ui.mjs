@@ -45,7 +45,7 @@ try {
           case "check_environment": {
             (window.scopes ??= []).push(args.scope);
             const ids = args.scope === "startup" ? ["node", "codex"] : ["node", "npm", "codex", "workbuddy"];
-            if (args.scope === "all") ids.push("screen", "accessibility", "input", "python", "docker",
+            if (args.scope === "all") ids.push("screen", "accessibility", "input", "docker",
               "podman", "chrome", "translation", "freerdp", "ffmpeg", "ngrok");
             return ids.map(id => {
               if (window.installed?.includes(id)) return { id, state: "ready", detail: "已安装" };
@@ -421,7 +421,7 @@ try {
   await shot("welcome");
   await button("检查环境与权限").click();
   await page.locator('[data-check="node"][data-state="outdated"]').waitFor();
-  assert.equal(await page.locator("[data-check]").count(), 15);
+  assert.equal(await page.locator("[data-check]").count(), 14);
   await page.waitForTimeout(300);
   await shot("environment");
   await page.locator('[data-check="node"] button').click();

@@ -132,6 +132,8 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    operations::local::dispatch();
     let mut context = tauri::generate_context!();
     // A chat-only client can coexist with a running launcher (and its terminals).
     // It owns neither the backend nor any of the launcher's shortcuts or plugins.
