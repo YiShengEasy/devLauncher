@@ -4,10 +4,10 @@ function setupKeyboard(keys, execute) {
   const pad = $('pad');
   const editor = $('binding');
   const actions = Object.fromEntries(keys.map(([,type,label]) => [type,label]));
-  const shortLabels = {work:'工作台',phone:'手机配对'};
+  const shortLabels = {command:siteText('命令速查','Cmd'),clip:siteText('剪贴板','Clip'),shot:siteText('截图','Shot'),work:siteText('工作台', 'Work'),phone:siteText('手机配对', 'Pair')};
   const defaults = () => [
-    {name:'开发', bindings:{Q:'terminal',W:'work',E:'folder',R:'phone',A:'command',S:'shot',V:'clip',K:'search'}},
-    {name:'常用', bindings:{1:'shot',2:'clip',3:'command',F:'folder',P:'pet',J:'keyboard',K:'search'}},
+    {name:siteText('开发', 'Dev'), bindings:{Q:'terminal',W:'work',E:'folder',R:'phone',A:'command',S:'shot',V:'clip',K:'search'}},
+    {name:siteText('常用', 'Tools'), bindings:{1:'shot',2:'clip',3:'command',F:'folder',P:'pet',J:'keyboard',K:'search'}},
   ];
   let pages = defaults();
   let index = 0;
@@ -15,14 +15,14 @@ function setupKeyboard(keys, execute) {
   let suppressClick = false;
   const hint = text => $('hint').textContent = text;
   const page = () => pages[index];
-  const readout = () => hint(`已绑定 ${Object.keys(page().bindings).length} / 36`);
+  const readout = () => hint(`${siteText("已绑定", "bound")} ${Object.keys(page().bindings).length} / 36`);
 
   function showShortcuts() {
     const title = $('key-demo-title');
     const clip = pad.querySelector('.clip');
     const search = pad.querySelector('.search');
     if (!clip || !search) {
-      title.textContent = '给常用工具绑一个键';
+      title.textContent = siteText('给常用工具绑一个键', 'Bind a favorite tool');
       return;
     }
     const shortcut = key => {
@@ -32,16 +32,16 @@ function setupKeyboard(keys, execute) {
       button.onclick = () => key.click();
       return button;
     };
-    title.replaceChildren('点',shortcut(clip),'翻剪贴板，点',shortcut(search),'搜项目');
+    title.replaceChildren(siteText('点', 'Tap'),shortcut(clip),siteText('翻剪贴板，点', 'for clipboard, '),shortcut(search),siteText('搜项目', 'for projects'));
   }
 
   function render() {
     editor.hidden = true;
     $('pages').innerHTML = pages.map(({name},i) => `<button aria-pressed="${index === i}">${name}</button>`).join('') +
-      '<button aria-label="添加键盘页">＋</button>';
+      siteText('<button aria-label="添加键盘页">＋</button>', '<button aria-label="Add page">＋</button>');
     [...$('pages').children].forEach((button,i) => {
       button.onclick = () => {
-        if (i === pages.length) pages.push({name:'页面 ' + (i+1),bindings:{}});
+        if (i === pages.length) pages.push({name:siteText('页面 ', 'Page ') + (i+1),bindings:{}});
         index = i;
         render();
         $('pages').children[i].focus({preventScroll:true});
@@ -50,7 +50,7 @@ function setupKeyboard(keys, execute) {
     });
     pad.innerHTML = rows.map(row => `<div class="key-row">${[...row].map(key => {
       const type = page().bindings[key];
-      const label = actions[type] || '绑定动作';
+      const label = actions[type] || siteText('绑定动作', 'Bind key');
       return `<button data-key="${key}" class="${type || 'blank'}" aria-label="${key} ${label}" title="${key} · ${label}">
         <span class="legend">${key}</span>${type ? `<i>${keyIcons[type]}</i><span class="key-name">${shortLabels[type] || label}</span>` : ''}</button>`;
     }).join('')}</div>`).join('');
@@ -60,7 +60,7 @@ function setupKeyboard(keys, execute) {
 
   function dialog(title,options,apply) {
     editor.hidden = false;
-    editor.innerHTML = `<div><strong>${title}</strong>${options.map(label => `<button>${label}</button>`).join('')}<button>取消</button></div>`;
+    editor.innerHTML = `<div><strong>${title}</strong>${options.map(label => `<button>${label}</button>`).join('')}<button>${siteText("取消", "Cancel")}</button></div>`;
     [...editor.querySelectorAll('button')].forEach((button,i) => {
       button.onclick = () => {
         editor.hidden = true;
@@ -73,8 +73,8 @@ function setupKeyboard(keys, execute) {
   function edit(key) {
     const bindings = page().bindings;
     const options = Object.values(actions);
-    if (bindings[key]) options.push('解除绑定');
-    dialog(key + ' · 绑定动作',options,i => {
+    if (bindings[key]) options.push(siteText('解除绑定', 'Unbind'));
+    dialog(key + siteText(' · 绑定动作', ' · Bind key'),options,i => {
       const type = Object.keys(actions)[i];
       if (type) bindings[key] = type;
       else delete bindings[key];
@@ -99,7 +99,7 @@ function setupKeyboard(keys, execute) {
   };
   pad.onpointerover = event => {
     const key = event.target.closest('button')?.dataset.key;
-    if (key && !dragged) hint(key + ' · ' + (actions[page().bindings[key]] || '单击绑定动作'));
+    if (key && !dragged) hint(key + ' · ' + (actions[page().bindings[key]] || siteText('单击绑定动作', 'Click to bind')));
   };
   pad.onpointerleave = readout;
   pad.onpointerdown = event => {
@@ -123,7 +123,7 @@ function setupKeyboard(keys, execute) {
     dragged.button.classList.add('moving');
     dragged.button.style.transform = `translate(${dx}px,${dy}px)`;
     const to = target(event);
-    hint(to ? '松开与 ' + to + ' 换位' : '拖到目标键位');
+    hint(to ? siteText('松开与 ', 'Release to swap with  ') + to + siteText(' 换位', '  ') : siteText('拖到目标键位', 'Drag to target key'));
   };
   pad.onpointerup = event => {
     if (event.pointerId !== dragged?.id) return;
@@ -147,7 +147,7 @@ function setupKeyboard(keys, execute) {
   };
   $('key-settings').onclick = () => {
     const hide = !pad.classList.contains('icons-only');
-    dialog('显示设置',[hide ? '隐藏键名' : '显示键名'],() => pad.classList.toggle('icons-only',hide));
+    dialog(siteText('显示设置', 'Display'),[hide ? siteText('隐藏键名', 'Hide labels') : siteText('显示键名', 'Show labels')],() => pad.classList.toggle('icons-only',hide));
   };
   $('key-work').onclick = () => execute('work');
   $('key-search').onclick = () => execute('search');

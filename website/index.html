@@ -14,19 +14,21 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="./src/styles.css?v=9">
-  <link rel="stylesheet" href="./src/desktop.css?v=8">
-  <link rel="stylesheet" href="./src/remote.css?v=8">
-  <link rel="stylesheet" href="./src/launcher.css?v=8">
-  <script defer src="./src/key-icons.js?v=8"></script>
-  <script defer src="./src/keyboard.js?v=8"></script>
-  <script defer src="./src/main.js?v=8"></script>
-  <script defer src="./src/files.js?v=8"></script>
-  <script defer src="./src/island.js?v=8"></script>
-  <script defer src="./src/pairing.js?v=9"></script>
-  <script defer src="./src/remote.js?v=8"></script>
-  <script defer src="./src/launcher.js?v=8"></script>
-  <script defer src="./src/guide.js?v=8"></script>
+  <link rel="stylesheet" href="./src/styles.css?v=10">
+  <link rel="stylesheet" href="./src/desktop.css?v=9">
+  <link rel="stylesheet" href="./src/remote.css?v=10">
+  <link rel="stylesheet" href="./src/launcher.css?v=17">
+  <script defer src="./src/locale.js?v=2"></script>
+  <script defer src="./src/key-icons.js?v=9"></script>
+  <script defer src="./src/keyboard.js?v=9"></script>
+  <script defer src="./src/main.js?v=10"></script>
+  <script defer src="./src/files.js?v=10"></script>
+  <script defer src="./src/island.js?v=10"></script>
+  <script defer src="./src/pairing.js?v=11"></script>
+  <script defer src="./src/remote.js?v=11"></script>
+  <script defer src="./src/workbench.js?v=7"></script>
+  <script defer src="./src/launcher.js?v=12"></script>
+  <script defer src="./src/guide.js?v=9"></script>
 </head>
 <body id="top">
   <header class="site-header">
@@ -34,12 +36,13 @@
       <a class="brand" href="#top"><img src="./public/devlauncher-icon.png" width="36" height="36" alt="">DevLauncher</a>
       <nav aria-label="产品功能" id="nav">
         <a href="#island">灵动岛</a>
-        <a href="#files">文件整理</a>
-        <a href="#remote">手机远程</a>
         <a href="#keyboard">快捷启动</a>
+        <a href="#remote">手机远程</a>
+        <a href="#files">文件整理</a>
         <a href="#operations">项目工作台</a>
       </nav>
       <div class="bar-links">
+        <button id="language" lang="en" aria-label="English">EN</button>
         <a class="git" href="https://github.com/YiShengEasy/devLauncher" aria-label="GitHub 仓库"><i data-icon="git"></i>GitHub</a>
         <div class="themes" role="group" aria-label="官网与虚拟键盘主题">
           <button data-skin="silver" aria-label="雾银" title="雾银" aria-pressed="true"><span>雾银</span></button>
@@ -86,9 +89,9 @@
             <span class="pocket-title"><i data-icon="terminal"></i>Codex <small>已连接</small></span>
             <span class="pocket-content" id="pocket-content">
               <span class="pocket-question">商城为什么没启动？</span>
-              <span class="pocket-reply">接口服务的 8080 端口被占用了，换个端口就能继续。</span>
+              <span class="pocket-reply">另一个项目占用了 8080 端口。</span>
               <samp>npm run dev<br><b>EADDRINUSE :8080</b></samp>
-              <span class="pocket-question">换成 8081 再试一次。</span>
+              <span class="pocket-question">已释放端口，按原方案复验。</span>
               <span class="pocket-ok"><i data-icon="check"></i>复验通过，服务已启动。</span>
             </span>
             <span class="pocket-link">体验手机远程<i data-icon="arrow"></i></span>
@@ -105,43 +108,44 @@
       </div>
     </section>
 
-    <section class="wrap chapter" id="files">
-      <div class="file-stage">
-        <div class="query-list">
-          <div class="feature"><i data-icon="folder"></i>文件整理</div>
-          <h2>找文件，不必记全名</h2>
-          <p>灵动岛按年月和类型归档副本，原件留在原处。只记得时间、类型或项目名，也能找到文件。</p>
-          <div id="queries" role="group" aria-label="文件搜索示例">
-            <button>昨天的 PDF</button><button>今天的图片</button><button>项目:商城</button>
-          </div>
-          <div id="recent" hidden>
-            <div class="index-title">刚从灵动岛收下</div>
-            <button id="recent-file"></button>
-          </div>
+    <section class="wrap chapter" id="keyboard">
+      <div class="scene-head" id="tools">
+        <div>
+          <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
+          <h2>常用工具，一键直达</h2>
+          <p>把应用、文件夹和命令放上虚拟键盘。偶尔用到的项目、剪贴记录和工具，随时用全局搜索找回来。</p>
         </div>
-        <div class="library-scene">
-          <div class="library" role="group" aria-label="本地文件库演示">
-            <div class="titlebar">
-              <span class="traffic" aria-hidden="true"></span>
-              <strong>文件库</strong>
-              <label class="search-box"><i data-icon="search"></i>
-                <input type="search" id="file-query" aria-label="搜索文件库" placeholder="按名称、时间、类型查找" autocomplete="off">
-              </label>
-              <button id="layout"></button>
+        <div id="platform" role="group" aria-label="查看不同系统的快捷键">
+          <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
+        </div>
+      </div>
+      <div class="launcher">
+        <div class="keypad">
+          <div class="shortcut">虚拟键盘 <span id="key-combo">双击 <kbd>Ctrl</kbd></span></div>
+          <div class="key-shell">
+            <div class="key-head">
+              <img src="./public/devlauncher-icon.png" alt=""><strong>DevLauncher</strong><span id="key-trigger">双击 Ctrl 唤起</span>
+              <button id="key-work"><i data-icon="work"></i>项目工作台</button>
+              <button id="key-search"><i data-icon="search"></i>搜索</button>
+              <button id="key-settings" aria-label="键盘显示设置"><i data-icon="settings"></i></button>
+              <span class="lights"></span>
             </div>
-            <div class="library-body">
-              <div id="folders" role="group" aria-label="文件分类"></div>
-              <div class="library-main">
-                <div id="file-count" role="status"></div>
-                <div id="library-list"></div>
-                <div id="library-preview" hidden></div>
-              </div>
-            </div>
+            <div id="pages" role="group" aria-label="键盘分页"></div>
+            <div id="pad" role="group" aria-label="虚拟键盘"></div>
+            <div class="readout"><span id="hint" role="status"></span><span>单击执行　 Ctrl + 按键 后台执行　 右键编辑　 拖动换位</span></div>
+            <div id="binding" hidden></div>
           </div>
-          <div class="caption">
-            <span id="file-note" role="status">点开预览，标星收藏</span>
-            <button id="to-phone"><i data-icon="phone"></i>在手机上看<i data-icon="arrow"></i></button>
+          <div class="caption"><span id="key-demo-title">点空键绑定动作，拖动键帽换位。</span><button id="key-reset">恢复示例</button></div>
+        </div>
+        <div id="search">
+          <div class="shortcut">全局搜索 <span id="search-combo"><kbd>Option</kbd> + <kbd>K</kbd></span></div>
+          <div class="window">
+            <label><i data-icon="search"></i><input id="quick-query" type="search" aria-label="筛选搜索示例" placeholder="搜索文件、项目、命令…" autocomplete="off"><kbd>Esc</kbd></label>
+            <div id="filters" role="group" aria-label="搜索范围"></div>
+            <ul id="hits" aria-live="polite"></ul>
+            <div id="tool-output" hidden></div>
           </div>
+          <div class="caption" id="search-note" role="status"></div>
         </div>
       </div>
     </section>
@@ -150,7 +154,7 @@
         <div class="remote-info">
           <div class="feature"><i data-icon="phone"></i>手机远程会话 · macOS</div>
           <h2>离开电脑，继续原来的对话</h2>
-          <p>手机扫码连接 Mac，在浏览器里打开 Codex 原始会话，查看之前的消息和命令输出，接着处理手头的任务。</p>
+          <p>手机扫码连接 Mac，在浏览器里继续 Codex 会话、查看命令输出、访问已授权的文件。</p>
           <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
             <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
           </div>
@@ -193,6 +197,10 @@
                 <button id="to-camera" hidden>返回扫码</button>
                 <button id="revoke" hidden>撤销授权</button>
               </div>
+              <div id="pair-route" aria-hidden="true">
+                <svg viewBox="0 0 32 24"><path d="M4 18V5q0-2 2-2h20q2 0 2 2v13M1 19h30l-2 2H3z"/></svg>
+                <span></span><i data-icon="phone"></i>
+              </div>
               <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
               <div id="grants" hidden>
                 <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
@@ -224,66 +232,84 @@
         </div>
       </div>
     </section>
-    <section class="wrap chapter" id="keyboard">
-      <div class="scene-head" id="tools">
-        <div>
-          <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
-          <h2>常用工具，一键直达</h2>
-          <p>把应用、文件夹和命令放上虚拟键盘。偶尔用到的项目、剪贴记录和工具，随时用全局搜索找回来。</p>
+    <section class="wrap chapter" id="files">
+      <div class="file-stage">
+        <div class="query-list">
+          <div class="feature"><i data-icon="folder"></i>文件整理</div>
+          <h2>找文件，不必记全名</h2>
+          <p>灵动岛按年月和类型归档副本，原件留在原处。只记得时间、类型或项目名，也能找到文件。</p>
+          <div id="queries" role="group" aria-label="文件搜索示例">
+            <button>昨天的 PDF</button><button>今天的图片</button><button>项目:商城</button>
+          </div>
+          <div id="recent" hidden>
+            <div class="index-title">刚从灵动岛收下</div>
+            <button id="recent-file"></button>
+          </div>
         </div>
-        <div id="platform" role="group" aria-label="查看不同系统的快捷键">
-          <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
-        </div>
-      </div>
-      <div class="launcher">
-        <div class="keypad">
-          <div class="shortcut">虚拟键盘 <span id="key-combo">双击 <kbd>Ctrl</kbd></span></div>
-          <div class="key-shell">
-            <div class="key-head">
-              <img src="./public/devlauncher-icon.png" alt=""><strong>DevLauncher</strong><span id="key-trigger">双击 Ctrl 唤起</span>
-              <button id="key-work"><i data-icon="work"></i>项目工作台</button>
-              <button id="key-search"><i data-icon="search"></i>搜索</button>
-              <button id="key-settings" aria-label="键盘显示设置"><i data-icon="settings"></i></button>
-              <span class="lights"></span>
+        <div class="library-scene">
+          <div class="library" role="group" aria-label="本地文件库演示">
+            <div class="titlebar">
+              <span class="traffic" aria-hidden="true"></span>
+              <strong>文件库</strong>
+              <label class="search-box"><i data-icon="search"></i>
+                <input type="search" id="file-query" aria-label="搜索文件库" placeholder="按名称、时间、类型查找" autocomplete="off">
+              </label>
+              <button id="layout"></button>
             </div>
-            <div id="pages" role="group" aria-label="键盘分页"></div>
-            <div id="pad" role="group" aria-label="虚拟键盘"></div>
-            <div class="readout"><span id="hint" role="status"></span><span>单击执行　 Ctrl + 按键 后台执行　 右键编辑　 拖动换位</span></div>
-            <div id="binding" hidden></div>
+            <div class="library-body">
+              <div id="folders" role="group" aria-label="文件分类"></div>
+              <div class="library-main">
+                <div id="file-count" role="status"></div>
+                <div id="library-list"></div>
+                <div id="library-preview" hidden></div>
+              </div>
+            </div>
           </div>
-          <div class="caption"><span id="key-demo-title">点空键绑定动作，拖动键帽换位。</span><button id="key-reset">恢复示例</button></div>
-        </div>
-        <div id="search">
-          <div class="shortcut">全局搜索 <span id="search-combo"><kbd>Option</kbd> + <kbd>K</kbd></span></div>
-          <div class="window">
-            <label><i data-icon="search"></i><input id="quick-query" type="search" aria-label="筛选搜索示例" placeholder="搜索文件、项目、命令…" autocomplete="off"><kbd>Esc</kbd></label>
-            <div id="filters" role="group" aria-label="搜索范围"></div>
-            <ul id="hits" aria-live="polite"></ul>
-            <div id="tool-output" hidden></div>
+          <div class="caption">
+            <span id="file-note" role="status">点开预览，标星收藏</span>
+            <button id="to-phone"><i data-icon="phone"></i>在手机上看<i data-icon="arrow"></i></button>
           </div>
-          <div class="caption" id="search-note" role="status"></div>
         </div>
       </div>
     </section>
     <section class="wrap chapter" id="operations">
-      <div class="work-stage">
-        <div class="work-copy">
+      <div class="file-stage">
+        <div>
           <div class="feature"><i data-icon="work"></i>项目工作台</div>
-          <h2>每个服务的状态，一目了然</h2>
-          <p>启动项目时自动复用已运行的服务。遇到故障，工作台会标出失败的步骤，保留日志供你复查。</p>
-          <div id="cases" role="group" aria-label="切换排障示例">
-              <button aria-pressed="true" data-case="商城前后端">商城前后端<small>端口占用</small></button>
-              <button aria-pressed="false" data-case="管理后台">管理后台<small>缺少依赖</small></button>
-              <button aria-pressed="false" data-case="组件库">组件库<small>版本不匹配</small></button>
-            </div>
+          <h2>切换环境，一键开工</h2>
+          <p>不用翻 README 找启动命令，也不用来回改 .env。选好项目和环境，工作台就会按顺序启动所需服务。</p>
+          <ul class="work-benefits">
+            <li><i data-icon="terminal"></i>检查数据库，一键启动前后端</li>
+            <li><i data-icon="grid"></i>切到测试环境，本机只跑前端</li>
+            <li><i data-icon="activity"></i>定位端口冲突，修复后按原方案复验</li>
+          </ul>
+          <button id="work-fail" aria-controls="services log retry"></button>
         </div>
-        <div class="console-stage">
-          <div class="console">
-            <div class="line"><span class="traffic"></span><strong id="project">商城前后端</strong><span>本地环境</span></div>
-            <div id="services"></div>
-            <div class="line"><samp role="status" id="log"></samp><button id="retry"></button></div>
+        <div class="library-scene">
+          <div class="library work-stage" role="group" aria-label="项目启动演示">
+            <div class="titlebar">
+              <span class="traffic" aria-hidden="true"></span>
+              <strong>项目工作台</strong><small>离线演示</small>
+            </div>
+            <aside class="work-side">
+              <small>我的项目</small>
+              <div id="work-projects" role="group" aria-label="切换项目"></div>
+            </aside>
+            <div class="work-inputs">
+              <div class="work-location"><strong id="project"></strong><code id="work-path"></code></div>
+              <div class="work-picker">
+                <button id="work-config" aria-haspopup="listbox" aria-expanded="false" aria-controls="config-options">
+                  <span id="work-file"></span><span><strong id="work-environment"></strong><b id="work-filename"></b></span><i data-icon="down"></i>
+                </button>
+                <div hidden role="listbox" aria-label="选择启动环境" id="config-options"></div>
+              </div>
+            </div>
+            <ol id="services" aria-label="服务状态"></ol>
+            <div class="work-run">
+              <span id="log" role="status" aria-atomic="true"><strong></strong><small></small></span>
+              <button class="primary" id="retry"></button>
+            </div>
           </div>
-          <div class="case-notes"><strong id="case-title"></strong><span id="case-detail"></span></div>
         </div>
       </div>
     </section>

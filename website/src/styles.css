@@ -216,3 +216,22 @@ footer span {margin-right:auto}
   :root {scroll-behavior:auto}
   *,*::before,*::after {transition:none!important;animation:none!important}
 }
+
+#language {width:32px;height:32px;border-radius:9px;color:var(--gray);font-size:13px;font-weight:600}
+#language:hover {background:var(--pale);color:var(--ink)}
+:lang(en) .hero-actions {flex-wrap:wrap}
+@media(max-width:1210px) {
+  .bar-links .git {display:none}
+  nav,.bar-links {gap:12px}
+}
+@media(max-width:980px) {
+  .themes button span {display:none}
+  .themes button {width:28px;height:28px;padding:0}
+  nav {font-size:13px}
+  .bar-links {gap:5px}
+}
+@media(max-width:480px) {
+  .bar-links .download {display:none}
+  :lang(en) .hero-actions {gap:6px}
+  :lang(en) .hero-actions>* {font-size:12px;padding:10px 7px}
+}

@@ -9,9 +9,9 @@ const browser = await chromium.launch({
 });
 const errors = [];
 
-async function load(width, touch = false) {
+async function load(width, touch = false, locale = "zh-CN", reducedMotion = "reduce") {
   const page = await browser.newPage({
-    viewport:{width,height:900}, hasTouch:touch, reducedMotion:'reduce',
+    locale, viewport:{width,height:900}, hasTouch:touch, reducedMotion,
   });
   page.setDefaultTimeout(4500);
   page.on('pageerror', error => errors.push(error.message));
@@ -33,10 +33,41 @@ async function load(width, touch = false) {
   return page;
 }
 
+async function checkPickerHover(page) {
+  const background = selector => page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor);
+  await page.hover('#hits li:first-child button');
+  const hover = await background('#hits li:first-child button');
+  const trigger = page.locator('#work-config');
+  await trigger.scrollIntoViewIfNeeded();
+  const box = el => el.evaluate(node=>{
+    const r = node.querySelector('.work-art').getBoundingClientRect();
+    return [r.x,r.y,r.width,r.height,getComputedStyle(node).borderColor];
+  });
+  await page.mouse.move(1,1);
+  const before = await box(trigger);
+  await trigger.hover();
+  assert.deepEqual(await box(trigger),before);
+  assert.equal(await background('#work-config'),hover);
+  await trigger.click();
+  const selected = '.work-picker [aria-selected=true]:visible';
+  const color = await background(selected);
+  const other = page.locator('.work-picker [aria-selected=false]:visible').first();
+  const idle = await box(other);
+  await other.hover();
+  assert.deepEqual(await box(other),idle);
+  assert.equal(await other.evaluate(el=>getComputedStyle(el).backgroundColor),hover);
+  assert.notEqual(color,hover);
+  await page.hover(selected);
+  assert.equal(await background(selected),color);
+  await page.keyboard.press('Escape');
+}
+
 async function checkThemes(page) {
+  assert(await page.isHidden('#connection'));
   const cap = page.locator('#pad [data-key="W"]');
   const face = () => cap.evaluate(el => getComputedStyle(el).backgroundColor);
   assert.equal(await face(), 'rgb(246, 246, 246)');
+  if (page.viewportSize().width===1024) await checkPickerHover(page);
   await page.click('#pad [data-key="U"]');
   await page.click('[data-skin="graphite"]');
   assert(await page.isVisible('#binding'));
@@ -45,6 +76,7 @@ async function checkThemes(page) {
   await page.reload();
   assert.equal(await face(), 'rgb(52, 56, 66)');
   assert.equal(await page.getAttribute('[data-skin="graphite"]','aria-pressed'), 'true');
+  if (page.viewportSize().width===1024) await checkPickerHover(page);
   await page.click('[data-skin="silver"]');
   assert.equal(await face(), 'rgb(246, 246, 246)');
 }
@@ -84,20 +116,166 @@ async function tourControls() {
   await click('#key-demo-title button:last-child');
   assert.equal(await text('#filters [aria-pressed=true]'),'最近项目');
 
-  await click('#cases [data-case="组件库"]');
-  assert.match(await text('#case-title'),/版本不匹配/);
+  assert.equal(await text('#work-path'),'~/Projects/shop');
+  await click('#work-config');
+  await click('[data-choice="test"]');
+  assert.equal(await text('#work-environment'),'测试联调');
+  assert.equal(await text('#work-filename'),'.env.test');
+  assert.match(await text('#services'),/测试接口/);
   await click('#retry');
-  assert.match(await text('#case-title'),/就绪/);
-  await click('#cases [data-case="管理后台"]');
-  assert.match(await text('#log'),/依赖/);
+  assert.equal(await page.locator('#services [data-state=ok]').count(),2);
+  await click('#work-config');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert(await page.isHidden('#config-options'));
+  assert.equal(await page.getAttribute('[data-choice=lite]','aria-selected'),'true');
+  assert.equal(await text('#work-filename'),'.env.mock');
+  assert.equal(await page.locator('#work-projects button:visible').count(),3);
+  await click('[data-project="admin"]');
+  assert.equal(await page.getAttribute('[data-project="admin"]','aria-pressed'),'true');
+  assert.equal(await text('#project'),'管理后台');
+  assert.equal(await text('#work-path'),'~/Projects/admin');
+  assert.match(await text('#log'),/已切换到管理后台/);
+  await click('#retry');
+  assert.equal(await page.locator('#services [data-state=ok]').count(),1);
+  assert.match(await text('#log'),/5174/);
+  await click('#retry');
+  assert.match(await text('#log'),/已停止/);
+  await click('#work-config');
+  await click('[data-choice="local"]');
+  assert.equal(await text('#work-filename'),'.env.local');
+  await click('#retry');
+  assert.equal(await page.locator('#services [data-state=ok]').count(),3);
+  await click('#retry');
+  assert.match(await text('#log'),/保留外部数据库/);
+  await click('[data-project="ui"]');
+  await click('#work-fail');
+  assert.match(await text('#log'),/版本不匹配/);
+  await click('#retry');
+  assert.match(await text('#retry'),/按原方案复验/);
+  await click('#retry');
+  assert.match(await text('#log'),/复验通过/);
   await page.close();
 
   const mobile = await load(390,true);
   await mobile.tap('#menu');
   await mobile.tap('#nav [href="#remote"]');
   assert(await mobile.locator('#pairing').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+  await mobile.tap('[data-project="admin"]');
+  assert.equal(await mobile.innerText('#work-path'),'~/Projects/admin');
+  await mobile.tap('#work-config');
+  await mobile.tap('[data-choice="lite"]');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.mock');
+  await mobile.tap('#retry');
+  assert.match(await mobile.innerText('#log'),/启动完成/);
+  assert.match(await mobile.innerText('#work-fail'),/切到本地开发/);
+  await mobile.tap('#work-fail');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.local');
+  assert.match(await mobile.innerText('#log'),/缺少项目依赖/);
+  await mobile.tap('#work-fail');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.mock');
+  assert.match(await mobile.innerText('#log'),/启动完成/);
   await mobile.close();
   console.log('Product preview, navigation and scene controls passed');
+}
+
+const showScene = (page,selector) => page.locator(selector).evaluate(el=>{
+  el.scrollIntoView({block:'center',behavior:'instant'});
+  return window.scrollY;
+});
+
+async function checkSceneIntros() {
+  const desktop = await load(1280,false,'zh-CN','no-preference');
+  const mobile = await load(390,true,'en-US','no-preference');
+  const reduced = await load(390,true);
+  await showScene(reduced,'.launcher');
+  await desktop.waitForSelector('#desktop .flying');
+  await mobile.waitForSelector('#desktop .flying');
+  await mobile.tap('#play');
+  assert(await mobile.isHidden('.flying'));
+  assert(await mobile.isVisible('.shortcuts'));
+  await desktop.waitForSelector('.success');
+  assert.equal(await desktop.evaluate(()=>window.scrollY),0);
+  assert.equal(await reduced.locator('.demo-key').count(),0);
+  assert(await reduced.isHidden('#connection'));
+
+  await Promise.all([desktop,mobile].map(p=>showScene(p,'.launcher')));
+  await mobile.waitForSelector('.clip.demo-key');
+  await mobile.fill('#quick-query','localhost');
+  await desktop.waitForSelector('.search.demo-key');
+  await desktop.waitForFunction(()=>$('quick-query').value==='商城');
+  assert.equal(await desktop.locator('#hits li').count(),1);
+  assert.equal(await mobile.inputValue('#quick-query'),'localhost');
+  assert.equal(await mobile.locator('.demo-key').count(),0);
+
+  const scroll = await showScene(desktop,'.handset');
+  const top = await desktop.locator('.handset').evaluate(el=>el.getBoundingClientRect().top);
+  await showScene(mobile,'.handset');
+  await mobile.waitForFunction(()=>document.querySelector('.scan-line').getAnimations().length);
+  await mobile.tap('#guest');
+  await desktop.waitForSelector('#history');
+  assert.equal(await desktop.evaluate(()=>window.scrollY),scroll);
+  assert.equal(await desktop.locator('.handset').evaluate(el=>el.getBoundingClientRect().top),top);
+  assert(await desktop.evaluate(()=>document.activeElement===document.body));
+  assert.match(await desktop.innerText('#connection'),/手机 1/);
+  assert(await mobile.isHidden('#connection'));
+  assert.match(await mobile.innerText('.scanner'),/Guest/);
+
+  await Promise.all([desktop,mobile].map(p=>showScene(p,'#files .library')));
+  await mobile.waitForFunction(()=>$('file-query').value==='Yesterday');
+  await mobile.fill('#file-query','Release');
+  await desktop.waitForSelector('#library-preview .document');
+  assert.match(await desktop.innerText('#library-preview'),/设计评审/);
+  assert.equal(await mobile.inputValue('#file-query'),'Release');
+  assert(await mobile.isHidden('#library-preview'));
+  await showScene(desktop,'.launcher');
+  await showScene(mobile,'#desktop');
+  await desktop.waitForTimeout(1200);
+  assert.equal(await desktop.locator('.demo-key').count(),0);
+  assert(await mobile.isHidden('.flying'));
+  assert(await mobile.isHidden('#recent'));
+  await Promise.all([desktop.close(),mobile.close(),reduced.close()]);
+  console.log('Island, keyboard, phone and file intros passed');
+}
+
+async function checkWorkbenchIntro() {
+  const manual = await load(390,true,'zh-CN','no-preference');
+  const auto = await load(1280,false,'en-US','no-preference');
+  const show = p => showScene(p,'.work-stage');
+  await show(manual);
+  await manual.waitForSelector('.work-run[data-state=starting]');
+  await manual.tap('#work-config');
+  await manual.tap('[data-choice=test]');
+  await show(auto);
+  await auto.waitForSelector('#services [data-state=busy]');
+  await auto.waitForSelector('.work-run[data-state=ready]');
+  assert.match(await auto.innerText('#log'),/3\/3 checks passed/);
+  assert.equal(await manual.innerText('#work-filename'),'.env.test');
+  assert.equal(await manual.getAttribute('.work-run','data-state'),'idle');
+  await auto.click('#retry');
+  await auto.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await auto.waitForFunction(()=>document.querySelector('.work-stage').getBoundingClientRect().top>innerHeight);
+  await show(auto);
+  await auto.waitForFunction(()=>document.querySelector('.work-stage').getBoundingClientRect().top<innerHeight);
+  await manual.click('#retry');
+  await manual.waitForSelector('.work-run[data-state=ready]');
+  assert.equal(await auto.getAttribute('.work-run','data-state'),'stopped');
+  await Promise.all([manual.close(),auto.close()]);
+  console.log('Workbench intro, manual override and one-time playback passed');
+}
+
+async function checkWorkbenchLayout(page) {
+  const height = await page.locator('.work-stage').evaluate(el=>el.offsetHeight);
+  for (const selector of ['#retry','#work-fail','#retry','#retry','#work-config','[data-choice=lite]','[data-project=admin]','#work-fail','#retry','[data-project=ui]','#work-fail']) {
+    await page.click(selector);
+    const result = await page.locator('.work-stage').evaluate(stage=>({
+      height:stage.offsetHeight,
+      overflow:[...stage.querySelectorAll('button,li,#log,#work-filename,#work-environment,small,[role=listbox]')]
+        .filter(el=>el.clientWidth && (el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth))
+        .map(el=>el.id || el.innerText),
+    }));
+    assert.deepEqual(result,{height,overflow:[]},'Workbench layout at '+page.viewportSize().width+' after '+selector);
+  }
 }
 
 async function archiveByDrag(page) {
@@ -246,21 +424,23 @@ async function demo(touch) {
   await click('summary');
   await click('.send');
   await p.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
-  assert.match(await content('#services'),/8081/);
+  assert.match(await content('#services'),/8080/);
   await click('.send');
   await click('.again');
   assert.match(await content('.thread'),/8080/);
-  await click('#retry');
+  await click('#work-fail');
   assert.match(await content('#log'),/端口/);
 
   await click('#pad .search');
   await p.fill('#quick-query','商城');
   assert.equal(await p.locator('#hits li').count(),1);
   await p.keyboard.press('Enter');
-  await click('#retry');
   assert.match(await content('#log'),/端口/);
   await click('#retry');
+  assert.match(await content('#log'),/前端仍在运行/);
+  await click('#retry');
   assert.match(await content('#log'),/复验通过/);
+  assert.match(await content('#services'),/8080/);
   await click('#pad .clip');
   await click('#hits button');
   assert.match(await content('#search-note'),/模拟复制/);
@@ -293,9 +473,24 @@ try {
     await checkThemes(p);
     await p.close();
   }
+  for (const width of [320,390,566,834,965,1024,1280]) {
+    const en = await load(width, false, 'en-US');
+    assert.equal(await en.textContent('#nav a[href="#keyboard"]'), 'Launcher');
+    await checkWorkbenchLayout(en);
+    await en.click('#phone-scan');
+    await en.waitForSelector('#history');
+    assert.match(await en.innerText('#connection'), /Phone 1/);
+    await en.click('#language');
+    await en.waitForSelector('html[lang="zh-CN"] #language[lang=en]');
+    await en.reload();
+    assert.equal(await en.textContent('#nav a[href="#keyboard"]'), '快捷启动');
+    await en.close();
+  }
   await tourControls();
   await demo(false);
   await demo(true);
+  await checkSceneIntros();
+  await checkWorkbenchIntro();
   const motion = await load(1280);
   await motion.emulateMedia({reducedMotion:'no-preference'});
   await motion.click('#phone-scan');
@@ -306,6 +501,12 @@ try {
   await motion.waitForSelector('[data-action="undo"]');
   await motion.click('[data-action="undo"]');
   await motion.click('#retry');
+  await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('启动完成'));
+  await motion.click('#work-fail');
+  await motion.click('#retry');
+  await motion.click('#retry');
+  assert.equal(await motion.innerText('#services [data-state=busy] small'),'复验中');
+  assert.equal(await motion.locator('#services [data-state=ok]').count(),2);
   await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
   await motion.close();
   assert.deepEqual(errors,[]);

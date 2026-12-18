@@ -31,16 +31,16 @@
   function updatePreview(file) {
     if (!file) {
       phonePreview.innerHTML = conversation;
-      phonePreview.setAttribute('aria-label','体验手机远程会话');
+      phonePreview.setAttribute('aria-label',siteText('体验手机远程会话', 'Try remote'));
       phonePreview.onclick = null;
       return;
     }
-    phonePreview.setAttribute('aria-label','在手机上预览 ' + file.name);
-    phonePreview.querySelector('.pocket-title').innerHTML = icon('folder') + '文件库<small>示例</small>';
+    phonePreview.setAttribute('aria-label',siteText('在手机上预览 ', 'Preview on phone ') + file.name);
+    phonePreview.querySelector('.pocket-title').innerHTML = icon('folder') + siteText('文件库<small>示例</small>', 'Library<small>Demo</small>');
     const body = $('pocket-content');
     body.classList.add('pocket-file');
     body.innerHTML = library.thumbnail(file) + '<strong>' + file.name + '</strong><small>' + file.size + '</small>';
-    phonePreview.querySelector('.pocket-link').innerHTML = '在手机上预览' + icon('arrow');
+    phonePreview.querySelector('.pocket-link').innerHTML = siteText('在手机上预览', 'Preview on phone') + icon('arrow');
     phonePreview.onclick = event => {
       event.preventDefault();
       phone.openFiles(file);
@@ -63,8 +63,8 @@
     mac.setAttribute('aria-pressed',isMac);
     windows.setAttribute('aria-pressed',!isMac);
     const chord = (...keys) => keys.map(key => '<kbd>' + key + '</kbd>').join(' + ');
-    $('key-trigger').textContent = isMac ? '双击 Ctrl 唤起' : 'Ctrl Alt J 唤起';
-    $('key-combo').innerHTML = isMac ? '双击 ' + chord('Ctrl') : chord('Ctrl','Alt','J');
+    $('key-trigger').textContent = isMac ? siteText('双击 Ctrl 唤起', 'Double-tap Ctrl to open') : siteText('Ctrl Alt J 唤起', 'Ctrl Alt J to open');
+    $('key-combo').innerHTML = isMac ? siteText('双击 ', 'Double-tap ') + chord('Ctrl') : chord('Ctrl','Alt','J');
     $('search-combo').innerHTML = isMac ? chord('Option','K') : chord('Ctrl','Alt','K');
   }
   mac.onclick = () => shortcuts(true);
