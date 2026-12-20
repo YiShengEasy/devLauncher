@@ -69,7 +69,18 @@ const library = (() => {
     const location = selected.project || (selected.archived ? siteText('已归档', 'Archived') : selected.temporary ? siteText('暂存区', 'Inbox') : siteText('原件引用', 'Original'));
     preview.innerHTML = `<div class="preview-title"><strong>${selected.name}</strong>
       <button aria-label="${siteText("关闭文件预览", "Close preview")}">${icon('close')}</button></div>
-      ${content(selected)}<div class="metadata">${location} · ${selected.size}</div>`;
+      ${content(selected)}<div class="metadata"><span>${location} · ${selected.size}</span>
+        <button id="stage-file" aria-pressed="${!!selected.temporary}"></button></div>`;
+    const stage = $('stage-file');
+    stage.innerHTML = icon(selected.temporary ? 'check' : 'inbox') +
+      (selected.temporary ? siteText('移出暂存','Unstage') : siteText('加入暂存','Stage'));
+    stage.onclick = () => {
+      selected.temporary = !selected.temporary;
+      const file = selected;
+      render();
+      $('stage-file').focus({preventScroll:true});
+      notify(file.name + (file.temporary ? siteText(' 已加入暂存区',' staged') : siteText(' 已移出暂存区',' unstaged')));
+    };
     preview.querySelector('button').onclick = () => {
       const id = selected.id;
       selected = undefined;

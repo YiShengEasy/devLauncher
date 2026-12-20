@@ -21,8 +21,77 @@
   let tour;
   let recordedAt;
   let clock;
-  let activity = siteText('执行 2/3', 'Run 2/3');
+  let activity = siteText('工作台', 'Projects');
+  let projectHint = activity;
   let collapseDelay;
+  let checked = 1;
+  let checking = false;
+  const widths = [1440,768,390];
+  const taskProject = siteText('设计系统', 'Design system');
+
+  function taskStatus() {
+    return checked === widths.length ? siteText('已完成','Done') :
+      checking ? siteText('执行中','Running') : siteText('等待回复','Reply needed');
+  }
+
+  function updateTask() {
+    const done = checked === widths.length;
+    const status = taskStatus();
+    const label = `Codex · ${taskProject} · ${checked}/${widths.length} · ${status}`;
+    const glyph = icon(done ? 'check' : checking ? 'terminal' : 'chat');
+    const task = panel.querySelector('[data-action="codex"]');
+    if (task) {
+      task.setAttribute('aria-label',siteText('打开会话','Open thread') + ' · ' + label);
+      task.innerHTML = `${glyph} Codex <strong>${taskProject}</strong>
+        <progress value="${checked}" max="${widths.length}"></progress>
+        ${checked}/${widths.length} <span>${status}</span> ${icon('arrow')}`;
+    }
+    const compact = $('compact');
+    compact.innerHTML = recordedAt ? icon('stop') : glyph + ' Codex';
+    compact.setAttribute('aria-label',siteText('展开灵动岛','Expand Island') + ' · ' +
+      (recordedAt ? siteText('录屏中','Recording') : label));
+    const next = panel.querySelector('[data-action="checkLayout"]');
+    if (!next) return;
+    panel.querySelector('.task-chat strong').textContent = done ? siteText('按钮均完整显示','All buttons fit') :
+      checking ? siteText('正在检查窄屏布局','Checking narrow layouts') :
+      siteText('也要检查平板和手机上的按钮吗？','Check tablet and phone buttons too?');
+    next.textContent = checking ? status : done ? siteText('重新检查','Run again') : siteText('继续检查','Continue');
+    next.setAttribute('aria-disabled',checking);
+    for (const [i,step] of panel.querySelectorAll('.layout-step').entries()) {
+      const state = i < checked ? 'passed' : checking && i === checked ? 'busy' : 'pending';
+      step.dataset.state = state;
+      step.innerHTML = icon(state === 'passed' ? 'check' : 'clock') + widths[i] + ' px';
+    }
+    hint(done ? siteText('三个尺寸的按钮均完整显示','Buttons fit at all three widths') :
+      checking ? siteText('正在检查','Checking') + ' · ' + widths[checked] + ' px' :
+      siteText('Codex 等待你回复','Codex needs a reply'));
+  }
+
+  function openThread() {
+    output.hidden = true;
+    clearTimeout(collapseDelay);
+    panel.innerHTML = `<div class="notch-top">${icon('terminal')} Codex · ${taskProject}
+      <button data-action="home" aria-label="${siteText('返回','Back')}">${icon('close')}</button></div>
+      <div class="task-chat">
+        <strong></strong>
+        <div>${widths.map(()=>'<span class="layout-step"></span>').join('')}</div>
+        <button data-action="checkLayout"></button>
+      </div>`;
+    updateTask();
+  }
+
+  function checkLayout() {
+    if (checking) return;
+    if (checked === widths.length) checked = 0;
+    checking = true;
+    function advance() {
+      if (reducedMotion.matches) checked = widths.length;
+      checking = checked < widths.length;
+      updateTask();
+      if (checking) setTimeout(()=>{ checked++; advance(); },650);
+    }
+    advance();
+  }
 
   function expand(value) {
     clearTimeout(collapseDelay);
@@ -31,7 +100,7 @@
     panel.inert = !value;
     $('compact').inert = value;
     desktop.classList.toggle('folded',!value);
-    hint(value ? instruction : siteText('悬停或点击黑色小岛展开', 'Hover or click to expand'));
+    hint(value ? instruction : siteText('移到桌面顶边或点击展开', 'Hover at the top or tap to expand'));
   }
 
   function elapsed() {
@@ -46,7 +115,7 @@
     expand(true);
     const status = recordedAt ?
       `<button data-action="record" aria-label="${siteText("停止录屏并保存", "Stop and save")}" class="timer">${icon('stop')}<span id="elapsed">${elapsed()}</span></button>` :
-      `<button data-action="progress" aria-label="${siteText("查看工作流运行记录", "View workflow history")}">${icon('activity')}<span id="activity">${activity}</span></button>`;
+      `<button data-action="progress">${icon('activity')}<span id="activity"></span></button>`;
     panel.innerHTML = `<div class="notch-top">
       ${status}
       <button class="island-keys" data-action="keyboard">${keyIcons.keyboard}${siteText("虚拟键盘", "Keyboard")}</button>
@@ -55,7 +124,10 @@
     </div>
     <div class="shortcuts">${actions.map(([action,label]) =>
       `<button data-action="${action}">${keyIcons[action]}${action === 'record' && recordedAt ? siteText('停止', 'Stop') : label}</button>`).join('')}
-    </div>`;
+    </div>
+    <button class="island-task" data-action="codex"></button>`;
+    updateActivity();
+    updateTask();
     if (recordedAt) hint(siteText('模拟录屏中，点击红色计时器保存', 'Recording demo. Click timer to save.'));
   }
 
@@ -120,6 +192,8 @@
 
   const operations = {
     home,
+    codex:openThread,
+    checkLayout,
     fold: () => {
       output.hidden = true;
       expand(false);
@@ -143,16 +217,26 @@
     work: () => workbench.open(),
   };
 
+  function updateActivity() {
+    const badge = $('activity');
+    if (!badge) return;
+    badge.textContent = activity;
+    badge.parentElement.title = projectHint;
+    badge.parentElement.setAttribute('aria-label',siteText('打开工作台','Open Workbench') + ' · ' + projectHint);
+  }
   document.addEventListener('work-status',event => {
-    activity = event.detail;
-    if ($('activity')) $('activity').textContent = activity;
+    const rows = [...$('services').querySelectorAll('li:not([data-state=skip])')];
+    const step = rows.findIndex(row=>row.dataset.state==='busy');
+    activity = step < 0 ? event.detail : siteText('执行','Run') + ` ${step+1}/${rows.length}`;
+    projectHint = $('project').textContent + ' · ' + event.detail;
+    updateActivity();
   });
-  notch.onpointerenter = event => {
+  desktop.querySelector('.menubar').onpointerenter = notch.onpointerenter = event => {
     clearTimeout(collapseDelay);
     if (event.pointerType === 'mouse' && notch.classList.contains('small')) expand(true);
   };
   notch.onpointerleave = event => {
-    if (event.pointerType !== 'mouse' || picked || recordedAt || !output.hidden) return;
+    if (event.pointerType !== 'mouse' || picked || recordedAt || !output.hidden || panel.querySelector('.task-chat')) return;
     collapseDelay = setTimeout(() => {
       if (!notch.querySelector(':focus-visible')) expand(false);
     },500);

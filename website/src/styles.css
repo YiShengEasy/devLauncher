@@ -2,6 +2,7 @@
   color-scheme:light;
   --ink:#242424;
   --gray:#575757;
+  --search-focus:#737373;
   --line:#d5d5d5;
   --paper:#fafafa;
   --panel:#fff;
@@ -9,6 +10,7 @@
   --accent:#35383e;
   --on-accent:#fff;
   --selected:#dadada;
+  --glint:#ffffffdb;--shade:#0002;--pressure:#00000020;
   --ok:#126548;
   --danger:#ac3030;
   --ease:cubic-bezier(.2,.8,.25,1);
@@ -24,6 +26,7 @@
   color-scheme:dark;
   --ink:#f1f4f9;
   --gray:#b4bac6;
+  --search-focus:#aaa;
   --line:#41454e;
   --paper:#181a1f;
   --panel:#292d36;
@@ -31,6 +34,7 @@
   --accent:#e5e8ee;
   --on-accent:#21252e;
   --selected:#454c59;
+  --glint:#ffffff35;--shade:#0005;--pressure:#0005;
   --ok:#76d9ac;
   --danger:#ffacaa;
 }
@@ -43,9 +47,17 @@ button {cursor:pointer}
 button:disabled {cursor:default}
 button,a {touch-action:manipulation}
 :focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+input[type=search] {appearance:none;outline:none}
+@media (forced-colors:active) {
+  input[type=search]:focus {outline:2px solid Highlight;outline-offset:-2px}
+}
 [tabindex="-1"]:focus {outline:none}
-button {transition:transform .14s var(--ease),background-color .15s,color .15s}
-button:active:not(:disabled) {transform:scale(.975)}
+button,.download {transition:background-color .15s,color .15s,box-shadow .14s var(--ease)}
+/* Keep hit areas and glyphs fixed, even during a quick press and release. */
+:where(button,.download):active:not(:disabled,.moving) {
+  box-shadow:inset 0 2px 4px var(--pressure),inset 0 -1px var(--glint);
+  transition-duration:45ms
+}
 svg {width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;flex:none}
 img {display:block}
 i {display:inline-flex;align-items:center}
@@ -109,7 +121,7 @@ p {font-size:16px;line-height:1.8;color:var(--gray);text-wrap:pretty}
 .hero-actions {gap:13px;justify-content:center}
 .primary,#play {
   padding:11px 21px;font-size:15px;line-height:1.6;font-weight:600;border-radius:13px;
-  transition:transform .2s var(--ease),box-shadow .2s var(--ease),background-color .2s
+  transition:box-shadow .16s var(--ease),background-color .16s
 }
 .primary {background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 #ffffff40,0 4px 12px #0002,0 1px 2px #0002}
 #play {background:var(--panel);box-shadow:0 2px 4px #13285a0c,inset 0 0 0 1px var(--line);color:var(--ink)}
@@ -142,9 +154,14 @@ footer.bar {gap:20px}
 footer span {margin-right:auto}
 @media(hover:hover) {
   a:hover,.caption button:hover {color:var(--accent)}
-  .download:hover {filter:brightness(.92);color:var(--on-accent)}
-  .primary:hover {color:var(--on-accent);box-shadow:0 5px 16px #0003;transform:translateY(-2px)}
-  #play:hover {background:var(--panel);transform:translateY(-2px);box-shadow:0 3px 11px #24457b24}
+  .download:hover,.primary:hover:not(:disabled) {
+    color:var(--on-accent);box-shadow:inset 0 1px #fff6,inset 0 -2px #0002,0 4px 12px var(--shade)
+  }
+  #play:hover {box-shadow:inset 0 1px var(--glint),inset 0 0 0 1px var(--line),0 3px 9px var(--shade)}
+}
+#play:active,.primary:active:not(:disabled),.download:active {
+  box-shadow:inset 0 2px 5px #0003,inset 0 0 0 1px #0002,0 1px var(--glint);
+  transition-duration:45ms
 }
 @media(min-width:821px) and (max-height:805px) {
   .hero {padding-top:21px}
@@ -234,4 +251,19 @@ footer span {margin-right:auto}
   .bar-links .download {display:none}
   :lang(en) .hero-actions {gap:6px}
   :lang(en) .hero-actions>* {font-size:12px;padding:10px 7px}
+}
+
+.native-note {display:flex;align-items:center;justify-content:center;gap:18px;padding:28px 0;border-top:1px solid var(--line)}
+.native-note>i {padding:10px;border-radius:12px;background:var(--pale);box-shadow:inset 0 0 0 1px var(--line)}
+.native-note p,.release-note {color:var(--gray);font-size:14px;margin:4px 0}
+.native-note b {font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 5px;white-space:nowrap}
+.metadata,#stage-file {display:flex;align-items:center;gap:5px}
+.metadata {width:100%;justify-content:space-between}
+.metadata span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage-file {flex:none;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#stage-file:is(:hover,[aria-pressed=true]) {color:var(--ink);background:var(--selected)}
+#stage-file svg {width:15px}
+@media(max-width:520px) {
+  .native-note>i,#stage-file svg {display:none}
+  .native-note p {margin-top:9px}
 }

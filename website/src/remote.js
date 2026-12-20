@@ -42,6 +42,123 @@ const phone = (() => {
   let search = '';
   let waiting;
 
+  // The desktop, text and pointer exist only in this offline preview.
+  const desktopIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>';
+  nav.insertAdjacentHTML('beforeend',`<button data-channel="desktop">${desktopIcon}${siteText('桌面','Desktop')}</button>`);
+  let authorized;
+  let expiry;
+
+  function drawDesktop() {
+    const hint = $('phone-hint');
+    if (authorized !== device) {
+      hint.textContent = siteText('离线演示 · 不连接设备','Offline demo only');
+      screen.innerHTML = `<div class="desktop-auth">
+        <div class="desktop-poster">${desktopIcon}</div>
+        <small>${siteText('Mac 端授权预览','Mac permission preview')}</small>
+        <strong>${siteText('允许手机 ','Allow Phone ')}${device.id}${siteText(' 控制 Mac？',' to control Mac?')}</strong>
+        <span>${siteText('在 Mac 上确认后，这台手机可以查看屏幕、移动指针和输入文字。','After approval on Mac, this phone can see the screen, move the pointer and type.')}</span>
+        <button id="allow-desktop">${siteText('允许 15 分钟','Allow for 15 minutes')}</button>
+      </div>`;
+      $('allow-desktop').onclick = () => {
+        clearTimeout(expiry);
+        authorized = device;
+        expiry = setTimeout(() => {
+          if (channel === 'desktop' && authorized === device) {
+            show('codex');
+            hint.textContent = siteText('远控授权已到期','Control expired');
+          }
+          authorized = undefined;
+        }, 15 * 60 * 1000);
+        drawDesktop();
+        $('desktop-pad').focus({preventScroll:true});
+      };
+      return;
+    }
+    hint.textContent = siteText('轻点单击 · 双指轻点右键','Tap · Two-finger right-click');
+    const trackpad = siteText('滑动移动指针 · 双指滚动','Slide to move · Two fingers to scroll');
+    const lines = siteText(['发布清单','检查启动端口','确认中英文布局','核对下载链接','验证安装包','整理版本说明','更新官网演示','通知测试用户'],
+      ['Release checklist','Check service ports','Verify both languages','Check download links','Verify installer','Write release notes','Update demos','Notify testers']);
+    screen.innerHTML = `<div class="desktop-session">
+      <div class="desktop-toolbar"><strong>Mac · ${siteText('远程桌面','Desktop')}</strong>
+        <button id="desktop-disconnect">${siteText('断开','Disconnect')}</button></div>
+      <div class="desktop-monitor">
+        <div class="desktop-notes"><b>${lines[0]}</b><div id="desktop-text"></div>
+        ${lines.slice(1).map(line=>`<div>○　${line}</div>`).join('')}</div>
+        <span id="desktop-menu" hidden>${siteText('复制　粘贴','Copy　Paste')}</span>
+        <span id="desktop-pointer">${icon('pointer')}</span>
+      </div>
+      <button id="desktop-pad" aria-label="${siteText('触控板，方向键移动，回车单击','Trackpad. Arrows to move, Enter to click')}">
+        ${icon('pointer')}<b>${siteText('触控板','Trackpad')}</b><span>${trackpad}</span>
+      </button>
+      <label>${icon('keyboard')}<input id="desktop-type" type="text" autocomplete="off" maxlength="60" placeholder="${siteText('试着输入文字','Type a sample note')}" aria-label="${siteText('演示键盘输入','Demo keyboard input')}"></label>
+    </div>`;
+    const pad = $('desktop-pad');
+    const cursor = $('desktop-pointer');
+    const notes = screen.querySelector('.desktop-notes');
+    const menu = $('desktop-menu');
+    const points = new Map();
+    let x = 55, y = 42, moved = false, fingers = 0;
+    function move(dx,dy) {
+      menu.hidden = true;
+      x = Math.min(94, Math.max(0, x + dx * 100 / cursor.parentElement.clientWidth));
+      y = Math.min(86, Math.max(0, y + dy * 100 / cursor.parentElement.clientHeight));
+      cursor.style.left = x + '%';
+      cursor.style.top = y + '%';
+    }
+    function click(right) {
+      menu.hidden = !right;
+      menu.style.left = Math.min(x,48) + '%';
+      menu.style.top = Math.min(y,70) + '%';
+      hint.textContent = right ? siteText('右键菜单','Context menu') : siteText('已单击','Clicked');
+      if (!right && !reducedMotion.matches) cursor.animate([{opacity:.25},{opacity:1}],180);
+    }
+    pad.onpointerdown = event => {
+      if (event.button !== 0) return;
+      pad.setPointerCapture(event.pointerId);
+      if (!points.size) { moved = false; fingers = 0; }
+      points.set(event.pointerId,event);
+      fingers = Math.max(fingers, points.size);
+    };
+    pad.onpointermove = event => {
+      const prior = points.get(event.pointerId);
+      if (!prior) return;
+      const dx = event.clientX - prior.clientX;
+      const dy = event.clientY - prior.clientY;
+      if (!moved && Math.hypot(dx,dy) < 4) return;
+      moved = true;
+      points.set(event.pointerId,event);
+      if (fingers === 1) move(dx,dy);
+      else if (points.size === 2) notes.scrollTop -= dy / 2;
+    };
+    pad.onpointerup = event => {
+      if (points.delete(event.pointerId) && !points.size && !moved) click(fingers === 2);
+    };
+    pad.onlostpointercapture = event => { if (points.delete(event.pointerId)) moved = true; };
+    pad.oncontextmenu = event => {
+      event.preventDefault();
+      click(true);
+    };
+    pad.onwheel = event => {
+      const previous = notes.scrollTop;
+      notes.scrollTop += event.deltaY;
+      if (notes.scrollTop !== previous) event.preventDefault();
+    };
+    pad.onkeydown = event => {
+      const delta = {ArrowLeft:[-10,0], ArrowRight:[10,0], ArrowUp:[0,-10], ArrowDown:[0,10]}[event.key];
+      if (delta) { event.preventDefault(); move(...delta); }
+    };
+    pad.onclick = event => { if (!event.detail) click(false); };
+    $('desktop-type').oninput = event => {
+      $('desktop-text').textContent = event.target.value;
+      notes.scrollTop = 0;
+    };
+    $('desktop-disconnect').onclick = () => {
+      show('codex');
+      hint.textContent = siteText('已断开 · 授权期内可重连','Disconnected · Can reconnect');
+      nav.querySelector('[data-channel=codex]').focus({preventScroll:true});
+    };
+  }
+
   function completeTurn() {
     clearTimeout(waiting);
     waiting = undefined;
@@ -163,7 +280,8 @@ const phone = (() => {
       button.setAttribute('aria-pressed',button.dataset.channel === (key === 'queued' ? 'codex' : key));
     }
     $('phone-reset').innerHTML = icon('reset') + siteText('重置', 'Reset');
-    if (key === 'files') {
+    if (key === 'desktop') drawDesktop();
+    else if (key === 'files') {
       $('phone-hint').textContent = siteText('点选文件，查看预览', 'Tap a file to preview');
       drawFiles();
     }
@@ -178,7 +296,7 @@ const phone = (() => {
     waiting = undefined;
     if (channel === 'queued') queued = false;
     if (channel === 'guest') device.turn = 1;
-    else if (channel !== 'files') progress[channel] = 1;
+    else if (channel !== 'files' && channel !== 'desktop') progress[channel] = 1;
     show(channel);
   }
 
@@ -221,7 +339,7 @@ const phone = (() => {
     nav.hidden = device.visitor;
     for (const button of nav.children) {
       const type = button.dataset.channel;
-      button.hidden = type !== 'codex' && !device[type];
+      button.hidden = type === 'desktop' ? !device.all || device.readOnly : type !== 'codex' && !device[type];
     }
     if (pendingFile && device.files) {
       selected = library.find(pendingFile.id);

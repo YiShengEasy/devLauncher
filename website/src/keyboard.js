@@ -15,25 +15,44 @@ function setupKeyboard(keys, execute) {
   let suppressClick = false;
   const hint = text => $('hint').textContent = text;
   const page = () => pages[index];
+  const mac = () => $('platform').firstElementChild.getAttribute('aria-pressed') === 'true';
+  const shortcuts = () => page().shortcuts ??= {};
+  function chord(key) {
+    if (!mac()) return 'Alt + ' + key;
+    const {scope, modifier} = shortcuts()[key] || {};
+    if (scope === 'keyboard') return key;
+    return (scope === 'app' ? 'Codex · ' : '') + (modifier || 'Ctrl') + ' + ' + key;
+  }
+  const instructions = $('hint').nextElementSibling;
+  instructions.textContent = siteText('空键绑定 · 右键编辑 · 拖动换位','Bind an empty key · Right-click to edit · Drag to swap');
   const readout = () => hint(`${siteText("已绑定", "bound")} ${Object.keys(page().bindings).length} / 36`);
 
   function showShortcuts() {
     const title = $('key-demo-title');
-    const clip = pad.querySelector('.clip');
-    const search = pad.querySelector('.search');
-    if (!clip || !search) {
+    const examples = [...new Set([pad.querySelector('.clip'),pad.querySelector('.search'),...pad.querySelectorAll('button:not(.blank)')].filter(Boolean))].slice(0,2);
+    if (!examples.length) {
       title.textContent = siteText('给常用工具绑一个键', 'Bind a favorite tool');
       return;
     }
     const shortcut = key => {
       const button = document.createElement('button');
-      button.setAttribute('aria-label',key.getAttribute('aria-label'));
-      button.textContent = key.dataset.key;
-      button.onclick = () => key.click();
+      const id = key.dataset.key;
+      const combo = chord(id);
+      button.setAttribute('aria-label', combo + ' · ' + actions[page().bindings[id]]);
+      button.title = actions[page().bindings[id]];
+      button.dataset.prefix = combo.slice(0,-1);
+      button.textContent = id;
+      button.onclick = () => {
+        hint(combo + ' · ' + actions[page().bindings[id]]);
+        key.click();
+      };
       return button;
     };
-    title.replaceChildren(siteText('点', 'Tap'),shortcut(clip),siteText('翻剪贴板，点', 'for clipboard, '),shortcut(search),siteText('搜项目', 'for projects'));
+    title.replaceChildren(siteText('点按体验', 'Try'),...examples.map(shortcut));
   }
+
+  // Platform buttons are initialized in guide.js after the launcher.
+  new MutationObserver(showShortcuts).observe($('platform').firstElementChild, {attributeFilter:['aria-pressed']});
 
   function render() {
     editor.hidden = true;
@@ -58,12 +77,20 @@ function setupKeyboard(keys, execute) {
     readout();
   }
 
-  function dialog(title,options,apply) {
+  function closeDialog() {
+    editor.hidden = true;
+    editor.returnTo?.focus({preventScroll:true});
+  }
+
+  function dialog(title,options,apply,returnTo = document.activeElement) {
+    editor.returnTo = returnTo;
+    editor.setAttribute('role','dialog');
+    editor.setAttribute('aria-label',title);
     editor.hidden = false;
     editor.innerHTML = `<div><strong>${title}</strong>${options.map(label => `<button>${label}</button>`).join('')}<button>${siteText("取消", "Cancel")}</button></div>`;
     [...editor.querySelectorAll('button')].forEach((button,i) => {
       button.onclick = () => {
-        editor.hidden = true;
+        closeDialog();
         if (i < options.length) apply(i);
       };
     });
@@ -72,15 +99,46 @@ function setupKeyboard(keys, execute) {
 
   function edit(key) {
     const bindings = page().bindings;
-    const options = Object.values(actions);
+    const button = pad.querySelector('[data-key="'+key+'"]');
+    const options = Object.entries(actions).map(([type,label]) =>
+      '<i>' + keyIcons[type] + '</i>' + label);
+    const settings = {...(shortcuts()[key] || {scope:bindings[key] ? 'global' : 'keyboard'})};
     if (bindings[key]) options.push(siteText('解除绑定', 'Unbind'));
     dialog(key + siteText(' · 绑定动作', ' · Bind key'),options,i => {
       const type = Object.keys(actions)[i];
-      if (type) bindings[key] = type;
-      else delete bindings[key];
+      if (type) {
+        bindings[key] = type;
+        if (mac()) shortcuts()[key] = settings;
+      } else {
+        delete bindings[key];
+        delete shortcuts()[key];
+      }
       render();
       pad.querySelector(`[data-key="${key}"]`).focus({preventScroll:true});
-    });
+    },button);
+    const active = Object.keys(actions).indexOf(bindings[key]);
+    if (active >= 0) editor.querySelectorAll('button')[active].setAttribute('aria-pressed','true');
+    if (!mac()) return;
+    const controls = document.createElement('div');
+    controls.className = 'key-scope';
+    controls.innerHTML = `
+      <select aria-label="${siteText('快捷键范围','Shortcut scope')}">
+        <option value="keyboard">${siteText('键盘内','Keyboard only')}</option>
+        <option value="global">${siteText('全局','Global')}</option>
+        <option value="app">${siteText('仅 Codex','Codex only')}</option>
+      </select>
+      <select aria-label="${siteText('组合键','Modifier')}"><option>Ctrl</option><option>⌘ ⌥</option></select>`;
+    const [scope,modifier] = controls.children;
+    scope.value = settings.scope;
+    modifier.value = settings.modifier || 'Ctrl';
+    modifier.hidden = settings.scope === 'keyboard';
+    scope.onchange = () => {
+      settings.scope = scope.value;
+      modifier.hidden = settings.scope === 'keyboard';
+    };
+    modifier.onchange = () => settings.modifier = modifier.value;
+    editor.querySelector('strong').after(controls);
+    scope.focus({preventScroll:true});
   }
 
   pad.onclick = event => {
@@ -99,7 +157,7 @@ function setupKeyboard(keys, execute) {
   };
   pad.onpointerover = event => {
     const key = event.target.closest('button')?.dataset.key;
-    if (key && !dragged) hint(key + ' · ' + (actions[page().bindings[key]] || siteText('单击绑定动作', 'Click to bind')));
+    if (key && !dragged) hint((page().bindings[key] ? chord(key) : key) + ' · ' + (actions[page().bindings[key]] || siteText('单击绑定动作', 'Click to bind')));
   };
   pad.onpointerleave = readout;
   pad.onpointerdown = event => {
@@ -132,6 +190,8 @@ function setupKeyboard(keys, execute) {
     dragged = null;
     if (!suppressClick) return;
     if (to) {
+      const prefs = shortcuts();
+      [prefs[from],prefs[to]] = [prefs[to],prefs[from]];
       const bindings = page().bindings;
       [bindings[from],bindings[to]] = [bindings[to],bindings[from]];
       if (!bindings[from]) delete bindings[from];
@@ -158,7 +218,10 @@ function setupKeyboard(keys, execute) {
     render();
   };
   editor.onkeydown = event => {
-    if (event.key === 'Escape') editor.hidden = true;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeDialog();
+    }
   };
   render();
 }

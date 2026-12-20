@@ -308,7 +308,8 @@ async function demo(touch) {
   }
   await click('[data-action="mobile"]');
   assert.match(await content('#pair-status'),/请用/);
-  await click('#scan');
+  assert.equal(await p.isVisible('#scan'),touch);
+  await click(touch ? '#scan' : '#phone-scan');
   for (const key of ['files','buddy']) {
     assert.equal(await p.getAttribute('#grant-' + key,'aria-checked'),'true');
     assert(await p.isVisible('#phone-nav [data-channel="' + key + '"]'));
@@ -340,12 +341,38 @@ async function demo(touch) {
   await click('#queries button');
   assert.equal(await p.locator('#library-list .entry').count(),1);
   await click('[data-open="review"]');
+  await click('#stage-file');
+  assert.equal(await p.getAttribute('#stage-file','aria-pressed'),'true');
+  await click('#stage-file');
   await click('#to-phone');
   assert.match(await content('#phone-body'),/设计评审.pdf/);
   await click('#library-preview button');
   await click('[data-star="review"]');
   await click('[data-back]');
   await click('[data-view="favorite"]');
+  for (const skin of ['graphite','silver']) {
+    await click('[data-skin="'+skin+'"]');
+    for (const selector of ['#quick-query','#file-query','#phone-body input']) {
+      const focus = await p.locator(selector).evaluate(input => {
+        const wrapper = input.parentElement;
+        const size = () => [wrapper.offsetWidth,wrapper.offsetHeight,input.offsetWidth,input.offsetHeight];
+        const before = size();
+        input.focus({preventScroll:true});
+        const field = getComputedStyle(input);
+        const edge = getComputedStyle(wrapper);
+        return {
+          focused: document.activeElement === input,
+          stable: String(before) === String(size()),
+          outline: field.outlineStyle,
+          shadow: field.boxShadow,
+          edge: input.id === 'quick-query' ? edge.borderBottomColor : edge.boxShadow,
+        };
+      });
+      const gray = skin === 'silver' ? 'rgb(115, 115, 115)' : 'rgb(170, 170, 170)';
+      assert(focus.focused && focus.stable && focus.outline === 'none' && focus.shadow === 'none');
+      assert(focus.edge.includes(gray) && (selector === '#quick-query' || focus.edge.includes('inset')), selector);
+    }
+  }
   await p.fill('#phone-body input','评审');
   assert.equal(await p.locator('#phone-list [data-file]').count(),1);
   await click('#layout');
@@ -371,7 +398,8 @@ async function demo(touch) {
   assert(await p.isVisible('.send'));
   await click('#to-camera');
   assert.match(await content('.scanner'),/只读 · 商城前后端/);
-  await click('#scan');
+  assert.equal(await p.isVisible('#scan'),touch);
+  await click(touch ? '#scan' : '#phone-scan');
   assert.match(await content('#phone-body'),/只读/);
   assert(await p.isHidden('.send'));
   await click('#history');
@@ -408,6 +436,39 @@ async function demo(touch) {
 
   assert.deepEqual(await p.locator('.key-row').evaluateAll(rows => rows.map(r => [...r.children].map(b => b.dataset.key).join(''))),
     ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM']);
+  await click('[data-channel="desktop"]');
+  await click('#allow-desktop');
+  await p.fill('#desktop-type','Hello Mac');
+  assert.match(await content('#desktop-text'),/Hello Mac/);
+  const pad = p.locator('#desktop-pad');
+  const cursorX = () => p.locator('#desktop-pointer').evaluate(el=>el.offsetLeft);
+  const initialX = await cursorX();
+  await pad.scrollIntoViewIfNeeded();
+  const {x,y} = await pad.boundingBox();
+  if (touch) {
+    const session = await p.context().newCDPSession(p);
+    const touchEvent = (type,points=[]) => session.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+    const points = dy => [30,90].map((dx,id)=>({id,x:x+dx,y:y+dy}));
+    await touchEvent('touchStart',points(60));
+    await touchEvent('touchMove',points(15));
+    await touchEvent('touchEnd');
+    await p.waitForFunction(()=>document.querySelector('.desktop-notes').scrollTop>0);
+    await touchEvent('touchStart',points(40));
+    await touchEvent('touchEnd');
+    await p.waitForSelector('#desktop-menu');
+    await session.detach();
+    await pad.press('ArrowRight');
+  } else {
+    await p.mouse.move(x+20,y+20);
+    await p.mouse.down();
+    await p.mouse.move(x+60,y+20);
+    await p.mouse.up();
+    await pad.click({button:'right'});
+    await p.waitForSelector('#desktop-menu');
+  }
+  assert(await cursorX()>initialX);
+  await click('#desktop-disconnect');
+  await click('#key-demo-title button');
   await click('#pages button:nth-child(2)');
   await click('#pad [data-key="U"]');
   await click('#binding button');
@@ -426,6 +487,8 @@ async function demo(touch) {
   await p.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
   assert.match(await content('#services'),/8080/);
   await click('.send');
+  await p.waitForSelector(".again");
+  assert(await p.isHidden('#phone-reset'));
   await click('.again');
   assert.match(await content('.thread'),/8080/);
   await click('#work-fail');
@@ -441,6 +504,11 @@ async function demo(touch) {
   await click('#retry');
   assert.match(await content('#log'),/复验通过/);
   assert.match(await content('#services'),/8080/);
+  await click('#run-history');
+  assert.match(await content('#run-list'),/复验通过/);
+  assert.match(await content('#run-list'),/8080/);
+  await p.keyboard.press('Escape');
+  assert(await p.isHidden('#run-list'));
   await click('#pad .clip');
   await click('#hits button');
   assert.match(await content('#search-note'),/模拟复制/);
@@ -450,6 +518,10 @@ async function demo(touch) {
   assert.match(await content('#log'),/依赖/);
 
   await click('.after-save [data-action="home"]');
+  await click('[data-action="codex"]');
+  await click('[data-action="checkLayout"]');
+  await p.waitForFunction(()=>document.querySelectorAll('.layout-step[data-state=passed]').length===3);
+  await click('.notch-top [data-action="home"]');
   await click('[data-action="record"]');
   await click('.timer');
   assert.match(await content('#island-output'),/已保存/);
@@ -493,6 +565,22 @@ try {
   await checkWorkbenchIntro();
   const motion = await load(1280);
   await motion.emulateMedia({reducedMotion:'no-preference'});
+  for (const skin of ['graphite','silver']) {
+    await motion.click('[data-skin='+skin+']');
+    for (const selector of ['#play','.companion','.key-row button:not(.blank)']) {
+      const control = motion.locator(selector).first();
+      await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      await motion.mouse.move(1,1);
+      const bounds = () => control.evaluate(el=>{
+        const r = (el.querySelector('svg') || el).getBoundingClientRect();
+        return [r.x,r.y,r.width,r.height];
+      });
+      const start = await bounds();
+      await control.hover();
+      await motion.waitForTimeout(250);
+      assert.deepEqual(await bounds(),start,skin+' hover '+selector);
+    }
+  }
   await motion.click('#phone-scan');
   await motion.waitForSelector('#history');
   assert.match(await motion.innerText('#connection'),/手机 1/);

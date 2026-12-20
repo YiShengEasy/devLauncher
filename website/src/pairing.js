@@ -128,7 +128,8 @@ function setupPairing(onDevice, onCamera) {
   $('to-camera').onclick = () => {
     revoked = false;
     activate(undefined,siteText('已返回配对界面，已授权设备仍可使用。', 'Back to pairing. Existing devices keep access.'));
-    $(code.enabled ? 'scan' : 'renew').focus({preventScroll:true});
+    const target = $('scan').getClientRects().length && getComputedStyle($('scan')).visibility === 'visible' ? $('scan') : $('phone-scan');
+    (code.enabled ? target : $('renew')).focus({preventScroll:true});
     focusPhone();
   };
   for (const key of grants) {

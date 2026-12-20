@@ -5,7 +5,7 @@ const launcher = (() => {
     ['V','clip',siteText('剪贴板', 'Clipboard')], ['K','search',siteText('全局搜索', 'Search')],
   ];
   const groups = [
-    [siteText('最近文件', 'Recent files'),'file',[siteText('湖畔日出.png', 'Sunrise.png'),siteText('迭代报告.pdf', 'Sprint.pdf'),siteText('发布清单.md', 'Release.md')]],
+    [siteText('最近文件', 'Recent files'),'file'],
     [siteText('最近项目', 'Projects'),'work',[siteText('商城前后端', 'Shop'),siteText('管理后台', 'Admin'),siteText('组件库', 'UI Kit')]],
     [siteText('最近失败', 'Failures'),'error',[siteText('商城前后端 · 端口占用', 'Shop · Port busy'),siteText('管理后台 · 依赖缺失', 'Admin · Missing dependency')]],
     [siteText('剪贴记录', 'Clipboard'),'clip',['http://localhost:5173',siteText('接口文档.md', 'API.md'),siteText('首页设计.png', 'Homepage.png')]],
@@ -17,22 +17,33 @@ const launcher = (() => {
   const output = $('tool-output');
   const note = $('search-note');
   let current = 1;
+  let selected = 0;
+  function select(index) {
+    const buttons = [...list.querySelectorAll('button')];
+    if (!buttons.length) return;
+    selected = Math.max(0, Math.min(index,buttons.length-1));
+    buttons.forEach((button,i) => button.classList.toggle('selected',i === selected));
+    input.setAttribute('aria-activedescendant',buttons[selected].id);
+  }
 
   function render() {
-    const [,type,items] = groups[current];
-    const matches = items.filter(item => item.toLowerCase().includes(input.value.trim().toLowerCase()));
+    selected = 0;
+    input.removeAttribute('aria-activedescendant');
+    const [,type,items = library.files.map(file => file.name)] = groups[current];
+    const matches = items.filter(item => item.toLowerCase().includes(input.value.trim().toLowerCase())).slice(0,3);
     list.innerHTML = matches.map(item =>
       `<li><button>${keyIcons[type] || icon(type)}${item}${icon('arrow')}</button></li>`).join('') ||
       siteText('<li class="empty">没有匹配项，试试其他关键词</li>', '<li class="empty">No matches. Try another search.</li>');
     [...list.querySelectorAll('button')].forEach((button,index) => {
       const item = matches[index];
+      button.id = 'search-hit-' + index;
       button.onclick = () => {
         if (current === 0) library.open(library.files.find(file => file.name === item));
         else if (current <= 2) workbench.open(item.split(' · ')[0],current === 1 ? 'idle' : 'failed');
         else note.textContent = siteText('模拟复制成功 · ', 'Copied (demo) · ') + item;
       };
     });
-    note.textContent = current < 3 ? siteText('点选结果打开 · Option 或 Alt + 1–5 切换范围', 'Click to open · Option or Alt + 1–5 switch scope') : siteText('点选结果或按回车，模拟复制', 'Click or press Enter to copy');
+    note.textContent = current < 3 ? siteText('↑ ↓ 选择 · 回车打开 · Option / Alt + 1–5 切换范围', '↑ ↓ Select · Enter Open · Option / Alt + 1–5 Scope') : siteText('点选结果或按回车，模拟复制', 'Click or press Enter to copy');
   }
 
   function filter(index) {
@@ -85,18 +96,37 @@ const launcher = (() => {
   groups.forEach(([name],i) => {
     const button = document.createElement('button');
     button.textContent = name;
-    button.onclick = () => filter(i);
+    button.setAttribute('aria-keyshortcuts','Alt+' + (i+1));
+    button.title = 'Option / Alt + ' + (i+1);
+    button.onclick = () => {
+      filter(i);
+      input.focus({preventScroll:true});
+    };
     filters.append(button);
   });
+  document.addEventListener('library-change',() => {
+    if (current === 0 && output.hidden) render();
+  });
+  input.setAttribute('aria-controls',list.id);
   input.oninput = render;
   $('keyboard').onkeydown = event => {
-    if (event.altKey && /^Digit[1-5]$/.test(event.code)) {
+    if (event.isComposing || event.repeat && event.key === 'Enter') return;
+    if (event.target === input && ['ArrowUp','ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      select(selected + (event.key === 'ArrowDown' ? 1 : -1));
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[1-5]$/.test(event.code)) {
       event.preventDefault();
       filter(Number(event.code.at(-1))-1);
       input.focus();
     }
-    if (event.key === 'Escape') filter(current);
-    if (event.target === input && event.key === 'Enter' && !event.isComposing) list.querySelector('button')?.click();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      filter(current);
+      input.focus({preventScroll:true});
+    }
+    if (event.target === input && event.key === 'Enter') list.querySelectorAll('button')[selected]?.click();
   };
   show('search');
   const stopIntro = demoOnce($('keyboard'),document.querySelector('.launcher'),({after,finish})=>{

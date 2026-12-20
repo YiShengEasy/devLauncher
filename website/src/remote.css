@@ -124,6 +124,11 @@
 #code-off i {font-size:22px}
 #scan {background:var(--accent);color:var(--on-accent);border-radius:9px;padding:8px 14px}
 .pair-window button:disabled {opacity:.52}
+@media(min-width:821px) {
+  /* On wide screens the phone and its scan button are already in view. */
+  #remote:has(#phone-scan) #scan {visibility:hidden}
+}
+#remote:has(.again,.readonly) #phone-reset {display:none}
 .pair-config {container-type:inline-size}
 .pair-options,.device-list {border:0;margin:0;padding:0;min-width:0;font-size:13px}
 .pair-options {margin-bottom:10px}
@@ -237,4 +242,43 @@
   .pair-grid {grid-template-columns:34% 63%}
   .phone-title {font-size:13px}
   #grants {gap:14px}
+}
+
+/* Offline remote desktop, fully contained in the handset. */
+#phone-nav button[data-channel=buddy] {flex:1.35}
+.desktop-auth,.desktop-session {flex:1;min-height:0;padding:12px;display:flex;flex-direction:column;gap:10px}
+.desktop-auth {justify-content:center;align-items:center;text-align:center;padding:16px}
+.desktop-auth small,.desktop-auth span,#desktop-pad span {color:var(--gray);font-size:12px}
+.desktop-auth strong {font-size:16px}
+.desktop-poster,.desktop-monitor {background:var(--wall) center/cover;border-radius:12px;overflow:hidden}
+.desktop-poster {display:grid;place-items:center;width:100%;height:100px;color:white;font-size:44px}
+.desktop-poster svg {filter:drop-shadow(0 2px 4px #0005)}
+#allow-desktop {border-radius:10px;background:var(--accent);color:var(--on-accent);padding:10px 16px;font-weight:600;width:100%}
+.desktop-toolbar,.desktop-session label {display:flex;align-items:center;gap:8px}
+.desktop-toolbar {justify-content:space-between}
+#desktop-disconnect {color:var(--revoke);font-size:12px;font-weight:600;padding:4px}
+.desktop-monitor {position:relative;flex:0 1 155px;min-height:96px}
+.desktop-notes {
+  position:absolute;inset:11% 14%;border-radius:7px;padding:7px 11px;overflow:auto;
+  background:var(--panel);box-shadow:0 6px 15px #0005;scrollbar-width:none;font:11px/1.8 system-ui
+}
+.desktop-notes b {display:block;border-bottom:1px solid var(--line);font-size:12px}
+#desktop-text {overflow-wrap:anywhere;font-weight:600}
+#desktop-pointer,#desktop-menu {position:absolute;pointer-events:none}
+#desktop-pointer {left:55%;top:42%;line-height:1;filter:drop-shadow(0 1px 2px #0005)}
+#desktop-pointer svg {fill:#171717;stroke:white;font-size:17px}
+#desktop-menu {font-size:11px;padding:4px 8px;border-radius:6px;background:var(--panel);box-shadow:0 1px 8px #0004}
+#desktop-pad,.desktop-session label {border:1px solid var(--line);border-radius:12px;background:var(--pale)}
+#desktop-pad {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  flex:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair
+}
+#desktop-pad:active {background:var(--selected)}
+#desktop-pad svg {font-size:20px}
+.desktop-session label {padding:8px 12px}
+.desktop-session label:focus-within {border-color:var(--search-focus)}
+#desktop-type {flex:1;font-size:16px}
+#desktop-type::placeholder {font-size:13px}
+@media (forced-colors:none) {
+  #desktop-type:focus {outline:none}
 }

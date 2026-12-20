@@ -1,0 +1,24 @@
+#key-demo-title button::before {content:attr(data-prefix)}
+#key-demo-title button {white-space:nowrap;padding-inline:6px}
+#hint {color:var(--cap-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.readout span + span {flex:none}
+#binding>div {max-height:96%;overflow:auto}
+#binding button:has(i) {display:flex;align-items:center;gap:7px;text-align:left}
+#binding i,#binding svg {width:17px;height:17px;flex:none}
+#binding button[aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--cap-muted)}
+#binding button:hover {background:color-mix(in srgb,var(--cap-face) 85%,var(--cap-ink))}
+#binding .key-scope {display:flex;grid-column:1/-1;gap:6px;margin-bottom:4px}
+.key-scope select {
+  background:var(--tab-well);color:var(--cap-ink);border:1px solid var(--cap-rim);
+  padding:5px 8px;border-radius:7px;font:inherit;flex:1;min-width:0
+}
+@media (forced-colors:none) {
+  .key-scope select:focus {outline:none;border-color:var(--search-focus)}
+}
+.key-scope option {background:var(--cap-face)}
+#hits button.selected {background:var(--pale)}
+#hits .selected svg:last-child {color:var(--ink)}
+@container(max-width:385px) {
+  #binding button:has(i) {gap:4px;font-size:11px}
+  .keypad .caption {gap:4px;font-size:12px;flex-wrap:wrap}
+}

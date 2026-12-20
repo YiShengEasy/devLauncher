@@ -21,6 +21,33 @@ const workbench = (() => {
   let timer;
   let autoplay = false;
   let beforeFailure;
+  const historyButton = $('run-history');
+  const historyList = $('run-list');
+  const records = [];
+
+  function showRecords(open) {
+    historyButton.setAttribute('aria-expanded',open);
+    historyList.hidden = !open;
+    if (open) {
+      historyList.innerHTML = records.map(({name,env,message,detail,state})=>
+        '<li data-state="'+state+'"><small>'+name+' · '+env+'</small><strong>'+message+'</strong><span>'+detail+'</span></li>'
+      ).join('') || '<li>'+siteText('启动项目后，运行结果会显示在这里。','Start a project to see its results here.')+'</li>';
+      historyList.scrollTop = 0;
+    }
+  }
+  historyButton.onclick = () => showRecords(historyList.hidden);
+  document.addEventListener('pointerdown',e=>{
+    if (!historyList.hidden && !historyList.contains(e.target) && !historyButton.contains(e.target)) showRecords(false);
+  });
+  stage.addEventListener('keydown',e=>{
+    if (!historyList.hidden && e.key==='Escape') {
+      showRecords(false);
+      historyButton.focus({preventScroll:true});
+    }
+  });
+  stage.addEventListener('focusout',e=>{
+    if (e.relatedTarget && !historyList.contains(e.relatedTarget) && e.relatedTarget!==historyButton) showRecords(false);
+  });
 
   // Artwork and labels are fixed demo assets, never local paths or input.
   const glyphs = {
@@ -120,7 +147,7 @@ const workbench = (() => {
     ];
   }
 
-  function render(next, {step = -1, recheck = false, selection} = {}) {
+  function render(next, {step = -1, recheck = false, selection, restore = false} = {}) {
     state = next;
     const busy = state === 'starting';
     const rows = services();
@@ -149,7 +176,7 @@ const workbench = (() => {
     const progressDetail = recheck ? running : plans[plan].file;
     const actions = {
       idle:['play',siteText('一键启动', 'Start'),
-        selection ? siteText('已切换到', 'Selected: ')+selection : siteText('准备就绪', 'Ready to start'), plans[plan].effect],
+        selection ? siteText('已切换到', 'Selected: ')+selection : siteText('准备环境', 'Prepare environment'), plans[plan].effect],
       starting:autoplay
         ? ['stop',siteText('取消', 'Cancel'),progress,progressDetail]
         : ['activity',recheck ? verifying : siteText('启动中', 'Starting'),progress,progressDetail],
@@ -160,6 +187,11 @@ const workbench = (() => {
       fixed:['play',siteText('按原方案复验', 'Verify again'),project.fixed,running],
     };
     const [glyph,label,message,detail] = actions[state];
+    if (!restore && ['ready','failed','fixed','stopped'].includes(state)) {
+      records.unshift({name:project.name,env:plans[plan].title,message,detail,state});
+      if (records.length > 12) records.pop();
+      if (!historyList.hidden) showRecords(true);
+    }
     $('log').firstElementChild.textContent = message;
     $('log').lastElementChild.textContent = detail;
     button.innerHTML = icon(glyph)+label;
@@ -206,7 +238,7 @@ const workbench = (() => {
       plan = beforeFailure.plan;
       const previous = beforeFailure.state;
       beforeFailure = undefined;
-      render(previous);
+      render(previous,{restore:true});
     } else {
       fail();
     }
