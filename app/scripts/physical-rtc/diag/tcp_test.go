@@ -1,0 +1,167 @@
+package diag
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"runtime"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/pion/stun/v4"
+	"golang.org/x/sys/unix"
+)
+
+func TestTCPMappingEn0(t *testing.T) {
+	if runtime.GOOS != "darwin" || os.Getenv("DL_TCP_STUN_TEST") != "en0" {
+		t.Skip("optional en0 TCP Binding check")
+	}
+	info, err := exec.Command("/usr/sbin/ioreg", "-r", "-c", "IOEthernetInterface", "-l").Output()
+	if err != nil || !bytes.Contains(info, []byte(`"BSD Name" = "en0"`)) {
+		t.Fatal("en0 must be physical")
+	}
+	it, err := net.InterfaceByName("en0")
+	if err != nil || it.Flags&net.FlagUp == 0 || it.Flags&(net.FlagPointToPoint|net.FlagLoopback) != 0 {
+		t.Fatal("en0 unavailable")
+	}
+	ips, err := it.Addrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := Bind{Interface: "en0", Control: func(_, _ string, c syscall.RawConn) error {
+		const ipBoundIF = 25 // Darwin IP_BOUND_IF.
+		var optErr error
+		err := c.Control(func(fd uintptr) {
+			optErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, ipBoundIF, it.Index)
+			if optErr == nil {
+				actual, e := unix.GetsockoptInt(int(fd), unix.IPPROTO_IP, ipBoundIF)
+				if e != nil || actual != it.Index {
+					optErr = syscall.EINVAL
+				}
+			}
+		})
+		if err != nil {
+			return err
+		}
+		return optErr
+	}}
+	for _, a := range ips {
+		if ip, _, err := net.ParseCIDR(a.String()); err == nil && ip.To4() != nil && ip.IsGlobalUnicast() {
+			b.IP = ip.To4()
+			break
+		}
+	}
+	if b.IP == nil {
+		t.Fatal("no IPv4 on en0")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	c, err := tcpDial(ctx, b, 0, tcpSTUN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	deadline, _ := ctx.Deadline()
+	c.SetDeadline(deadline)
+	mapped, err := tcpMapping(c)
+	if err != nil {
+		t.Fatal("TCP STUN binding unavailable")
+	}
+	t.Log("TCP STUN mapped on en0, preserved port:", mapped.Port == c.LocalAddr().(*net.TCPAddr).Port)
+}
+
+func TestTCPMappingFraming(t *testing.T) {
+	for _, wrong := range []bool{false, true} {
+		a, b := net.Pipe()
+		a.SetDeadline(time.Now().Add(2 * time.Second))
+		go func() {
+			defer b.Close()
+			var req [20]byte
+			if _, err := io.ReadFull(b, req[:]); err != nil {
+				return
+			}
+			tx := [12]byte(req[8:])
+			if wrong {
+				tx[2] ^= 1
+			}
+			answer := stun.MustBuild(stun.NewTransactionIDSetter(tx), stun.BindingSuccess, &stun.XORMappedAddress{IP: net.IPv4(192, 0, 2, 10), Port: 51234})
+			for _, part := range [][]byte{answer.Raw[:3], answer.Raw[3:23], answer.Raw[23:]} {
+				if _, err := b.Write(part); err != nil {
+					return
+				}
+			}
+		}()
+		res, err := tcpMapping(a)
+		a.Close()
+		if wrong && err == nil {
+			t.Fatal("wrong transaction accepted")
+		}
+		if !wrong && (err != nil || res.String() != "192.0.2.10:51234") {
+			t.Fatal("valid split frame rejected")
+		}
+	}
+}
+
+func TestTCPTarget(t *testing.T) {
+	key := bytes.Repeat([]byte{42}, 32)
+	peer := Link{Phone: true, Key: key}
+	local := Link{Key: key, PeerIP: net.IPv4(192, 0, 2, 10)}
+	a := &net.TCPAddr{IP: local.PeerIP, Port: 51234}
+	ok := tcpOffer(peer, a)
+	if got, err := tcpTarget(local, ok); err != nil || got.String() != a.String() {
+		t.Fatal("valid offer rejected")
+	}
+	for _, invalid := range []string{ok[1:], tcpOffer(local, a), tcpOffer(Link{Key: make([]byte, 32), Phone: true}, a),
+		tcpOffer(peer, &net.TCPAddr{IP: local.PeerIP, Port: 443}),
+		tcpOffer(peer, &net.TCPAddr{IP: net.IPv4(223, 6, 255, 129), Port: 51234})} {
+		if _, err := tcpTarget(local, invalid); err == nil {
+			t.Fatal("invalid offer accepted")
+		}
+	}
+	for _, addr := range []string{"127.0.0.1", "10.1.2.3", "100.64.1.1", "169.254.0.10", "2001:db8::1", "239.0.0.1", "192.0.2.1"} {
+		if tcpPublic(net.ParseIP(addr)) {
+			t.Fatal("accepted non-public IPv4")
+		}
+	}
+}
+
+func TestTCPEcho(t *testing.T) {
+	for _, wrong := range []bool{false, true} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		a, b := net.Pipe()
+		var wg sync.WaitGroup
+		var counts [2]int
+		var mu sync.Mutex
+		for i, c := range []net.Conn{a, b} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				key := make([]byte, 32)
+				if wrong {
+					key[0] = byte(i)
+				}
+				tcpEcho(ctx, c, Link{Phone: i == 1, Key: key, Sample: func(p string, d time.Duration) {
+					mu.Lock()
+					defer mu.Unlock()
+					if p != "tcp" || d <= 0 {
+						t.Error("invalid sample")
+					}
+					counts[i]++
+					if counts[0] >= 3 && counts[1] >= 3 {
+						cancel()
+					}
+				}})
+			}()
+		}
+		wg.Wait()
+		cancel()
+		if wrong && counts != [2]int{} || !wrong && (counts[0] < 3 || counts[1] < 3) {
+			t.Fatalf("wrong=%v samples=%v", wrong, counts)
+		}
+	}
+}

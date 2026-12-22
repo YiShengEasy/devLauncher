@@ -1,0 +1,27 @@
+[Unit]
+Description=DevLauncher paired IPv4 diagnostics
+After=network-online.target
+
+[Service]
+Type=simple
+User=dl-direct-check
+Group=dl-direct-check
+StateDirectory=devlauncher-direct-check
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/devlauncher-direct-check
+ExecStart=/opt/devlauncher-direct-check/broker
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=96M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target
