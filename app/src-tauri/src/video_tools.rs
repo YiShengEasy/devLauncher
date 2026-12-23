@@ -103,7 +103,7 @@ fn command_exists(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn find_tool(name: &str) -> Result<PathBuf, String> {
+pub(crate) fn find_tool(name: &str) -> Result<PathBuf, String> {
     let mut candidates = vec![PathBuf::from(name)];
     candidates.push(PathBuf::from(format!("/opt/homebrew/bin/{name}")));
     candidates.push(PathBuf::from(format!("/usr/local/bin/{name}")));

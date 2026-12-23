@@ -52,8 +52,7 @@
   background: var(--dl-input-bg);
 }
 .ops-search:focus-within, .ops-ports-toolbar > label:focus-within {
-  outline: 2px solid var(--dl-focus);
-  outline-offset: 1px;
+  border-color: var(--dl-input-focus);
 }
 :is(.ops-search, .ops-ports-toolbar > label) input.dl-field {
   width: 100%;
@@ -61,21 +60,32 @@
   color: var(--dl-text);
   outline: none;
 }
-.ops-sidebar-filters .dl-select { flex: 1 1 0; min-width: 0; margin: 8px 0; }
-.ops-sidebar-filters .dl-select:last-of-type { flex-grow: 1.18; }
+.ops-sidebar-filters { flex-direction: column; margin: 8px 0; }
+.ops-sidebar-filters .dl-select { flex: 1 1 auto; min-width: 0; width: 100%; }
+.ops-environments {
+  display: flex; gap: 2px; padding: 3px;
+  border: 1px solid var(--dl-border); border-radius: var(--dl-radius);
+  background: var(--dl-input-bg);
+}
+.ops-environments .dl-button {
+  flex: 1; min-width: 0; padding-inline: 3px; justify-content: center;
+  color: var(--dl-muted); border-radius: calc(var(--dl-radius) - 2px);
+}
+.ops-environments .dl-button:hover { background: var(--dl-control-hover); }
+.ops-environments .dl-button[aria-pressed=true] {
+  background: var(--dl-highlight); color: var(--dl-text); box-shadow: inset 0 0 0 1px var(--dl-border);
+}
+.ops-no-results { display: grid; align-content: start; justify-items: center; gap: 8px; padding-block: 12px; color: var(--dl-muted); }
 :lang(en) .ops-title nav .dl-select { width: 108px; }
-@media (min-width: 701px) {
-  :lang(en) .ops-sidebar-filters {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    margin: 8px 0;
-  }
-  :lang(en) .ops-sidebar-filters .dl-select { margin: 0; width: 100%; }
+@media (min-width: 430px) and (max-width: 700px) {
+  .ops-sidebar-filters { flex-direction: row; align-items: center; }
+  .ops-environments { flex: 1 0 208px; }
+  .ops-sidebar-filters .dl-select { flex: 1 1 150px; }
 }
 .ops-project-list { flex: 1; min-height: 0; padding: 0 3px; margin: 0 -3px; overflow: auto; }
 .ops-project-list h2 { font-size: var(--dl-font-size-sm); margin: 14px 8px 7px; color: var(--dl-muted); }
 .ops-project-list h2 small { margin-left: 4px; font-weight: 400; }
-.ops-project-list .dl-button { border-radius: var(--dl-radius); border: 1px solid transparent; text-align: left; margin-bottom: 2px; justify-content: flex-start; width: 100%; padding: 8px; background: none; }
+.ops-project-list section > .dl-button { border-radius: var(--dl-radius); border: 1px solid transparent; text-align: left; margin-bottom: 2px; justify-content: flex-start; width: 100%; padding: 8px; background: none; }
 .ops-project-list .dl-button[aria-current=true] { background: var(--dl-highlight); border-color: var(--dl-border); }
 .ops-project-list .ops-app-icon { width: 32px; height: 32px; border-radius: 8px; box-shadow: none; }
 .ops-project-list .ops-app-icon svg { width: 18px; height: 18px; }
@@ -190,7 +200,7 @@ dialog.ops-dialog::backdrop { background: #03081185; }
   .ops-project-list, .ops-project-list section { display: flex; }
   .ops-project-list section { flex-shrink: 0; }
   .ops-project-list h2 { display: none; }
-  .ops-project-list .dl-button { width: auto; max-width: 190px; }
+  .ops-project-list section > .dl-button { width: auto; max-width: 190px; }
   .ops-workspace-detail { flex: 1; }
   .ops-title nav .dl-button { padding-inline: 5px; }
   .ops-form-row { grid-template-columns: 1fr; }

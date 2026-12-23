@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { KeyboardConfig, Action, PetConfig, ThemeConfig, WidgetConfig, WorkflowDefinition } from "@/types/actions";
-import { DEFAULT_PET_CONFIG, DEFAULT_THEME, PET_CUSTOM_ACTION_SLOT_COUNT } from "@/types/actions";
+import type { KeyboardConfig, Action, BindingShortcut, PetConfig, ThemeConfig, WidgetConfig, WorkflowDefinition } from "@/types/actions";
+import { DEFAULT_PET_CONFIG, DEFAULT_THEME, KEYBOARD_SCENES, PET_CUSTOM_ACTION_SLOT_COUNT } from "@/types/actions";
 
 // 从 Rust 序列化的 Page 结构，keys 是 Record<string, Action>
 interface RawPage {
   name: string;
   keys: Record<string, Action>;
+  shortcuts?: Record<string, BindingShortcut>;
 }
 
 interface RawPetMenuConfig {
@@ -22,7 +23,9 @@ interface RawPetConfig {
 interface RawConfig {
   pages: RawPage[];
   macCtrlShortcuts?: boolean;
-  theme?: Partial<Omit<ThemeConfig, "iconSkin" | "keyboardSkin">> & { iconSkin?: string; keyboardSkin?: string };
+  theme?: Partial<Omit<ThemeConfig, "iconSkin" | "keyboardSkin" | "keyboardScene">> & {
+    iconSkin?: string; keyboardSkin?: string; keyboardScene?: string;
+  };
   pet?: RawPetConfig;
   widget?: WidgetConfig;
   schemaVersion?: number;
@@ -49,15 +52,21 @@ function normalizePetConfig(pet?: RawPetConfig): PetConfig {
 }
 
 export function normalizeTheme(theme?: RawConfig["theme"]): ThemeConfig {
-  const opacity = theme?.keycapOpacity ?? DEFAULT_THEME.keycapOpacity;
+  const percent = (key: "sceneOpacity" | "sceneSpeed" | "keycapOpacity", min: number, max: number) => {
+    const value = theme?.[key] ?? DEFAULT_THEME[key];
+    return Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : DEFAULT_THEME[key];
+  };
   return {
     ...DEFAULT_THEME,
     ...theme,
     iconSkin: theme?.iconSkin === "classic" ? "classic" : DEFAULT_THEME.iconSkin,
     keyboardSkin: theme?.keyboardSkin === "silver" || theme?.keyboardSkin === "graphite"
       ? theme.keyboardSkin : DEFAULT_THEME.keyboardSkin,
-    keycapOpacity: Number.isFinite(opacity)
-      ? Math.max(35, Math.min(100, Math.round(opacity))) : DEFAULT_THEME.keycapOpacity,
+    keycapOpacity: percent("keycapOpacity", 35, 100),
+    keyboardScene: KEYBOARD_SCENES.find(id => theme?.keyboardScene === id) ?? DEFAULT_THEME.keyboardScene,
+    sceneOpacity: percent("sceneOpacity", 10, 100),
+    sceneSpeed: percent("sceneSpeed", 25, 150),
+    sceneInteraction: typeof theme?.sceneInteraction === "boolean" ? theme.sceneInteraction : DEFAULT_THEME.sceneInteraction,
   };
 }
 
@@ -70,7 +79,10 @@ export function normalizeConfig(raw: RawConfig): KeyboardConfig {
     pages: raw.pages.map((p) => ({
       name: p.name,
       keys: Object.fromEntries(
-        Object.entries(p.keys).map(([k, action]) => [k, { action }])
+        Object.entries(p.keys).map(([k, action]) => {
+          const shortcut = p.shortcuts?.[k];
+          return [k, shortcut ? { action, shortcut } : { action }];
+        })
       ),
     })),
     theme: normalizeTheme(raw.theme),
@@ -87,14 +99,15 @@ export function toRawConfig(config: KeyboardConfig): RawConfig {
     schemaVersion: Math.max(2, config.schemaVersion ?? 1),
     revision: config.revision ?? 0,
     macCtrlShortcuts: config.macCtrlShortcuts ?? true,
-    pages: config.pages.map((p) => ({
-      name: p.name,
-      keys: Object.fromEntries(
-        Object.entries(p.keys)
-          .filter(([, v]) => v.action !== null)
-          .map(([k, v]) => [k, v.action as Action])
-      ),
-    })),
+    pages: config.pages.map((p) => {
+      const page: RawPage = { name: p.name, keys: {} };
+      for (const [key, binding] of Object.entries(p.keys)) {
+        if (!binding.action) continue;
+        page.keys[key] = binding.action;
+        if (binding.shortcut) (page.shortcuts ??= {})[key] = binding.shortcut;
+      }
+      return page;
+    }),
     theme: config.theme,
     workflows: config.workflows ?? [],
     widget: {

@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.3.0"
+version = "0.4.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -31,8 +31,6 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
-[dev-dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [features]
 capture-smoke = []
@@ -42,6 +40,9 @@ name = "capture_smoke"
 required-features = ["capture-smoke"]
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+httparse = "1"
+plist = "1"
 libc = "0.2"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 time = "0.3"
@@ -104,5 +105,5 @@ core-foundation = "0.10"
 objc2 = "0.6.4"
 block2 = "0.6.2"
 core-graphics = "0.25.0"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSResponder", "NSImage", "NSImageView", "NSImageRep", "NSBitmapImageRep", "objc2-core-graphics", "NSCell", "NSControl", "NSGraphics", "NSScreen", "NSWorkspace", "NSPasteboard", "NSEvent", "NSWindow", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSURL", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSTimer", "block2", "std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSResponder", "NSImage", "NSImageView", "NSImageRep", "NSBitmapImageRep", "objc2-core-graphics", "NSCell", "NSControl", "NSGraphics", "NSScreen", "NSWorkspace", "NSRunningApplication", "NSPasteboard", "NSEvent", "NSWindow", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSURL", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSOperation", "NSObject", "NSString", "NSTimer", "block2", "std"] }

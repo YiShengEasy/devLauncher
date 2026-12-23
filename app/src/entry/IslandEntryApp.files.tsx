@@ -1,8 +1,16 @@
+import { invoke } from "@tauri-apps/api/core";
+import { fileOptions, type FileOption } from "@/launcher/fileOptions";
+import { getPhoneTargets, sendToPhone, SendToPhone, type PhoneTarget } from "@/launcher/SendToPhone";
 import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
-import { Archive, Check, Files, FolderKanban, Star, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Archive, ArrowRight, Check, CircleAlert, CodeXml, Copy, Database, Eye, File, FileImage, FileMusic,
+  Files, FileSpreadsheet, FileText, FileVideo, Folder, FolderKanban, Library, LoaderCircle, Minimize2,
+  QrCode, ScanText, Scissors, Settings2, Smartphone, Star, Terminal, Undo2, X, type LucideIcon,
+} from "lucide-react";
 import { hub, type Mode } from "@/builtins/filehub/api";
 
 const destinations = [
@@ -17,19 +25,40 @@ type Position = { x: number; y: number };
 // Wry on macOS forwards NSDraggingInfo.draggingLocation in window points,
 // including on Retina displays. The compact island and header always archive.
 export function modeAt({ x, y }: Position, width: number): Mode {
-  if (width < 200 || y < 24 || y >= 88 || x < 0 || x >= width) return "archive";
+  if (width < 200 || y < 24 || y >= 116 || x < 0 || x >= width) return "archive";
   return destinations[Math.floor(x * destinations.length / width)].mode;
 }
 
+// A gap, a clipped corner, or a device that loaded under a still pointer
+// must not count as a release. Wry already converted the origin to top left.
+export function phoneAt({ x, y }: Position, width: number, dropping: boolean) {
+  if (width < 360 || y < 116 || x < 0 || x >= width || typeof document === "undefined") return;
+  const node = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-island-phone]");
+  if (!node || (dropping && node.dataset.selected !== "true")) return;
+  return node.dataset.islandPhone;
+}
+
+function busy(device: PhoneTarget) {
+  const delivery = device.delivery;
+  return !!delivery && delivery.expires > Date.now() &&
+    ["waiting", "transferring", "sent"].includes(delivery.status);
+}
+
+async function phones() {
+  const { running, supported, devices } = await getPhoneTargets();
+  return running && supported ? devices.filter(device => device.id) : [];
+}
+
 export type FilePanel =
-  | { type: "drag"; count: number; mode: Mode }
+  | { type: "drag"; count: number; name?: string; folder?: boolean; mode: Mode | null; phones?: PhoneTarget[]; phone?: string }
   | { type: "project"; paths: string[]; projects: string[]; warning?: string }
   | { type: "saving"; message: string }
-  | { type: "result"; message: string; error?: string; undo?: string; view?: string };
+  | { type: "result"; message: string; error?: string; undo?: string; view?: string; summary?: string; folder?: string; environment?: string; file?: { name: string; id: number } };
 
 export function createFileTransfers(
   render: (panel: FilePanel | null) => void,
-  pin: (pinned: boolean) => void,
+  pin: (pinned: boolean, height?: number) => void,
+  hitPhone = phoneAt,
 ) {
   let panel: FilePanel | null = null;
   let disposed = false;
@@ -37,21 +66,29 @@ export function createFileTransfers(
   let count = 0;
   let previous: FilePanel | null = null;
   let skipped = 0;
+  let drag: { path: string } | undefined;
+
+  function extraRows(value: FilePanel | null) {
+    return value?.type === "drag" ? Math.min(3, Math.ceil((value.phones?.length || 0) / 3)) : 0;
+  }
 
   function present(next: FilePanel | null) {
     if (disposed) return;
     clearTimeout(timer);
     if (next?.type === "drag" && panel?.type === "result") previous = panel;
-    if (next?.type !== "drag") previous = null;
+    if (next?.type !== "drag") { previous = null; drag = undefined; }
     if (skipped && next?.type === "result") {
       next.error = [next.error, tr("忙碌期间另有 ", "Skipped ") + skipped + tr(" 个文件未收录，请重新拖入", " files while busy. Drop them again.")].filter(Boolean).join(" · ");
       skipped = 0;
     }
+    const rows = extraRows(next);
+    const resize = extraRows(panel) !== rows;
     const pinChanged = !!panel !== !!next;
     panel = next;
     render(next);
-    if (pinChanged) pin(!!next);
-    if (next?.type === "result") timer = setTimeout(dismiss, next.undo || next.error ? 8000 : 2500);
+    if (resize && next) pin(true, 116 + rows * 52);
+    else if (pinChanged) pin(!!next);
+    if (next?.type === "result") timer = setTimeout(dismiss, next.undo || next.error || next.folder || next.file ? 8000 : 2500);
   }
 
   function dismiss() {
@@ -62,14 +99,62 @@ export function createFileTransfers(
     present({ type: "result", message: tr("文件操作失败", "File operation failed"), error: nativeMessage(error) });
   }
 
+  async function discoverPhones(active: { path: string }) {
+    try {
+      if (!await invoke<boolean>("island_phone_candidate", { path: active.path })) {
+        if (active === drag && await invoke<boolean>("island_folder", { path: active.path }) &&
+            active === drag && panel?.type === "drag") present({ ...panel, folder: true });
+        return;
+      }
+      if (active !== drag || disposed) return;
+      const devices = await phones();
+      if (active === drag && panel?.type === "drag" && devices.length) present({ ...panel, phones: devices });
+    } catch { /* A disconnected service should never prevent normal imports. */ }
+  }
+
+  async function deliver(path: string, device: PhoneTarget) {
+    present({ type: "saving", message: tr("正在投递到 ", "Sending to ") + device.name + "…" });
+    const message = tr("未发送到手机", "Not sent to phone");
+    let staged: Extract<FilePanel, { type: "result" }> = { type: "result", message };
+    try {
+      const eligible = await invoke<boolean>("island_phone_candidate", { path });
+      const current = eligible && (await phones()).find(item => item.id === device.id);
+      if (disposed) return;
+      if (!current || current.name !== device.name || busy(current)) {
+        present({ ...staged, error: tr("设备或文件不可用，请重新拖入", "Device or file unavailable. Drop again.") });
+        return;
+      }
+      // Stage by reference. A device receives only the offer for this exact
+      // new library ID, never a path or an unrelated previous selection.
+      const result = await hub.add([path], "temporary");
+      const id = result.ids[0];
+      if (disposed) return;
+      if (result.errors.length || result.ids.length !== 1 || !Number.isSafeInteger(id) || id <= 0) {
+        present({ ...staged, error: result.errors.join(" · ") || tr("暂存失败", "Could not stage file") });
+        return;
+      }
+      staged = { ...staged, message: tr("已暂存，未发送", "Staged, not sent"), view: "temporary",
+        undo: result.undo, file: { id, name: path.split("/").pop() || path } };
+      await sendToPhone(id, device.id);
+      present({ type: "result", view: "temporary", file: staged.file,
+        message: tr("已暂存 · 请在 10 分钟内用 ", "Staged · Receive on ") + device.name + " · " + device.id.slice(0, 6) + tr(" 接收", " within 10 minutes") });
+    } catch {
+      present({ ...staged, error: tr("请检查手机连接和文件权限", "Check phone access and file permissions.") });
+    }
+  }
+
   async function save(paths: string[], mode: Mode, project = "") {
     present({ type: "saving", message: tr("正在收录 ", "Adding ") + paths.length + tr(" 个文件…", " files…") });
     try {
       const result = await hub.add(paths, mode, project);
       const title = paths.length === 1 ? paths[0].split("/").pop() : "";
       present({
-        type: "result", message: [title, result.message || tr("未收录文件", "Files skipped")].filter(Boolean).join(" · "),
+        type: "result", message: result.message || tr("未收录文件", "Files skipped"),
         view: project ? "project:" + project : mode,
+        summary: paths.length > 1 && !result.errors.length
+          ? paths.slice(0, 3).map(path => path.split("/").pop()).join("  ·  ") + (paths.length > 3 ? " …" : "")
+          : undefined,
+        file: title && result.ids.length === 1 ? { id: result.ids[0], name: title } : undefined,
         error: result.errors.join(" · "), undo: result.undo,
       });
     } catch (error) { failure(error); }
@@ -101,22 +186,79 @@ export function createFileTransfers(
       }
       const mode = modeAt(event.position, width);
       if (event.type !== "drop") {
-        if (event.type === "enter") count = event.paths.length;
-        if (count && (panel?.type !== "drag" || panel.mode !== mode || panel.count !== count)) {
-          present({ type: "drag", count, mode });
+        if (event.type === "enter") {
+          count = event.paths.length;
+          drag = count === 1 ? { path: event.paths[0] } : undefined;
+          const name = drag?.path.split("/").pop();
+          const environment = isEnvironment(name);
+          if (count) present({ type: "drag", count, mode, name, ...(environment && { folder: true }) });
+          if (environment) return;
+          if (drag) await discoverPhones(drag);
+          return;
+        }
+        if (!count || panel?.type !== "drag") return;
+        if (panel.phones && event.position.y >= 116) {
+          const hit = hitPhone(event.position, width, false);
+          const phone = panel.phones.find(device => device.id === hit && !busy(device))?.id;
+          if (panel.mode !== null || panel.phone !== phone) present({ ...panel, mode: null, phone });
+        } else if (panel.mode !== mode) {
+          present({ ...panel, mode, phone: undefined });
         }
         return;
       }
       count = 0;
+      if (panel?.type === "drag" && panel.phones && event.position.y >= 116) {
+        const hit = hitPhone(event.position, width, true);
+        const selected = panel.phone;
+        const target = panel.phones.find(device => device.id === hit && device.id === selected && !busy(device));
+        if (!target || !drag || event.paths.length !== 1 || drag.path !== event.paths[0]) {
+          present({ type: "result", message: tr("未发送到手机", "Not sent to phone"),
+            error: tr("请移至设备高亮后再松开", "Release over a highlighted phone.") });
+          return;
+        }
+        return deliver(drag.path, target);
+      }
       if (!event.paths.length) {
         present({ type: "result", message: tr("没有收到文件", "No files received"), error: tr("请先将文件保存到本机", "Save the files locally first") });
         return;
+      }
+      if (event.paths.length === 1) {
+        const path = event.paths[0];
+        present({ type: "saving", message: tr("正在检查文件…", "Checking file…") });
+        try {
+          // Route environment files by folder only. Never copy their contents into the library.
+          const name = path.split("/").pop();
+          if (isEnvironment(name)) {
+            present({ type:"result", environment:name, folder:path.slice(0,path.lastIndexOf("/")) || "/", message:tr("环境文件 · 选择项目配置","Environment file · Choose Config") });
+            return;
+          }
+          if (await invoke<boolean>("island_folder", { path })) {
+            present({ type: "result", folder: path, message: path.split("/").filter(Boolean).pop() || path });
+            return;
+          }
+        } catch (error) { failure(error); return; }
+        if (disposed) return;
       }
       if (mode === "project") await chooseProject(event.paths);
       else await save(event.paths, mode);
     },
     select(project: string) {
       if (panel?.type === "project" && panel.projects.includes(project)) return save(panel.paths, "project", project);
+    },
+    phoneOpen(active: boolean) {
+      clearTimeout(timer);
+      if (!active && panel?.type === "result" && !disposed) timer = setTimeout(dismiss, 8000);
+    },
+    async apply(option: FileOption) {
+      if (panel?.type !== "result") return;
+      const current = panel;
+      present({ type: "saving", message: option.label + "…" });
+      try {
+        const result = await option.run();
+        if (current.folder) present(null);
+        else present({ ...current, error: undefined,
+          message: result || current.message });
+      } catch (error) { present({ ...current, error: nativeMessage(error) }); }
     },
     async undo() {
       if (panel?.type !== "result" || !panel.undo) return;
@@ -136,55 +278,156 @@ export function createFileTransfers(
   };
 }
 
+function isEnvironment(name = "") {
+  return /^\.env(?:\.|$)/i.test(name);
+}
+
+function fileStyle(name: string): [LucideIcon, string] {
+  const ext = name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  if (/^(png|jpe?g|webp|gif|heic|avif|bmp|tiff?|svg)$/.test(ext)) return [FileImage, "image"];
+  if (/^(mp4|mov|m4v|webm|avi|mkv)$/.test(ext)) return [FileVideo, "video"];
+  if (/^(mp3|m4a|wav|aac|flac|ogg)$/.test(ext)) return [FileMusic, "video"];
+  if (/^(csv|xlsx?|numbers)$/.test(ext)) return [FileSpreadsheet, "sheet"];
+  if (/^(zip|7z|rar|tar|gz|dmg)$/.test(ext)) return [Archive, "archive"];
+  if (/^(ts|tsx|js|jsx|json|sql|rs|py|swift|vue|css|html|ya?ml|toml)$/.test(ext)) return [CodeXml, "code"];
+  if (ext === "pdf") return [FileText, "pdf"];
+  if (/^(docx?|pptx?|txt|rtf|md|markdown|pages|key)$/.test(ext)) return [FileText, "document"];
+  return [File, "file"];
+}
+
+const actionIcons: Record<string, LucideIcon> = {
+  project: FolderKanban, config: Settings2, finder: Folder, terminal: Terminal, code: CodeXml, cursor: CodeXml,
+  "copy-image-text": ScanText, "image-qr": QrCode, "pdf-text": Copy, "pdf-split": Scissors,
+  "video-frames": FileImage, "video-audio": FileMusic, "video-gif": FileVideo, "zip-extract": Archive,
+  "zip-list": Files, "markdown-pdf": FileText, mysql: Database, postgres: Database,
+  "image-compress": Minimize2, "video-compress": Minimize2, "pdf-compress": Minimize2,
+};
+
+function ResultIcon({ panel }: { panel: Extract<FilePanel, { type: "result" }> }) {
+  const [image, setImage] = useState("");
+  const [Icon, tone] = panel.folder ? [Folder, "archive"] : panel.file ? fileStyle(panel.file.name)
+    : panel.error ? [CircleAlert, "pdf"] : panel.view ? [Files, "document"] : [Check, "sheet"];
+  const id = panel.file?.id;
+  useEffect(() => {
+    if (!id || tone !== "image") return;
+    let live = true;
+    void hub.thumbnail(id).then(src => {
+      if (live && src.startsWith("data:image/")) setImage(src);
+    }).catch(() => { /* Keep the file icon for unsupported or restricted images. */ });
+    return () => { live = false; };
+  }, [id, tone]);
+  return <span className="island-result-icon" data-tone={tone} aria-hidden>
+    {image ? <img alt="" draggable={false} src={image}/> : <Icon size={26}/>}
+  </span>;
+}
+
 export function FileTransferPanel({ panel, transfers, open }: {
   panel: FilePanel;
   transfers: ReturnType<typeof createFileTransfers>;
   open: (view: string) => void;
 }) {
-  if (panel.type === "drag") return (
-    <div className="island-files">
-      <div className="island-files-title" role="status" aria-atomic="true">
-        {panel.count} {tr("个文件", " files")}
-        <strong>{destinations.find(item => item.mode === panel.mode)?.hint}</strong>
+  if (panel.type === "drag") {
+    const [Icon, tone] = panel.folder ? [Folder, "archive"] : panel.name ? fileStyle(panel.name) : [Files, "file"];
+    if (panel.folder) return <div className="island-transfer-state" role="status">
+      <Folder size={30}/><span><strong>{panel.name}</strong>
+      {isEnvironment(panel.name) ? tr("松开后选择项目配置", "Drop to choose project settings")
+        : tr("松开后选择文件夹操作", "Drop to choose a folder action")}</span>
+    </div>;
+    return (
+      <div className="island-files">
+        <div className="island-files-title" role="status" aria-atomic="true">
+          <Icon size={14} data-tone={tone}/><span>{panel.name || panel.count + tr(" 个文件", " files")}</span>
+          <strong>{panel.phone ? tr("松开发送 · 10 分钟内接收", "Release to send · Receive within 10 min")
+            : destinations.find(item => item.mode === panel.mode)?.hint || tr("移至可用设备", "Move over an available phone")}</strong>
+        </div>
+        <div className="island-destinations">
+          {destinations.map(({ mode, label, detail, icon }) => {
+            const selected = panel.mode === mode;
+            const Destination = icon;
+            return (
+              <div key={mode} data-mode={mode} data-selected={selected}>
+                <Destination size={21} aria-hidden/>
+                {selected && <Check className="island-selected-mark" size={16} aria-hidden/>}
+                <span>{label}</span>
+                <small>{detail}</small>
+              </div>
+            );
+          })}
+        </div>
+        {panel.phones && <div className="island-phone-targets">
+          {panel.phones.map(device => {
+            const occupied = busy(device);
+            const selected = panel.phone === device.id;
+            return <div key={device.id} data-island-phone={occupied ? undefined : device.id}
+              data-selected={selected} aria-disabled={occupied}>
+              <Smartphone size={16} aria-hidden />
+              <span>{device.name}</span>
+              <small>{occupied ? tr("待接收", "Pending") : "· " + device.id.slice(0, 6)}</small>
+            </div>;
+          })}
+        </div>}
       </div>
-      <div className="island-destinations">
-        {destinations.map(({ mode, label, detail, icon }) => {
-          const selected = panel.mode === mode;
-          const Icon = selected ? Check : icon;
-          return (
-            <div key={mode} data-selected={selected}>
-              <span><Icon size={16} aria-hidden="true" />{label}</span>
-              <small>{detail}</small>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-  if (panel.type === "saving") return <div className="island-files-message" role="status">{panel.message}</div>;
+    );
+  }
+  if (panel.type === "saving") return <div className="island-transfer-state" role="status">
+    <LoaderCircle size={23}/>{panel.message}
+  </div>;
   if (panel.type === "project") return (
     <div className="island-files">
-      <div className="island-files-title">
+      <div className="island-files-title"><FolderKanban size={15}/>
         {panel.warning || tr("将 ", "Add ") + panel.paths.length + tr(" 个文件归档到项目", " files to project")}
         <Button variant="plain" onClick={transfers.dismiss}>{tr("取消", "Cancel")}</Button>
       </div>
       <div className="island-projects">
         {panel.projects.map(project => (
-          <Button variant="plain" key={project} title={project} onClick={() => void transfers.select(project)}>{project}</Button>
+          <Button variant="plain" key={project} title={project} onClick={() => void transfers.select(project)}><Folder size={15}/><span>{project}</span></Button>
         ))}
       </div>
     </div>
   );
+  const { file } = panel;
+  const options: FileOption[] = panel.folder
+    ? [["project",tr("项目工作台","Workbench")], ["config",tr("项目配置","Config")], ["finder", "Finder"], ["terminal", tr("终端", "Terminal")], ["code", "VS Code"], ["cursor","Cursor"]].map(([id, label]) => ({
+        id, label, run: () => invoke<void>("island_folder", { path: panel.folder, action: id }),
+      }))
+    : file
+      ? fileOptions(file)
+      : [];
+  const project = panel.view?.startsWith("project:") ? panel.view.slice(8) : "";
+  const destination = project || destinations.find(item => item.mode === panel.view)?.label;
+  const title = file?.name || panel.environment || panel.message;
+  const detail = file || panel.environment ? panel.message : panel.folder
+    ? tr("文件夹 · 选择打开方式", "Folder · Open with") : panel.summary;
+  const subtitle = [destination, detail].filter(Boolean).join("  ·  ");
   return (
-    <div className="island-files-message" role={panel.error ? "alert" : "status"}>
-      {!panel.error && <Check size={18} />}
-      <div>
-        <strong title={panel.message}>{panel.message}</strong>
-        {panel.error && <small title={panel.error}>{panel.error}</small>}
+    <div className="island-result" role={panel.error ? "alert" : "status"}>
+      <div className="island-result-title">
+        <ResultIcon key={file?.id} panel={panel}/>
+        <div>
+          <strong title={title}>{title}</strong>
+          {subtitle && <small title={subtitle}>
+            {file && !panel.error && <Check size={14}/>}
+            <span>{subtitle}</span>
+          </small>}
+          {panel.error && <small data-error="true" title={panel.error}>
+            <CircleAlert size={13}/><span>{panel.error}</span>
+          </small>}
+        </div>
+        {panel.undo && <Button variant="plain" onClick={() => void transfers.undo()}><Undo2 size={14}/>{tr("撤销", "Undo")}</Button>}
+        {!panel.folder && <Button variant="plain" onClick={() => open(panel.view || "recent")}><Library size={14}/>{tr("文件库", "Library")}</Button>}
+        <Button variant="plain" aria-label={tr("关闭提示", "Dismiss")} onClick={transfers.dismiss}><X size={16}/></Button>
       </div>
-      {panel.undo && <Button variant="plain" onClick={() => void transfers.undo()}>{tr("撤销", "Undo")}</Button>}
-      <Button variant="plain" onClick={() => open(panel.view || "recent")}>{tr("文件库", "Library")}</Button>
-      <Button variant="plain" aria-label={tr("关闭提示", "Dismiss")} onClick={transfers.dismiss}><X size={14} /></Button>
+      {(options.length > 0 || file) && <div className="island-result-actions">
+        {file && <Button variant="plain" onClick={() => void transfers.apply({
+          id: "preview", label: tr("预览", "Preview"), run: () => hub.action([file.id], "preview"),
+        })}><Eye size={15}/>{tr("预览", "Preview")}</Button>}
+        {options.map(option => {
+          const Action = actionIcons[option.id] || ArrowRight;
+          return <Button variant="plain" key={option.id}
+            onClick={() => void transfers.apply(option)}><Action size={14}/>{option.label}</Button>;
+        })}
+        {file && <SendToPhone key={file.id} compact fileId={file.id} onOpenChange={transfers.phoneOpen} />}
+      </div>}
     </div>
   );
 }

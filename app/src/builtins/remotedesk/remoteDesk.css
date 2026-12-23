@@ -98,3 +98,18 @@
   .rd-titlebar { gap: 4px; }
   .rd-titlebar h1 svg { display: none; }
 }
+.rd-gateway { gap: 18px; padding: 18px; border-radius: 14px; background: var(--dl-panel); border: 1px solid var(--dl-border); }
+.rd-gateway h2 { display: flex; align-items: center; gap: 8px; }
+.rd-gateway h2 svg { color: var(--dl-focus); }
+.rd-target { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.rd-target > * { min-width: 0; }
+.rd-grant { overflow-wrap: anywhere; }
+.rd-trust { flex-wrap: wrap; gap: 4px; }
+.rd-trust span { display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.rd-trust svg { flex-shrink: 0; color: var(--dl-focus); }
+.rd-quick .rd-row { flex-wrap: wrap; gap: 8px; }
+.rd-quick .dl-switch-label { flex-direction: row; flex-shrink: 1; }
+.rd-quick .dl-switch { flex-shrink: 0; }
+.rd-details .rd-centered { padding-block: 8px; }
+@media (max-width: 560px) {
+}

@@ -44,11 +44,11 @@
     {
       "id": "devlauncher.tools.api-lab",
       "name": "API Lab",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "kind": "webview",
       "description": "Lightweight API requests, environments, collections, history, and collection automation for DevLauncher.",
-      "downloadUrl": "https://raw.githubusercontent.com/YiShengEasy/devLauncher/main/marketplace/releases/api-lab-1.1.0.zip",
-      "sha256": "1af93cb3072669840c7cfb30322d8bc4a9fc8e25687f768e4a17e077992948e4",
+      "downloadUrl": "https://raw.githubusercontent.com/YiShengEasy/devLauncher/main/marketplace/releases/api-lab-1.2.0.zip",
+      "sha256": "794551c2e721f75af99073fd5da601dae6f3b8ef36dc1995a6facdbf12ae0e24",
       "icon": "https://raw.githubusercontent.com/YiShengEasy/devLauncher/main/marketplace/icons/api-lab.svg"
     }
   ],

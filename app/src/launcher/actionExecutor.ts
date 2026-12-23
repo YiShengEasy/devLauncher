@@ -40,6 +40,28 @@ export async function executeAction(
   await deps.invoke("execute_action", { action });
 }
 
+export async function executeKeyboardAction(action: Action, deps: ActionExecutorDeps): Promise<void> {
+  if (action.type !== "file" || !/\.sh$/i.test(action.target)) {
+    return executeAction(action, deps);
+  }
+  const { target } = action;
+  try {
+    await deps.invoke("execute_keyboard_file", { target });
+  } catch (error) {
+    // Hot reload can update the keyboard before the native app is restarted.
+    // Only retry an unknown command. Retrying a launch error could run a build twice.
+    if (String(error) !== "Command execute_keyboard_file not found" || !target.startsWith("/")) throw error;
+    if (/\p{Cc}/u.test(target)) throw new Error(tr("脚本路径不能包含控制字符", "Invalid control character in script path"));
+    const quote = (text: string) => "'" + text.replaceAll("'", "'\"'\"'") + "'";
+    const slash = target.lastIndexOf("/");
+    const directory = quote(target.slice(0, slash) || "/");
+    const script = quote("./" + target.slice(slash + 1));
+    await deps.invoke("terminal_run", {
+      cmd: `cd -- ${directory} && if [ -x ${script} ]; then ${script}; else /bin/bash -- ${script}; fi`,
+    });
+  }
+}
+
 export async function executeLauncherAction(
   record: LauncherActionRecord,
   deps: ActionExecutorDeps,
@@ -70,7 +92,8 @@ export async function executeLauncherAction(
 
   if (record.actionKind === "execute-action") {
     if (!record.action) throw new Error(`Missing action for ${record.id}`);
-    await executeAction(record.action, deps);
+    if (record.source === "keyboard") await executeKeyboardAction(record.action, deps);
+    else await executeAction(record.action, deps);
     return;
   }
 

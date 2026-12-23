@@ -36,6 +36,7 @@ function validatedProject(project: OperationsProject, portText: string) {
 
 interface Props {
   initial?: OperationsProject;
+  directory?: string;
   environment?: OperationsProject["environment"];
   projects: OperationsProject[];
   workflows: WorkflowDefinition[];
@@ -54,7 +55,9 @@ export function ProjectEditor(props: Props) {
   const { initial, onClose, projects, preview } = props;
   const created = props.workflows.find(w => w.id === props.workflowId);
   const [project, setProject] = useState<OperationsProject>(() => initial ?? {
-    id: crypto.randomUUID(), name: created?.name ?? "", workflowId: created?.id ?? "", group: tr("开发服务", "Dev service"), favorite: false, color: "teal", icon: "boxes",
+    id: crypto.randomUUID(), localDirectory: props.directory,
+    name: created?.name ?? props.directory?.split(/[/\\]/).filter(Boolean).at(-1)?.slice(0, 60) ?? "",
+    workflowId: created?.id ?? "", group: tr("开发服务", "Dev service"), favorite: false, color: "teal", icon: "boxes",
     environment: props.environment ?? "local", ports: [], services: [], url: "",
   });
   const [portText, setPortText] = useState(project.ports.join(", "));
@@ -86,6 +89,7 @@ export function ProjectEditor(props: Props) {
             </Button>
             <Button type="button" disabled={preview || saving} onClick={props.onImport}><FolderInput size={16}/>{tr("导入启动方案", "Import plan")}</Button>
           </div>}
+        {props.directory && <label>{tr("项目目录", "Project folder")}<Input readOnly value={props.directory}/></label>}
         <LaunchPlanEditor project={project} workflows={workflows} primaryChoices={primaryChoices} preview={preview} onChange={setProject}/>
         <label>{tr("项目名称", "Project name")}<Input required maxLength={60} value={project.name} onChange={e => setProject({ ...project, name: e.target.value })}/></label>
         <div className="ops-form-row">

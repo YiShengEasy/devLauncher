@@ -1,6 +1,6 @@
 # DevLauncher 桌面控件规范
 
-桌面端通过 [共享组件入口](../app/src/components/ui/controls.tsx) 使用 Base UI。控件外观由 [controls.css](../app/src/components/ui/controls.css) 统一定义。工作台、设置和内置工具使用深色主题，共享会话通过 [codexShared.css](../app/src/entry/codexShared.css) 覆盖浅色主题变量。手机端保留系统选择器和适合触摸的尺寸。
+桌面端通过 [共享组件入口](../app/src/components/ui/controls.tsx) 使用 Base UI。控件外观由 [controls.css](../app/src/components/ui/controls.css) 统一定义。工作台、设置和内置工具使用深色主题，共享会话通过 [codexShared.css](../app/src/entry/codexShared.css) 覆盖浅色主题变量。手机 Web 与远程桌面共用触摸选择面板。
 
 ## 尺寸与文字
 
@@ -30,7 +30,14 @@ import { Button, Input, Select } from "@/components/ui/controls";
 <Button variant="primary" type="submit">保存</Button>
 ```
 
+## 手机与远程桌面
+
+- 手机 React 页面使用 [MobilePicker](../app/codex-remote/MobilePicker.tsx)。独立手机页和远程桌面 iframe 直接调用 [openPicker](../app/src/builtins/remotedesk/viewer/picker.js)，共用 [picker.css](../app/src/builtins/remotedesk/viewer/picker.css)。业务页面只负责选项、当前值和提交逻辑。
+- 为触发按钮、标题、选项和关闭操作提供中英文文案。检查深色、浅色和银灰主题下的选中标记、禁用态和触摸反馈。关闭面板后，焦点应返回触发按钮。
+
 ## 验收
+
+在 `app` 目录运行 `npm run check:selects`，检查 `src`、`codex-remote` 和 `src-tauri/src/codex_remote/native` 的源码中是否包含原生下拉标签或直接创建原生下拉框的调用。`npm run build:remote` 在编译前执行同一检查。
 
 在 `app` 目录运行 `npm run dev`，打开[控件预览](http://localhost:1420/?preview=ui-audit&state=controls)。可检查明细尺寸、中文搜索、空结果、禁用选项和弹窗内的焦点返回。再用[工作台预览](http://localhost:1420/?preview=operations)检查项目配置中的启动工作流、环境选择和工具窗口。
 

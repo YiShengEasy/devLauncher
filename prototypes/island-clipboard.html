@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DevLauncher · 灵动岛 · 最近内容</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:white;min-height:100vh;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#141a49}
+body::before{content:'';position:fixed;inset:0;z-index:-2;background:
+ radial-gradient(ellipse 73% 99% at 110% 112%,#161248 27%,#382682 50%,#9161f6 65%,#f5affb 71%,transparent 71.3%),
+ radial-gradient(ellipse 82% 115% at 103% 113%,#170c49 30%,#5135ad 57%,#9971fb 69%,#efbaff 78%,transparent 78.4%),
+ radial-gradient(ellipse 80% 160% at -8% -43%,#0c1752 44%,#284ac0 62%,#6db6ff 76%,#d4dcff 78%,transparent 78.3%),
+ linear-gradient(135deg,#4461ab,#777cde 52%,#ffc6dd 89%)}
+button{font:inherit;color:inherit}button{display:inline-flex;gap:6px;align-items:center;justify-content:center;padding:0;border:none;background:none;cursor:pointer;transition:background .16s,transform .16s}
+button:focus-visible{outline:2px solid #66c6ff;outline-offset:2px}
+button:active{transform:scale(.96)}svg{width:16px;height:16px;flex:none;vertical-align:middle}
+header,.row{display:flex;align-items:center;gap:12px}
+header{height:30px;background:#080c2855;padding:0 20px;font-size:13px}
+header strong{margin-right:auto}
+#island{position:absolute;z-index:2;top:calc(env(safe-area-inset-top, 0px) + 5px);left:50%;transform:translateX(-50%);width:var(--width,68px);height:var(--height,14px);border-radius:40px;overflow:hidden;background:#07080d;box-shadow:0 6px 22px #06072955,inset 0 1px 1px #ffffff47;transition:width .12s,height .12s,border-radius .22s}
+#island.open{width:min(640px,96vw);height:116px;border-radius:26px;transition:width .34s cubic-bezier(.2,.87,.24,1.1),height .32s cubic-bezier(.23,.91,.28,1.08);box-shadow:0 20px 48px #06072966,inset 0 1px 1px #ffffff47}
+#island.open.tray{height:303px}
+#compact{position:absolute;inset:0;width:100%;gap:10px;background:radial-gradient(ellipse at var(--x,50%) 110%,rgb(76 128 255 / var(--light,.18)),transparent 74%)}
+#compact i{height:3px;width:46%;border-radius:9px;background:linear-gradient(90deg,#68aaff,#fff var(--x,50%),#68aaff);box-shadow:0 0 7px #68aaff88}
+.open #compact,#island:not(.open) #panel,#island:not(.tray) #shelf{display:none}
+#panel{width:100%;padding:8px 15px 0}
+#head{height:28px;margin:0 6px;gap:7px}
+#head button,#tools button{padding:5px 8px;font-size:12px;border-radius:9px}
+#head button:hover,#tools button:hover,#head button[aria-pressed=true]{background:#ffffff22}
+#head button[aria-pressed=true]{color:#aee7ff}
+#handle{height:26px;color:#a6adc1}
+
+#dock{display:flex;align-items:flex-end;justify-content:center;height:79px;padding-bottom:10px}
+#dock button{position:relative;flex:1;min-width:0;flex-direction:column;gap:4px;color:#bec0cf;font-size:11px;white-space:nowrap;height:57px}
+#quick{margin-left:16px}
+#quick::before{content:"";position:absolute;left:-9px;top:8px;height:34px;width:1px;background:#ffffff30}
+#fav .tile svg{fill:#fff;stroke-width:1.6}
+#dock [aria-expanded=true]::after{content:"";position:absolute;bottom:-4px;width:4px;height:4px;border-radius:50%;background:var(--accent);box-shadow:0 0 7px var(--accent)}
+#dock button:hover,#dock button:focus-visible,#dock [aria-expanded=true]{color:white}
+.tile{display:grid;place-items:center;background:linear-gradient(153deg,var(--t),var(--b));width:33px;height:33px;border-radius:10px;color:white;box-shadow:inset 0 1px 1px #fff9,inset 0 -1px 2px #0003,0 3px 17px color-mix(in srgb,var(--b) 32%,transparent);transform:translate(var(--dx,0),var(--dy,0)) scale(var(--s,1));transition:transform .105s ease-out;pointer-events:none}
+.tile svg{width:21px;height:21px;filter:drop-shadow(0 1px 1px #0003)}
+#shelf{border-top:1px solid #ffffff1c;padding-top:10px}
+#tools{gap:6px;margin:0 2px 2px;color:#acb1c1}
+#tools strong{font-size:13px;font-weight:550;color:#eceef6}
+#tools small{font-size:11px;color:#a4aabc;font-variant-numeric:tabular-nums}
+#tools button:disabled{opacity:.3;cursor:default}
+#tools button:enabled:hover{background:#ffffff15;color:white}
+#prev{margin-left:auto}
+#tools svg{width:14px}
+#strip{display:flex;gap:10px;padding:10px 1px 12px;overflow:auto;scrollbar-width:none;scroll-snap-type:x mandatory}
+.clip{scroll-snap-align:start;position:relative;border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--a) 48%,#181a24),color-mix(in srgb,var(--z) 32%,#11131c));flex:0 0 calc((100% - 30px)/4);height:114px;transition:transform .24s cubic-bezier(.17,.8,.23,1.35);animation:rise .28s both;animation-delay:var(--delay);box-shadow:inset 0 0 0 1px #ffffff1f}
+.clip:hover,.clip:focus-within{transform:translateY(-5px);box-shadow:inset 0 0 0 1px #ffffff66,0 6px 16px #0007}
+@keyframes rise{from{opacity:0;translate:0 10px}to{opacity:1;translate:0 0}}
+.take{width:100%;height:100%;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:10px 11px;gap:4px;text-align:left}
+.take small{display:flex;align-items:center;gap:5px;font-size:11px;opacity:.92}
+.take small svg{width:14px}
+.take b{font-size:13px;line-height:1.45;font-weight:600;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:pre-line}
+.take em{font-style:normal;opacity:.82;font-size:10px}
+.star{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%}
+.star[aria-pressed=false]{color:#ffffff7a}.star:hover{background:#0004;color:#fff}.star[aria-pressed=true] svg{color:#ffd25b;fill:#ffd25b;filter:drop-shadow(0 1px 2px #4f2a1899)}
+.art{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;z-index:-1}
+.picture{isolation:isolate;text-shadow:0 1px 3px #1b123f}
+.code b{font:12px/1.6 Menlo,monospace;color:#aeffdf}
+#empty{margin:30px auto;font-size:13px;color:#adb2c5}
+#toast{position:absolute;left:50%;translate:-50%;top:325px;background:#13141eef;padding:7px 15px;border-radius:24px;font-size:12px;z-index:3;white-space:nowrap;max-width:94vw;text-overflow:ellipsis;overflow:hidden;pointer-events:none}
+#toast:empty{display:none}
+@media(max-width:710px){header *{visibility:hidden}.clip{flex-basis:calc((100% - 20px)/3)}}
+@media(max-width:510px){.clip{flex-basis:calc((100% - 10px)/2)}#panel{padding-inline:10px}#dock button{font-size:10px}.long-label{display:none}.tile{width:27px;height:27px}.tile svg{width:18px}#tools{gap:0}#tools button{padding-inline:6px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.tile,.clip:hover{transform:none}}
+
+#pin{display:none}
+.tray #pin{display:flex}
+#keyboard{margin-left:auto;color:#c1c6d6}
+#head #keyboard svg{width:17px}
+.picture{overflow:hidden}
+#compact{transition:opacity .1s}
+#island:not(.open) #compact{animation:appear .23s}
+@keyframes appear{from{opacity:0}to{opacity:1}}
+@media(max-width:870px){header *{visibility:hidden}}
+#island.open.tray.filtering{height:338px}
+#filters{gap:4px;margin:5px 0 1px}
+#filters[hidden]{display:none}
+#filters button{padding:3px 10px;font-size:12px;border-radius:10px;color:#a6a9bb}
+#filters button[aria-pressed=true]{background:#423727;color:#ffda87}
+#filters button:hover{color:white}
+.file .take{padding:8px 10px 9px;gap:2px}
+.file .take b{max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.file .take em{font-size:10px;color:#dae2f7;opacity:1;white-space:nowrap}
+.thumb{width:52px;height:55px;display:grid;place-items:center;position:relative;align-self:center;pointer-events:none;filter:drop-shadow(0 4px 4px #0003);flex:none}
+.thumb .art{position:static;z-index:0;border-radius:5px;width:66px;height:46px}
+.sheet{position:relative;display:block;background:linear-gradient(145deg,#fff,#dbe4ff);width:38px;height:47px;clip-path:polygon(0 0,72% 0,100% 22%,100% 100%,0 100%);border-radius:3px}
+.sheet:after{content:"";position:absolute;right:0;top:0;width:11px;height:11px;background:#abbddc;border-radius:0 0 0 3px}
+.sheet:before{content:"";position:absolute;inset:13px 6px 6px;background:repeating-linear-gradient(#9ba9c8 0px 2px,transparent 2px 6px)}
+.xlsx .sheet:before{background:repeating-linear-gradient(0deg,#5cb69c 0px 1px,transparent 1px 6px),repeating-linear-gradient(90deg,#5cb69c 0px 1px,transparent 1px 8px)}
+.thumb strong{position:absolute;left:0;bottom:8px;padding:2px 5px;line-height:13px;font-size:10px;background:var(--badge);border-radius:4px;color:white;letter-spacing:.25px}
+.mp4 .thumb .art{filter:hue-rotate(55deg) brightness(.75)}
+.mp4 .thumb:after{position:absolute;content:"";border-left:10px solid white;border-block:7px solid transparent;left:25px}
+.file:hover .thumb{rotate:-4deg}
+.thumb{transition:rotate .16s}
+@media(max-width:580px){#quick{margin-left:10px}#quick::before{left:-6px}#dock button{font-size:10px}}
+@media(max-width:420px){#tools button{padding-inline:5px}#tools button svg{width:12px}}
+@media(max-width:355px){#dock button{font-size:9px}.tile{width:24px;height:24px;border-radius:7px}#panel{padding-inline:6px}}
+[hidden]{display:none!important}
+#head button{gap:4px;padding:4px 6px;flex-shrink:0}
+#head button svg{width:14px}
+#head #running,#head #failure,#head #stop{font-size:11px;font-variant-numeric:tabular-nums}
+#head #running{white-space:nowrap;color:#76efd2;background:#0d2928;min-width:0;flex-shrink:1}
+#running span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#head #failure,#head #stop{background:#351620;color:#ff91a4}
+#head #failure:hover,#head #running:hover,#head #stop:hover{filter:brightness(1.3)}
+#running i{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;box-shadow:0 0 7px #51f8bc75}
+#stop:before{content:"";height:8px;width:8px;border-radius:2px;background:currentColor}
+.recording #compact:before{content:"";width:6px;height:6px;border-radius:50%;background:#ff526e;box-shadow:0 0 8px #ff526e}
+#island.detail{height:252px}
+#details{border-top:1px solid #ffffff20;padding-top:9px}
+#details .row{justify-content:space-between;color:#d0d7e9;font-size:12px}
+#details button,#transfer button{padding:5px 9px;background:#ffffff10;border-radius:9px;font-size:12px}
+#details button:hover,#transfer button:hover{background:#ffffff25}
+#details button[aria-pressed=true]{background:#263d56;color:#9ad3ff}
+#log{padding:14px 5px 0}
+#log b{color:#f1f4fb;font-size:14px}
+#log p{margin:5px 0;font-size:12px;color:#b9c0d3}
+#log progress{display:block;width:100%;height:6px;accent-color:#66e1c4;margin-top:10px}
+#keys{text-align:center;margin:6px auto}
+#keys button{padding:4px;margin:1px;min-width:8%}
+#keys button.down{background:#4083be}
+#island.transfer,#island.open.tray.transfer,#island.open.tray.filtering.transfer{height:127px;width:min(534px,96vw);border-radius:24px;transition:none}
+#island.transfer #panel,#island.transfer #compact{visibility:hidden;pointer-events:none}
+#transfer{position:absolute;inset:0;padding:10px 12px;display:flex;flex-direction:column;justify-content:center;text-align:center}
+#transfer .row{justify-content:center;gap:8px}
+#transfer strong{font-size:13px;font-weight:600}
+#dropTitle{font-size:12px;margin-bottom:9px;color:#96d4ff}
+#zones{display:grid;grid-template-columns:repeat(4,1fr);height:74px;gap:5px}
+#zones div{display:grid;align-content:center;justify-items:center;gap:3px;background:#ffffff0b;border:1px solid transparent;border-radius:14px;font-size:12px}
+#zones svg{width:19px;height:19px;color:var(--accent)}
+#zones small{font-size:10px;color:#acb5c8}
+#zones .target{background:#153561;color:white;border-color:#60b7ff}
+#zones .target small{color:#c4e5ff}
+#transfer p{font-size:12px;color:#bac6e2;margin:5px auto 9px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#transfer .primary{background:#184780;color:#bbdfff}
+#transfer .primary:hover{background:#2260a8}
+#transfer[data-phase=drag] *{pointer-events:none}
+#filters{overflow:auto;scrollbar-width:none}
+#filters button{flex:none}
+@media(max-width:510px){
+  #head button{padding:4px;font-size:10px}
+  #head #running,#head #stop,#head #failure{font-size:10px}
+  #keyboard span,#pin span,#failure svg{display:none}
+  #head{margin:0;gap:4px}
+  #details button,#transfer button{font-size:11px;padding:4px 6px}
+  #zones div{font-size:11px}#zones small{font-size:9px}
+}
+@media(max-width:385px){
+  #head button{padding:3px;gap:2px}
+  #quick{margin-left:6px}#quick::before{left:-4px;height:26px;top:10px}
+  #head #running i{display:none}
+  .tray.recording #running span{display:none}
+  #details .row{gap:2px}
+}
+</style>
+<!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<svg style="display:none"><symbol id="ico-Search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol>
+<symbol id="ico-Clipboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></symbol>
+<symbol id="ico-ScanLine" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M7 12h10"></path></symbol>
+<symbol id="ico-Video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></symbol>
+<symbol id="ico-ShieldCheck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></symbol>
+<symbol id="ico-Terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></symbol>
+<symbol id="ico-PanelsTopLeft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 9h18"></path><path d="M9 21V9"></path></symbol>
+<symbol id="ico-Type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"></path><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"></path><path d="M9 20h6"></path></symbol>
+<symbol id="ico-Image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></symbol>
+<symbol id="ico-Link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></symbol>
+<symbol id="ico-Pipette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12"></path><path d="m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z"></path><path d="m2 22 .414-.414"></path></symbol>
+<symbol id="ico-Layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"></path><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"></path><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"></path></symbol>
+<symbol id="ico-Star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path></symbol>
+<symbol id="ico-ChevronUp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"></path></symbol>
+<symbol id="ico-History" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></symbol>
+<symbol id="ico-ChevronLeft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></symbol>
+<symbol id="ico-ChevronRight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></symbol>
+<symbol id="ico-X" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+
+</svg>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#7161bb"/><stop offset=".6" stop-color="#ffb483"/><stop offset="1" stop-color="#f86f8e"/></linearGradient>
+<symbol id="sunset" viewBox="0 0 150 114" preserveAspectRatio="xMidYMid slice">
+<rect width="150" height="114" fill="url(#sky)"/><circle cx="94" cy="50" r="18" fill="#ffefc5"/>
+<path fill="#b85d99" d="M0 61L37 40 80 65 112 55 150 44V114H0"/>
+<path fill="#66398b" d="M0 50L38 67 57 62 91 80 126 58 150 53V114H0"/>
+<path fill="#352874" d="M0 66Q37 59 80 88L150 66V114H0"/>
+<path fill="#221d4c" d="M0 71Q45 99 84 92T150 79V114H0"/>
+</symbol></defs></svg>
+<header><strong>DevLauncher</strong><time></time></header>
+<svg style="display:none"><symbol id="ico-Folder" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round"><path d="M2 6Q2 4 4 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z"/></symbol></svg>
+<div id="island" class="open">
+<button id="compact" aria-label="展开灵动岛"><i></i></button>
+<div id="panel">
+<div id="head" class="row">
+<button id="running" title="DevLauncher · 发布构建 · 查看运行记录"><i></i><span>DevLauncher</span>执行 2/3</button>
+<button id="failure" title="查看最近 24 小时失败记录"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><circle cx="12" cy="12" r="9"/><path d="M12 6v7m0 2v2"/></svg>失败 1</button>
+<button id="stop" title="停止录屏演示" hidden>00:00</button>
+<button id="keyboard" title="虚拟键盘 ⌥ J" aria-label="虚拟键盘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8"/></svg><span>虚拟键盘</span></button>
+<button id="pin" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10l-2 3v5l4 4H5l4-4V6zM12 15v7"/></svg><span>固定</span></button>
+<button id="handle" title="收起灵动岛" aria-label="收起灵动岛"><svg aria-hidden="true"><use href="#ico-ChevronUp"/></svg></button>
+</div>
+<div id="dock"></div>
+<div id="details" hidden>
+<div class="row"><strong id="detailTitle">工作台</strong>
+<div id="runs" class="row"><button id="current">发布构建</button><button id="failedRun">接口测试</button></div>
+<button id="exitDetail" aria-label="关闭详情">✕</button></div>
+<div id="log"></div><div id="keys" hidden></div>
+</div>
+<div id="shelf" role="region" aria-labelledby="shelfTitle">
+<div id="tools" class="row">
+<strong id="shelfTitle"></strong><small id="total"></small>
+<button id="prev" aria-label="上一页"><svg aria-hidden="true"><use href="#ico-ChevronLeft"/></svg></button>
+<button id="next" aria-label="下一页"><svg aria-hidden="true"><use href="#ico-ChevronRight"/></svg></button>
+<button id="close" aria-label="关闭卡片"><svg aria-hidden="true"><use href="#ico-X"/></svg></button>
+</div>
+<div id="filters" class="row" hidden>
+<button id="all">全部文件</button>
+<button id="created">最近生成</button>
+<button id="used">最近使用</button>
+<button id="temporary">暂存区</button>
+<button id="project">项目资料</button>
+</div>
+<div id="strip"></div>
+</div>
+</div>
+<div id="transfer" hidden>
+<div id="dropArea">
+<div id="dropTitle" role="status"></div>
+<div id="zones">
+<div data-mode="archive" style="--accent:#79c8ff"><svg><use href="#ico-Layers"/></svg>智能归档<small>默认 · 复制分类</small></div>
+<div data-mode="favorite" style="--accent:#ffce64"><svg><use href="#ico-Star"/></svg>常用文件<small>仅保存引用</small></div>
+<div data-mode="project" style="--accent:#94afff"><svg><use href="#ico-Folder"/></svg>项目资料<small>按项目归档</small></div>
+<div data-mode="temporary" style="--accent:#81eac8"><svg><use href="#ico-Clipboard"/></svg>暂存区<small>稍后拖出</small></div>
+</div>
+</div>
+<div id="choose" hidden><strong>选择归档项目</strong><p id="batch"></p>
+<div class="row"><button data-project="DevLauncher">DevLauncher</button><button data-project="移动端">移动端</button><button id="cancel">取消</button></div>
+</div>
+<div id="receipt" hidden><strong id="summary" role="status"></strong><p id="location"></p>
+<div class="row"><button id="undo">撤销</button><button id="library" class="primary">文件库</button><button id="dismiss">关闭</button></div>
+</div>
+</div>
+</div>
+<div role="status" id="toast"></div>
+<script>
+const $ = id => document.getElementById(id)
+const icon = name => '<svg aria-hidden="true"><use href="#ico-'+name+'"/></svg>'
+const island = $('island'), strip = $('strip'), dock = $('dock')
+const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
+const apps = [
+  ['Search','搜索','#78caff','#235bea'],['Clipboard','剪贴板','#59ebef','#0082bd','clips'],
+  ['Folder','文件库','#ffd66e','#e59521','files'],['ScanLine','截图','#ffcf5a','#ed631f'],['Video','录屏','#ff8a9d','#d72b54'],
+  ['ShieldCheck','令牌','#5eecba','#00936b'],['Terminal','命令速查','#ae97ff','#5930c9'],
+  ['PanelsTopLeft','工作台','#84bcff','#425de4'],
+  ['History','最近','#aca1ff','#6551ce','recent'],
+  ['Star','收藏','#ffdb6a','#f39a12','saved']
+]
+const styles = {
+  text:['Type','文本','#6950ac','#362b65'],
+  picture:['Image','图片','#463c89','#352872'],
+  code:['Terminal','命令','#21585e','#122e38'],
+  link:['Link','链接','#2866af','#153672'],
+  color:['Pipette','颜色','#eb8965','#9e3152']
+}
+const entries = [
+  ['text','首屏动画调慢一点，保留最后的回弹。','刚刚'],
+  ['picture','山间落日','2 分钟前','壁纸配色'],
+  ['code','npm run dev','5 分钟前','启动前端'],
+  ['link','swift.org/docs','8 分钟前'],
+  ['color','#FF8967','12 分钟前','珊瑚橙'],
+  ['text','周五交付第一版交互原型','20 分钟前'],
+  ['code','git status --short','32 分钟前']
+].map(([kind,value,age,note])=>({kind,value,age,note,saved:!!note}))
+// Keep creation and usage independent. A preview never changes creation order.
+const start=Date.now()
+const minute=60000
+entries.forEach((item,i)=>item.copied=start-[1,4,6,8,12,20,32][i]*minute)
+const formats={
+  pdf:['#713c53','#382539','#e7454c'],
+  xlsx:['#186653','#143738','#148550'],
+  png:['#494b81','#26243d'],
+  mp4:['#494275','#202447'],
+  txt:['#34659d','#233252','#3675d2']
+}
+const files=[
+  ['交互提案.pdf','项目导出',0,null,'2.6 MB',true],
+  ['发布清单.xlsx','工作台',24000,2,'86 KB',false],
+  ['晚霞截图.png','截图',3,null,'1.2 MB',false],
+  ['动效演示.mp4','录屏',7,5,'14 MB',true],
+  ['会议纪要.txt','下载',76,18,'12 KB',false],
+  ['需求文档.pdf','下载',13900,25,'720 KB',false]
+].map(([value,source,created,used,size,saved])=>({
+  value,source,created:start-created*minute,used:used===null?0:start-used*minute,
+  size,saved,kind:'file',format:value.split('.').pop()
+}))
+const titles={recent:'最近使用',clips:'剪贴板',files:'文件库',saved:'我的收藏'}
+const filters=['all','created','used','temporary','project']
+let filter='all'
+const last=item=>item.copied??Math.max(item.created,item.used)
+function items(view){
+  const all=[...files,...entries].sort((a,b)=>last(b)-last(a))
+  if(view==='saved')return all.filter(e=>e.saved)
+  if(view==='clips')return entries
+  if(view!=='files')return all
+  if(filter==='temporary'||filter==='project')return files.filter(e=>e.mode===filter)
+  if(filter==='used')return files.filter(e=>e.used).sort((a,b)=>b.used-a.used)
+  if(filter==='created'){
+    const since=new Date()
+    since.setHours(0,0,0,0)
+    since.setDate(since.getDate()-6)
+    return files.filter(e=>e.created>=since).sort((a,b)=>b.created-a.created)
+  }
+  return all.filter(e=>e.kind==='file')
+}
+function ago(t){
+  const minutes=Math.floor((Date.now()-t)/minute)
+  return minutes<1?'刚刚':minutes<60?minutes+' 分钟前':minutes<1440?Math.floor(minutes/60)+' 小时前':Math.floor(minutes/1440)+' 天前'
+}
+function fileCaption(item){
+  if(item.mode&&tab==='files'&&filter!=='used')return item.label
+  const byCreation=tab==='files'&&filter==='created'
+  return !byCreation&&item.used>item.created?'已使用 · '+ago(item.used):'新生成 · '+ago(item.created)
+}
+function thumbnail(item){
+  const graphic=!item.imported&&['png','mp4'].includes(item.format)?artwork:
+    '<span class="sheet"></span><strong style="--badge:'+(formats[item.format][2]||'#5178b7')+'">'+(item.ext||item.format.toUpperCase())+'</strong>'
+  return '<span class="thumb" aria-hidden="true">'+graphic+'</span>'
+}
+let tab='dock', leave, enter, dismiss, hovering, dragging=false
+const triggers=new Map()
+function onHover(button,view){
+  // Restoring the dock under a stationary cursor must not open another panel.
+  button.onpointermove=e=>{
+    clearTimeout(hovering)
+    if(e.pointerType!=='mouse'||pinned||dragging||phase||tab===view)return
+    hovering=setTimeout(()=>setView(view),240)
+  }
+  button.onpointerleave=()=>clearTimeout(hovering)
+}
+function bindPanel(button,view){
+  triggers.set(view,button)
+  button.setAttribute('aria-controls','shelf')
+  button.setAttribute('aria-expanded','false')
+  onHover(button,view)
+  button.onclick=()=>setView(view)
+}
+function notify(text){
+  clearTimeout(dismiss)
+  $('toast').textContent=text
+  $('toast').style.top=island.classList.contains('filtering')?'352px':island.classList.contains('tray')?'322px':island.classList.contains('open')?'130px':'48px'
+  dismiss=setTimeout(()=>$('toast').textContent='',1450)
+}
+let pinned=false
+function pin(value){
+  pinned=value
+  $('pin').setAttribute('aria-pressed',value)
+  $('pin').querySelector('span').textContent=value?'已固定':'固定'
+}
+$('pin').onclick=()=>pin(!pinned)
+function setView(view){
+  clearTimeout(hovering)
+  if(view!=='dock')closingShelf=false
+  const tray=Object.hasOwn(titles,view)
+  const detail=['current','failedRun','keyboard'].includes(view)
+  island.classList.toggle('detail',detail)
+  $('details').hidden=!detail
+  if(detail)showDetails(view)
+  if(!tray)pin(false)
+  clearTimeout(enter);enter=null
+  clearTimeout(leave)
+  $('toast').textContent=''
+  island.classList.toggle('open',view!=='compact')
+  island.classList.toggle('tray',tray)
+  tab=view
+  for(const [id,button] of triggers)button.setAttribute('aria-expanded',id===view)
+  island.classList.toggle('filtering',view==='files')
+  $('filters').hidden=view!=='files'
+  if(tray){
+    render()
+    strip.scrollLeft=0
+  }else strip.replaceChildren()
+}
+$('compact').onclick=()=>setView('dock')
+$('handle').onclick=()=>setView('compact')
+// The close button disappears under the pointer. Wait for a real mouse move
+// before deciding whether the user is leaving the dock.
+let closingShelf=false
+function closeShelf(){
+  closingShelf=true
+  const trigger=triggers.get(tab)
+  setView('dock')
+  trigger?.focus({preventScroll:true})
+}
+$('close').onclick=closeShelf
+for(const id of filters)$(id).onclick=()=>{
+  filter=id
+  setView('files')
+}
+document.onkeydown=e=>{
+  if(e.altKey&&e.code==='KeyJ'&&!phase){e.preventDefault();setView('keyboard');return}
+  if(e.key!=='Escape')return
+  if(phase)return endTransfer()
+  if(island.classList.contains('detail'))return setView('dock')
+  if(Object.hasOwn(titles,tab))return closeShelf()
+  setView('compact')
+  $('compact').focus({preventScroll:true})
+}
+let atEdge=false
+document.onpointermove=e=>{
+  if(e.pointerType==='touch'||phase)return
+  if(e.clientY<=2){
+    clearTimeout(enter);enter=null
+    clearTimeout(leave)
+    if(!atEdge&&!island.classList.contains('open'))setView('dock')
+    atEdge=true
+    return
+  }
+  if(atEdge&&!island.contains(e.target))scheduleCollapse(750)
+  atEdge=false
+  const dx=e.clientX-innerWidth/2
+  const near=Math.max(0,1-Math.hypot(Math.max(0,Math.abs(dx)-46),Math.max(0,e.clientY-26))/100)
+  island.style.setProperty('--width',68+near*28+'px')
+  island.style.setProperty('--height',14+near*6+'px')
+  island.style.setProperty('--light',.15+near*.67)
+  island.style.setProperty('--x',Math.min(100,Math.max(0,50+dx))+'%')
+  if(closingShelf){
+    closingShelf=false
+    if(!island.contains(e.target))scheduleCollapse()
+  }
+  if(island.classList.contains('open'))return
+  if(Math.abs(dx)<54&&e.clientY<=33){
+    if(!enter)enter=setTimeout(()=>{enter=null;setView('dock')},180)
+  }else{clearTimeout(enter);enter=null}
+}
+function scheduleCollapse(delay=420){
+  clearTimeout(leave)
+  if(!dragging&&!pinned&&!phase)leave=setTimeout(()=>setView('compact'),delay)
+}
+island.onpointerenter=()=>clearTimeout(leave)
+island.onpointerleave=e=>{
+  clearTimeout(enter);enter=null
+  clearTimeout(hovering)
+  if(e.pointerType==='mouse'&&!closingShelf)scheduleCollapse()
+}
+document.onpointerdown=e=>{if(!phase&&!pinned&&!island.contains(e.target))setView('compact')}
+for(const [name,title,top,bottom,view] of apps){
+  const button=document.createElement('button')
+  if(view==='recent')button.id='quick'
+  if(view==='saved')button.id='fav'
+  button.style.setProperty('--accent',top)
+  const label=name==='Terminal'?'命令<span class="long-label">速查</span>':title
+  button.setAttribute('aria-label',title)
+  button.innerHTML='<span class="tile" style="--t:'+top+';--b:'+bottom+'">'+icon(name)+'</span><span>'+label+'</span>'
+  if(view)bindPanel(button,view)
+  else{
+    onHover(button,'dock')
+    button.onclick=()=>{
+      if(name==='PanelsTopLeft')return setView('current')
+      if(name==='Video')return toggleRecording()
+      if(!pinned)setView('dock')
+      notify(title+' · 仅演示图标动效')
+    }
+  }
+  dock.append(button)
+}
+function magnify(x){
+  const max=innerWidth<400?.10:innerWidth<520?.21:.41
+  for(const button of dock.children){
+    const rect=button.getBoundingClientRect()
+    const d=(rect.x+rect.width/2-x)/rect.width
+    const w=Math.exp(-d*d*.82)
+    const css=button.firstChild.style
+    css.setProperty('--s',1+w*max)
+    css.setProperty('--dy',-w*8+'px')
+    css.setProperty('--dx',d*w*max*19+'px')
+  }
+}
+dock.onpointermove=e=>magnify(e.clientX)
+dock.onpointerleave=()=>magnify(-1000)
+function updatePages(){
+  $('prev').disabled=strip.scrollLeft<=1
+  $('next').disabled=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-2
+}
+strip.onscroll=updatePages
+new ResizeObserver(updatePages).observe(strip)
+for(const [id,dir] of [['prev',-1],['next',1]]){
+  $(id).onclick=()=>strip.scrollBy({left:dir*strip.clientWidth,behavior:motion?'smooth':'instant'})
+}
+const artwork='<svg class="art" aria-hidden="true"><use href="#sunset" width="100%" height="100%"/></svg>'
+function preview(item){
+  if(item.kind!=='file')return notify(item.value)
+  notify([item.value,item.source,item.size].join(' · '))
+  item.used=Date.now()
+  render()
+  if(tab!=='files'||filter!=='created')strip.scrollLeft=0
+}
+function render(){
+  $('shelfTitle').textContent=titles[tab]
+  for(const id of filters)$(id).setAttribute('aria-pressed',id===filter)
+  strip.replaceChildren()
+  const list=items(tab)
+  $('total').textContent=list.length+' 项'
+  if(!list.length){
+    const empty=document.createElement('p')
+    empty.id='empty'
+    empty.textContent=tab==='saved'?'点卡片上的星标即可收藏':filter==='temporary'?'将文件拖到灵动岛，松开到「暂存区」':filter==='project'?'将文件拖到「项目资料」并选择项目':'暂无文件'
+    strip.append(empty)
+  }
+  list.forEach((item,index)=>{
+    const file=item.kind==='file'
+    const [symbol,label,a,z]=file?[null,null,...formats[item.format]]:styles[item.kind]
+    const card=document.createElement('div')
+    card.className='clip '+item.kind+(file?' '+item.format:'')
+    card.style.cssText='--a:'+a+';--z:'+z+';--delay:'+Math.min(index,4)*30+'ms'
+    const use=document.createElement('button')
+    use.className='take'
+    use.innerHTML=(file?thumbnail(item):(item.kind==='picture'?artwork:'')+'<small>'+icon(symbol)+label+'</small>')+'<b></b><em></em>'
+    if(item.kind!=='picture')use.querySelector('b').textContent=item.value
+    use.querySelector('em').textContent=file?fileCaption(item):tab==='saved'?item.note||'已收藏':ago(item.copied)
+    use.title='预览 · '+item.value
+    use.onclick=()=>preview(item)
+    use.draggable=true
+    use.ondragstart=e=>{
+      dragging=true
+      draggedFile=file?item:null
+      e.dataTransfer.setData('text/plain',item.value)
+      e.dataTransfer.effectAllowed='copy'
+    }
+    use.ondragend=()=>{
+      dragging=false
+      draggedFile=null
+      if(phase==='drag')endTransfer()
+      if(!phase&&!pinned&&!island.matches(':hover'))setView('compact')
+    }
+    const star=document.createElement('button')
+    star.className='star'
+    star.innerHTML=icon('Star')
+    function mark(){
+      star.setAttribute('aria-pressed',item.saved)
+      star.title=item.saved?'取消收藏':'加入收藏'
+      star.setAttribute('aria-label',star.title+' · '+item.value)
+    }
+    mark()
+    star.onclick=()=>{
+      item.saved=!item.saved
+      if(tab==='saved')render()
+      else mark()
+      notify(item.saved?'已加入收藏':'已取消收藏')
+    }
+    card.append(use,star)
+    strip.append(card)
+  })
+  requestAnimationFrame(updatePages)
+}
+// The prototype uses local examples for project history and recording state.
+const runs={
+  current:['DevLauncher · 发布构建','执行 2/3 · 前端打包','依赖检查通过，下一步生成安装包。'],
+  failedRun:['移动端 · 接口测试','失败 · 12 分钟前','测试服务未启动，连接超时。']
+}
+for(const [id,view] of Object.entries({running:'current',failure:'failedRun',current:'current',failedRun:'failedRun',keyboard:'keyboard'})){
+  $(id).onclick=()=>setView(view)
+}
+$('exitDetail').onclick=()=>setView('dock')
+function showDetails(view){
+  const keyboard=view==='keyboard'
+  $('runs').hidden=keyboard
+  $('keys').hidden=!keyboard
+  $('log').hidden=keyboard
+  $('detailTitle').textContent=keyboard?'虚拟键盘':'项目状态'
+  if(keyboard)return
+  for(const id of Object.keys(runs))$(id).setAttribute('aria-pressed',view===id)
+  const [title,status,note]=runs[view]
+  $('log').innerHTML='<b>'+title+'</b><p>'+status+' · '+note+'</p>'+
+    (view==='current'?'<progress value="2" max="3" aria-label="构建进度"></progress>':'')
+}
+for(const row of ['QWERTYUIOP','ASDFGHJKL','ZXCVBNM']){
+  const line=document.createElement('div')
+  for(const letter of row){
+    const key=document.createElement('button')
+    key.textContent=letter
+    key.onclick=()=>{
+      key.classList.add('down')
+      $('detailTitle').textContent='虚拟键盘 · '+letter
+      setTimeout(()=>key.classList.remove('down'),180)
+    }
+    line.append(key)
+  }
+  $('keys').append(line)
+}
+let recordingTimer
+function toggleRecording(){
+  const active=island.classList.toggle('recording')
+  $('stop').hidden=!active
+  clearInterval(recordingTimer)
+  if(active){
+    const started=Date.now()
+    $('stop').textContent='00:00'
+    recordingTimer=setInterval(()=>{
+      const seconds=Math.floor((Date.now()-started)/1000)
+      $('stop').textContent=[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':')
+    },1000)
+  }
+  notify(active?'录屏计时演示已开始':'录屏计时演示已停止')
+}
+$('stop').onclick=toggleRecording
+
+// Mirror the file hub extension groups. Use metadata only, in memory.
+const groups=[
+  ['文档','Documents','pdf txt doc docx ppt pptx md rtf pages key odt'],
+  ['表格','Data','xls xlsx csv numbers tsv ods'],
+  ['图片','Images','png jpg jpeg webp heic avif tif gif bmp svg'],
+  ['视频','Videos','mp4 mov mkv avi webm m4v'],
+  ['音频','Audio','mp3 wav aac flac m4a'],
+  ['压缩包','Archives','zip tar gz rar 7z dmg apk pkg jar'],
+  ['代码','Code','rs py c js jsx ts tsx java json yml yaml sql xml html css sh toml go swift']
+]
+const prompts={archive:'松开以智能归档',favorite:'松开以收藏原件',project:'松开后选择项目',temporary:'松开以暂存原件'}
+const modes=Object.keys(prompts)
+const transfer=$('transfer')
+let phase='', draggedFile=null, pending=[], undoBatch=[], destination='archive', timeout, priorPhase=''
+function showTransfer(next){
+  clearTimeout(timeout)
+  clearTimeout(enter);enter=null
+  clearTimeout(leave)
+  clearTimeout(hovering)
+  $('toast').textContent=''
+  phase=next
+  transfer.dataset.phase=next
+  transfer.hidden=!next
+  island.classList.toggle('transfer',!!next)
+  $('dropArea').hidden=next!=='drag'
+  $('choose').hidden=next!=='project'
+  $('receipt').hidden=next!=='result'
+  if(next==='result')timeout=setTimeout(endTransfer,8000)
+}
+function endTransfer(){
+  pending=[]
+  undoBatch=[]
+  showTransfer('')
+  if(!pinned&&!island.matches(':hover')&&tab!=='compact')scheduleCollapse()
+}
+function cancelDrag(){
+  if(phase==='drag')showTransfer(priorPhase)
+}
+function dragMode(e){
+  const rect=island.getBoundingClientRect()
+  const x=e.clientX-rect.left
+  if(rect.width<200||e.clientY<rect.top+34)return 'archive'
+  return modes[Math.min(3,Math.max(0,Math.floor(4*(x-12)/(rect.width-24))))]
+}
+function fileDrag(e){
+  return draggedFile||Array.from(e.dataTransfer.types).includes('Files')
+}
+function track(e){
+  if(!fileDrag(e)||phase==='project')return
+  e.preventDefault()
+  e.dataTransfer.dropEffect='copy'
+  const mode=dragMode(e)
+  if(phase!=='drag'){
+    priorPhase=phase
+    showTransfer('drag')
+  }
+  const count=draggedFile?1:Array.from(e.dataTransfer.items).filter(i=>i.kind==='file').length
+  $('dropTitle').textContent=(count?count+' 个文件 · ':'')+prompts[mode]
+  for(const zone of $('zones').children)zone.classList.toggle('target',zone.dataset.mode===mode)
+}
+island.ondragenter=track
+island.ondragover=track
+island.ondragleave=e=>{
+  if(island.contains(e.relatedTarget))return
+  if(!e.relatedTarget&&island.contains(document.elementFromPoint(e.clientX,e.clientY)))return
+  cancelDrag()
+}
+// Avoid navigating away if the user releases a file outside the island.
+for(const name of ['dragover','drop']){
+  document.addEventListener(name,e=>{
+    if(!fileDrag(e))return
+    e.preventDefault()
+    if(!island.contains(e.target))cancelDrag()
+  })
+}
+island.ondrop=e=>{
+  if(!fileDrag(e))return
+  e.preventDefault()
+  if(phase==='project')return
+  const mode=dragMode(e)
+  pending=draggedFile?[{name:draggedFile.value,size:draggedFile.size}]:
+    Array.from(e.dataTransfer.files,f=>({name:f.name,size:f.size<1024?f.size+' B':Math.ceil(f.size/1024)+' KB'}))
+  if(!pending.length){cancelDrag();notify('请选择本机文件');return}
+  if(mode==='project'){
+    $('batch').textContent=pending.map(f=>f.name).join('、')
+    showTransfer('project')
+  }else importBatch(mode)
+}
+function importBatch(mode,project){
+  const now=new Date()
+  const root='Archive/'+now.getFullYear()+'/'+String(now.getMonth()+1).padStart(2,'0')
+  destination=mode
+  undoBatch=pending.map(({name,size})=>{
+    const suffix=name.lastIndexOf('.')>0?name.split('.').pop().toLowerCase():''
+    const [category,folder]=groups.find(g=>g[2].split(' ').includes(suffix))||['其他','Others']
+    const source=mode==='favorite'?'常用文件':mode==='temporary'?'暂存区':
+      (project?'Projects/'+project:root)+'/'+folder
+    const label=(project||({archive:'智能归档',favorite:'常用文件',temporary:'暂存区'})[mode])+' · '+category
+    const ext=/^[a-z0-9]{1,5}$/.test(suffix)?suffix.toUpperCase():'FILE'
+    const format=Object.hasOwn(formats,suffix)?suffix:'txt'
+    return {kind:'file',mode,value:name,size,format,ext,source,label,category,imported:true,
+      created:now.getTime(),used:0,saved:mode==='favorite'}
+  })
+  pending=[]
+  files.unshift(...undoBatch)
+  if(Object.hasOwn(titles,tab))render()
+  const summary=[...new Set(undoBatch.map(f=>f.category))].join('、')
+  $('summary').textContent='模拟收录 '+undoBatch.length+' 个文件 · '+summary
+  $('location').textContent=[...new Set(undoBatch.map(f=>f.source))].join(' · ')
+  $('location').title=$('location').textContent
+  $('undo').hidden=false
+  showTransfer('result')
+}
+for(const button of $('choose').querySelectorAll('[data-project]')){
+  button.onclick=()=>importBatch('project',button.dataset.project)
+}
+$('cancel').onclick=$('dismiss').onclick=endTransfer
+$('undo').onclick=()=>{
+  for(const f of undoBatch){
+    const index=files.indexOf(f)
+    if(index>=0)files.splice(index,1)
+  }
+  if(Object.hasOwn(titles,tab))render()
+  endTransfer()
+  notify('已撤销收录')
+}
+$('library').onclick=()=>{
+  endTransfer()
+  filter=['temporary','project'].includes(destination)?destination:'all'
+  setView(destination==='favorite'?'saved':'files')
+}
+
+document.querySelector('time').textContent=new Date().toTimeString().slice(0,5)
+</script></html>

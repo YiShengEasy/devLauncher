@@ -454,6 +454,10 @@ export function RemoteDeskApp() {
     const unlisten = win.listen("tauri://window-close-requested", () => {
       win.hide();
     });
+    const unlistenQuick = win.listen("desktop-quick-settings", () => {
+      setTab("host");
+      window.dispatchEvent(new Event("rd-refresh"));
+    });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && !isSelectPopupTarget(e.target)) win.hide();
@@ -462,6 +466,7 @@ export function RemoteDeskApp() {
     return () => {
       window.removeEventListener("keydown", onKey);
       unlisten.then(f => f());
+      unlistenQuick.then(f => f());
     };
   }, []);
 

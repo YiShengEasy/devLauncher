@@ -97,7 +97,7 @@ export function answer({ prompt, method, params }, body) {
   return { decision }
 }
 
-export function userInput({ text = '', files = [] }) {
+export function userInput({ text = '', files = [] }, { imagesOnly = false } = {}) {
   check(typeof text === 'string' && text.length <= 64000, '消息过长')
   check(Array.isArray(files) && files.length <= 10, '一次最多上传 10 个附件')
   check(text.trim() || files.length, '消息不能为空')
@@ -112,6 +112,8 @@ export function userInput({ text = '', files = [] }) {
     const name = basename(f.name).replace(/[^\p{Letter}\p{Number}_.-]/gu, '_').slice(-72)
     return { name, bytes, image: /^image\/(png|jpeg|webp|gif)$/i.test(m[1]) ? f.data : null }
   })
+  // Temporary file paths can expire before a desktop writer drains its queue.
+  if (imagesOnly) check(decoded.every(f => f.image), '排队时仅支持 PNG、JPEG、WebP 和 GIF 图片。', 409)
   const input = []
   let folder
   for (const [i, f] of decoded.entries()) {

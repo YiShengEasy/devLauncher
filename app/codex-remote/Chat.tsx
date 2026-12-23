@@ -1,24 +1,17 @@
+import { QuestionNav } from "./QuestionNav";
 import { t as tr } from "./locale";
 import { useControls } from "./controls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, FileDiff, Paperclip, Square, Timer, X } from "lucide-react";
-import { api as webApi, inQueue, issue, queuePrefix, ThreadUnavailable, Unpaired, workBuddyLogin, type HistoryPage, type HistoryUpdate, type Item, type SendReceipt, type Snapshot } from "./api";
+import { api as webApi, HistoryWatchLimit, inQueue, issue, queuePrefix, ThreadUnavailable, Unpaired, workBuddyLogin, type HistoryPage, type HistoryUpdate, type Item, type SendReceipt, type Snapshot } from "./api";
 import { Empty, Notice, StatusLabel } from "./common";
 import { MessageList, RequestCard } from "./Messages";
 import { ReplyTiming, useReplyTiming, type ReceivedPage } from "./ReplyTiming";
 import { ReplyProgress, type ReplyPhase } from "./ReplyProgress";
-
-type PickerProps = Pick<React.ComponentProps<"select">, "aria-label" | "children" | "disabled" | "value"> & {
-  value: string;
-  onValueChange: (value: string) => void;
-};
-
-// Touch devices use the system picker. The desktop host supplies its shared dropdown.
-function NativePicker({ onValueChange, ...props }: PickerProps) {
-  return <select {...props} onChange={event => onValueChange(event.target.value)} />;
-}
+import { MobilePicker, type PickerProps } from "./MobilePicker";
 
 type ChatProps = {
+  drafts?: Map<string, { message: string; files: File[] }>;
   quota?: React.ReactNode;
   connection?: React.ReactNode;
   uploadButton?: React.ReactNode;
@@ -39,8 +32,11 @@ function encode(file: File): Promise<{name: string; data: string}> {
   });
 }
 
+const imageTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const isChatImage = (file: File) => imageTypes.includes(file.type.toLowerCase());
+
 const efforts: Record<string, string> = {
-  none: tr("关闭", "Close"), minimal: tr("极低", "Minimal"), low: tr("低", "Low"), medium: tr("中", "Medium"), high: tr("高", "High"), xhigh: tr("极高", "Extra high"),
+  none: tr("关闭推理", "Off"), minimal: tr("极低", "Minimal"), low: tr("低", "Low"), medium: tr("中", "Medium"), high: tr("高", "High"), xhigh: tr("极高", "Extra high"),
 };
 
 function merge(older: Item[], newer: Item[]) {
@@ -70,9 +66,9 @@ function reconcile(outgoing: Outgoing[], items: Item[]) {
   });
 }
 
-export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, exit, refresh, created, back, quota, connection, uploadButton,
-  Picker = NativePicker, request: api = webApi, confirmAction = message => window.confirm(message) }: ChatProps) {
-  const { Action, Draft } = useControls();
+export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, exit, refresh, created, back, quota, connection, uploadButton, drafts,
+  Picker = MobilePicker, request: api = webApi, confirmAction = message => window.confirm(message) }: ChatProps) {
+  const { Action, Draft, mobileChat } = useControls();
   const [page, setPage] = useState<ReceivedPage>();
   const [historyError, setHistoryError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
@@ -86,8 +82,14 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
   const [diff, setDiff] = useState(false);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
-  const [message, setMessage] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const draftId = threadId || "new:" + cwd;
+  const [message, setMessage] = useState(() => drafts?.get(draftId)?.message ?? "");
+  const [files, setFiles] = useState<File[]>(() => drafts?.get(draftId)?.files ?? []);
+  useLayoutEffect(() => {
+    if (!drafts) return;
+    if (message || files.length) drafts.set(draftId, { message, files });
+    else drafts.delete(draftId);
+  }, [draftId, message, files, drafts]);
   const [away, setAway] = useState(false);
   const [resolved, setResolved] = useState<string[]>([]);
   const filePicker = useRef<HTMLInputElement>(null);
@@ -97,6 +99,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
   const scrollOffset = useRef<number | null>(null);
   const follow = useRef(true);
   const fetching = useRef<{ controller: AbortController; watching: boolean } | null>(null);
+  const resumeWatchAt = useRef(0);
   const epoch = useRef(refreshEpoch);
   const pending = useRef(false);
   const submitting = useRef(false);
@@ -116,8 +119,8 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
   const project = state.projects.find(p => p.cwd === (thread?.projectCwd ?? cwd));
   const prompts = guest ? [] : state.requests.filter(p => p.threadId === threadId && !resolved.includes(p.id));
   const running = thread?.status === "active" || thread?.status === "waiting" || !!thread?.turnId;
-  const otherGuestReply = guest && state.threads.some(t =>
-    t.id !== threadId && (t.status === "active" || t.status === "waiting" || !!t.turnId));
+  const otherGuestReply = guest && (!!state.threadPage?.busy.some(t => t.id !== threadId) || state.threads.some(t =>
+    t.id !== threadId && (t.status === "active" || t.status === "waiting" || !!t.turnId)));
   const queue = !textOnly && thread?.control === "queue";
   const queued = outgoing.some(post => post.queueId) || !!page?.items.some(inQueue);
   // The native writer can dequeue before it publishes the new turn. Allow a
@@ -136,21 +139,35 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
   const view = state.readOnly || thread?.control === "view" || (!!workBuddyWarning && !thread?.turnId);
   const fixed = running || queue;
   const customModel = !!(model || effort);
-  const hasInput = queue ? !files.length && !customModel && !!message.trim() : !!message.trim() || files.length > 0;
+  const imagesOnly = files.every(isChatImage);
+  const canQueue = imagesOnly && !customModel;
+  const hasInput = (!queue || canQueue) && (!!message.trim() || files.length > 0);
   const loading = !!threadId && !page;
   const blocked = busy || !!error || loading || !!historyError;
   const direct = thread?.control === "direct";
-  const modelId = model || page?.model || "";
-  const chosen = state.models.find(m => m.id === modelId);
+  const inherited = state.models.find(m => m.id === page?.model);
+  const chosen = model ? state.models.find(m => m.id === model) : inherited;
+  // Before the gateway reports the default model, only offer compatible levels.
+  const levels = chosen?.efforts ?? state.models[0]?.efforts.filter(level =>
+    state.models.every(m => m.efforts.includes(level))) ?? [];
+  const currentEffort = !model || model === page?.model ? page?.effort : undefined;
+  const modelOptions = state.models.map(m => ({ value: m.id, label: m.name }));
+  if (!inherited) modelOptions.unshift({ value: "", label: page?.model || tr("默认模型", "Default") });
+  const effortOptions = levels.map(level => ({ value: level, label: efforts[level] || level }));
+  const inheritedEffort = currentEffort && levels.includes(currentEffort) ? currentEffort : "";
+  if (!inheritedEffort) effortOptions.unshift({
+    value: "", label: currentEffort ? efforts[currentEffort] || currentEffort : tr("默认强度", "Default effort"),
+  });
   const items = useMemo(() => guest ? page?.items.filter(item => ["user", "assistant", "error"].includes(item.kind))
     : diff ? page?.items.filter(item => item.kind === "file") : page?.items, [guest, diff, page]);
   // Tie a write to the exact history shown here, never a newer dashboard snapshot.
   const writeVersion = page?.thread.writeVersion;
-  const canSend = !view && !blocked && !otherGuestReply && hasInput && !(running && (textOnly || (direct && !thread?.turnId))) &&
+  const waiting = thread?.status === "waiting" || prompts.length > 0;
+  const canSend = !waiting && !view && !blocked && !otherGuestReply && hasInput && !(running && (textOnly || (direct && !thread?.turnId))) &&
     (!workbuddy || (direct && !!writeVersion && !outgoing.length));
   const activity = running && !prompts.length && thread?.status !== "waiting";
   const phase: ReplyPhase | undefined =
-    diff || error || historyError || prompts.length ? undefined :
+    diff || error || historyError || waiting ? undefined :
     sending ? "sending" :
     queued ? (thread?.status === "interrupted" ? "paused" : "queued") :
     workbuddy && activity && thread?.turnId ? "replying" :
@@ -181,6 +198,10 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
       pending.current = true;
       return;
     }
+    // A proxy can keep a cancelled wait alive until its 1.2s deadline.
+    if (fetching.current?.watching) {
+      resumeWatchAt.current = Math.max(resumeWatchAt.current, performance.now() + 1500);
+    }
     fetching.current?.controller.abort();
     pending.current = false;
     const request = { controller: new AbortController(), watching: !!watch };
@@ -189,8 +210,15 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
     const { signal } = request.controller;
     const deadline = watch ? window.setTimeout(() => request.controller.abort(), 5000) : undefined;
     try {
-      const path = watch?.revision ? url + "&after=" + encodeURIComponent(watch.revision) : url;
-      const data = await api<HistoryUpdate>(path, undefined, state.identity, signal);
+      const after = performance.now() >= resumeWatchAt.current ? watch?.revision : undefined;
+      const path = after ? url + "&after=" + encodeURIComponent(after) : url;
+      const data = await api<HistoryUpdate>(path, undefined, state.identity, signal).catch(error => {
+        // Other tabs can occupy all the wait slots. Keep reading snapshots
+        // until a later probe succeeds, without replaying any writes.
+        if (!after || !(error instanceof HistoryWatchLimit) || signal.aborted) throw error;
+        resumeWatchAt.current = performance.now() + 15000;
+        return api<HistoryPage>(url, undefined, state.identity, signal);
+      });
       if (mounted.current && !signal.aborted && !("unchanged" in data)) {
         const receivedAt = performance.now();
         if (data.thread.id !== threadId) throw Error(tr("会话已变化，请刷新后重试", "Session changed. Refresh and try again."));
@@ -257,7 +285,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         if (closed || document.hidden) return;
         await latest(false, page);
         schedule();
-      }, page.revision ? 240 : 1200);
+      }, page.revision && performance.now() >= resumeWatchAt.current ? 240 : 1200);
     };
     const pause = () => {
       window.clearTimeout(timer);
@@ -345,11 +373,11 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         } : {
           ...(threadId ? { threadId } : { cwd }),
           ...(queue ? { queue: true } : {}),
-          ...(threadId && !fixed && !files.length && !customModel ? { queueIfLocked: true } : {}),
+          ...(threadId && !fixed && canQueue ? { queueIfLocked: true } : {}),
           ...(!fixed ? { model: model || undefined, effort: effort || undefined } : {}),
           ...(direct && running ? { turnId: thread?.turnId } : {}),
           text: post.text,
-          files: !queue && files.length ? await Promise.all(files.map(encode)) : undefined,
+          files: files.length ? await Promise.all(files.map(encode)) : undefined,
         }, state.identity);
         if (!mounted.current) return;
         if (!result.threadId || threadId && result.threadId !== threadId) throw Error(tr("请刷新确认发送结果", "Refresh to confirm delivery"));
@@ -359,6 +387,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
           ? { ...post, userMessageId: result.userMessageId, queueId: result.queueId } : item));
         setMessage("");
         setFiles([]);
+        drafts?.delete(draftId);
         if (!threadId) {
           setModel("");
           setEffort("");
@@ -374,10 +403,12 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
     });
   }
 
-  function addFiles(list: FileList | null) {
-    if (!list) return;
+  function addFiles(list: FileList | File[] | null) {
+    if (!list?.length) return;
     const next = [...files, ...list];
-    if (next.length > 10) {
+    if (queue && !Array.from(list).every(isChatImage)) {
+      setProblem(tr("排队时仅支持 PNG、JPEG、WebP 和 GIF 图片。", "Only PNG, JPEG, WebP and GIF images can be queued."));
+    } else if (next.length > 10) {
       setProblem(tr("最多添加 10 个附件", "Up to 10 attachments"));
     } else if (next.reduce((sum, file) => sum + file.size, 0) > 8 * 1024 * 1024) {
       setProblem(tr("单次附件总大小不能超过 8 MB", "Attachments must total 8 MB or less"));
@@ -399,6 +430,9 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         {connection ? <div className="spread">{title}{connection}</div> : title}
         <span className="meta">
           {thread && <StatusLabel status={thread.status} />}
+          {!textOnly && running && thread?.progress && <span role="status" style={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+            {tr("步骤", "Steps")} {thread.progress.done}/{thread.progress.total}
+          </span>}
           <span className="truncate">{workbuddy && "WorkBuddy · "}{guest ? tr("游客模式", "Guest mode") : project?.name || thread?.cwd || cwd}</span>
           {quota}
         </span>
@@ -412,6 +446,8 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
     {timing && showTiming && <ReplyTiming timing={timing} />}
     {(error || historyError) && <div className="spread warning"><Notice text={error || historyError} />
       <Action intent="default" className="secondary" onClick={refresh}>{tr("重试", "Retry")}</Action></div>}
+    {mobileChat && !diff && <QuestionNav feed={feed} items={items} outgoing={outgoing}
+      older={!guest && page?.nextCursor ? more : undefined} loading={loadingMore} />}
     <div className="chat-main">
       <main className="scroll messages" ref={feed} onScroll={trackScroll} onClick={e => {
         // Opening a long command changes the distance to the bottom without
@@ -441,8 +477,17 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
     {problem && <Notice text={problem} dismiss={() => setProblem("")} />}
     {view ? <p className="readonly">{state.readOnly ? tr("此设备仅可查看", "Read-only device") :
       workBuddyWarning || (workbuddy && !running ? tr("此会话暂时只可查看", "Temporarily read-only") : tr("此会话由电脑端控制，请在电脑上操作", "This session is controlled from the computer."))}</p> :
-      <form className="composer" onSubmit={e => { e.preventDefault(); send(); }}>
-        {queue && !phase && <small className="queue-note">{running ? tr("电脑正在执行任务，新消息将在本轮结束后处理。", "New messages will be handled after the current task.") :
+      <form className="composer" onSubmit={e => { e.preventDefault(); send(); }} onPaste={e => {
+        if (textOnly || busy) return;
+        const images = Array.from(e.clipboardData.files).filter(file => file.type.startsWith("image/"));
+        if (!images.length) return;
+        e.preventDefault();
+        addFiles(images);
+      }}>
+        {waiting && <small className="queue-note">{prompts.length
+          ? tr("请先在上方卡片中回复。", "Respond in the card above first.")
+          : tr("Codex 正在等待回复，请先在电脑端处理。", "Codex is waiting for your response on the computer.")}</small>}
+        {queue && !waiting && !phase && <small className="queue-note">{running ? tr("电脑正在执行任务，新消息将在本轮结束后处理。", "New messages will be handled after the current task.") :
           tr("电脑已打开此会话，消息将排队发送。", "Session open on desktop. Messages will be queued.")}</small>}
         {queue && customModel && <Action type="button" className="more" onClick={() => {
           setModel(""); setEffort("");
@@ -450,7 +495,7 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         {!textOnly && direct && running && thread?.turnId &&
           <small>{tr("实时共享 · 手机和 DevLauncher「共享会话」都可追加指令或停止。", "Shared live. Add instructions or stop on mobile or desktop.")}</small>}
         {!textOnly && direct && running && !thread?.turnId && <small>{tr("等待电脑同步当前任务，暂时无法追加指令。", "Waiting for desktop sync before accepting instructions.")}</small>}
-        {files.length > 0 && <small>{queue ? tr("排队仅支持文字。请移除附件或等电脑释放会话。", "Only text can be queued. Remove attachments or wait for desktop release.") : tr("临时附件在电脑上保留约 1 小时。", "Temporary files stay on your computer for about an hour.")}</small>}
+        {!imagesOnly && <small>{queue ? tr("移除非图片附件后即可排队发送。", "Remove non-image attachments to queue this message.") : tr("临时附件在电脑上保留约 1 小时。", "Temporary files stay on your computer for about an hour.")}</small>}
         {files.length > 0 && <div className="files">{files.map((file, i) =>
           <Action key={i} type="button" disabled={busy} onClick={() => setFiles(files.filter((_, j) => i !== j))}>
             <span className="truncate">{file.name}</span><X size={15} />
@@ -463,22 +508,22 @@ export function Chat({ state, cwd, threadId, revision, refreshEpoch = 0, error, 
         <div className="toolbar">
           {guest && <span className="guest-compose">{otherGuestReply ? tr("另一条对话正在回复", "Another chat is active") : tr("仅支持文字", "Text only")}</span>}
           {workbuddy && <small className="queue-note wb-hint">{tr("仅文字续聊，无法读写文件或运行命令", "Text only. Files and commands unavailable.")}<br />{tr("请勿在两端同时发送，重开桌面对话可查看回复", "Send from one device at a time. Reopen desktop chat to see replies.")}</small>}
-          {!textOnly && !queue && <>
-            <input ref={filePicker} type="file" multiple hidden onChange={e => {
+          {!textOnly && <>
+            <input ref={filePicker} type="file" multiple hidden accept={queue ? imageTypes.join(",") : undefined} onChange={e => {
               addFiles(e.target.files); e.target.value = "";
             }} />
             <Action type="button" className="icon" aria-label={tr("添加附件", "Attach")} disabled={busy}
               onClick={() => filePicker.current?.click()}><Paperclip size={20} /></Action>
           </>}
           {!textOnly && !fixed && <>
-            <Picker aria-label={tr("模型", "Model")} disabled={busy} value={model} onValueChange={value => { setModel(value); setEffort(""); }}>
-              <option value="">{page?.model || tr("默认模型", "Default")}</option>
-              {state.models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </Picker>
-            <Picker aria-label={tr("推理强度", "Reasoning effort")} disabled={busy || !chosen?.efforts.length} value={effort} onValueChange={setEffort}>
-              <option value="">{!model && page?.effort ? efforts[page.effort] || page.effort : tr("强度", "Effort")}</option>
-              {chosen?.efforts.map(level => <option key={level} value={level}>{efforts[level] || level}</option>)}
-            </Picker>
+            <Picker aria-label={tr("模型", "Model")} options={modelOptions} disabled={busy || modelOptions.length < 2}
+              value={model || inherited?.id || ""} onValueChange={value => {
+                setModel(value === inherited?.id ? "" : value);
+                setEffort("");
+              }} />
+            <Picker aria-label={tr("推理强度", "Reasoning effort")} options={effortOptions}
+              disabled={busy || effortOptions.length < 2} value={effort || inheritedEffort}
+              onValueChange={value => setEffort(value === currentEffort ? "" : value)} />
           </>}
           {direct && thread?.turnId && <Action type="button" intent="danger" disabled={blocked} className="icon danger stop"
             aria-label={textOnly ? tr("停止回复", "Stop reply") : tr("停止任务", "Stop task")} onClick={async () => {

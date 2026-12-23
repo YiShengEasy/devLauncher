@@ -51,6 +51,18 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
     setEntries(result.entries); setTruncated(result.truncated); setDirectory(path);
     return result.entries;
   };
+  const compare = (backup: Backup) => request(async () => {
+    if (!loaded) return;
+    const rows = await invoke<string[]>("operations_env_changes", {
+      projectId: project.id, file: loaded.path, expectedRoot: loaded.root,
+      expectedHash: loaded.contentHash, backupId: backup.id,
+    });
+    const label = new Date(Number(backup.id.split("-")[0])).toLocaleString();
+    setNotice(label + " · " + (rows.length
+      ? tr("备份 → 当前（+ 新增，− 删除，~ 修改）","Backup → Current (+ added, − removed, ~ changed)") + " " +
+        rows.slice(0,12).join(" · ") + (rows.length > 12 ? tr(` …共 ${rows.length} 项`,` …${rows.length} total`) : "")
+      : tr("未发现变量变更","No variable changes found")));
+  });
   const load = async (path: string, expectedRoot?: string) => {
     const content = await invoke<Content>("operations_config_read", { projectId: project.id, file: path });
     if (expectedRoot && (content.root !== expectedRoot || content.path !== path)) {
@@ -118,7 +130,9 @@ export function ProjectFiles({ project, preview, initialFile, onDirectory, onClo
     </nav><section aria-label={tr("配置内容", "Config content")}>{loaded ? <><div className="ops-files-toolbar"><strong>{loaded.path}</strong><Button disabled={busy} onClick={() => void (async () => { if (editing) { if (await allowed()) { setDraft(loaded.content); setEditing(false); } } else setEditing(true); })()}>{editing ? tr("取消编辑", "Cancel edit") : tr("编辑原文", "Edit original")}</Button><Button variant="primary" disabled={!dirty || busy} onClick={() => void save()}><Save size={16} />{tr("保存", "Save")}</Button><Button title={tr("重新读取文件", "Reload file")} aria-label={tr("重新读取文件", "Reload file")} disabled={busy} onClick={() => void (async () => { if (await allowed()) await request(() => load(loaded.path)); })()}><RefreshCw size={16} /></Button></div>
       {loaded.sensitiveCount > 0 && <p className="ops-muted">{editing ? tr("正在编辑含敏感字段的原文", "Editing sensitive values") : tr(`已遮罩 ${loaded.sensitiveCount} 个可能的敏感字段`, `${loaded.sensitiveCount} sensitive fields masked`)}</p>}
       {editing ? <TextArea aria-label={tr("配置文件原文", "Original config")} spellCheck={false} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} /> : <pre>{loaded.maskedContent}</pre>}
-      <details><summary><History size={15} />{tr("备份版本（", "Backups (")}{backups.length}）</summary>{backups.map((backup) => <div className="ops-backup" key={backup.id}><span>{new Date(Number(backup.id.split("-")[0])).toLocaleString()} · {backup.size} B</span><Button disabled={busy} onClick={() => void save(backup)}>{tr("恢复", "Restore")}</Button></div>)}</details></> : <div className="ops-empty">{tr("选择配置文件", "Select config")}</div>}</section></div>
+      <details><summary><History size={15} />{tr("备份版本（", "Backups (")}{backups.length}）</summary>{backups.map((backup) => <div className="ops-backup" key={backup.id}><span>{new Date(Number(backup.id.split("-")[0])).toLocaleString()} · {backup.size} B</span>
+        {/(^|\/)\.env(\.|$)/.test(loaded.path) && <Button disabled={busy || dirty} onClick={()=>void compare(backup)}>{tr("对比变量","Compare keys")}</Button>}
+        <Button disabled={busy} onClick={() => void save(backup)}>{tr("恢复", "Restore")}</Button></div>)}</details></> : <div className="ops-empty">{tr("选择配置文件", "Select config")}</div>}</section></div>
     {dialog}
   </div>;
 }

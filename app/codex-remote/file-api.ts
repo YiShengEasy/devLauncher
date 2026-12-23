@@ -1,10 +1,10 @@
 import { t as tr } from "./locale";
-import { api } from "./api";
-import { remoteFetch } from "./transport";
+import { api, readResponse } from "./api";
+import { remoteFetch, uploadLink } from "./transport";
 
 export type FileItem = {
   ref: string; name: string; kind: string; size: number; modified: number;
-  project?: string; folder?: boolean; inbox?: boolean;
+  project?: string; folder?: boolean; inbox?: boolean; receipt?: boolean;
 };
 type Filters = {
   view: "recent" | "favorite" | "temporary" | "archive" | "folders";
@@ -127,17 +127,25 @@ export async function downloadFiles(identity: string, items: FileItem[], signal:
 export async function uploadFile(identity: string, file: File, signal: AbortSignal, progress: Progress, temporary = false) {
   if (file.size > 256 * mib) throw Error(tr("单个文件最多上传 256 MB", "256 MB per file maximum"));
   let token: string | undefined, offset = 0;
+  type Receipt = { token?: string; offset: number; done: boolean; name?: string };
   try {
     for (;;) {
       signal.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, offset + chunk).arrayBuffer());
-      let raw = "";
-      for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
       signal.throwIfAborted();
-      // Finish a submitted part before cancelling so the server can remove it
-      // by its receipt. Never replay an upload on a route change.
-      const receipt = await api<{ token?: string; offset: number; done: boolean; name?: string }>("upload",
-        { name: file.name, size: file.size, offset, token, data: btoa(raw), ...(temporary && { temporary }) }, identity);
+      const metadata = { name: file.name, size: file.size, offset, token, ...(temporary && { temporary }) };
+      // Select a route only between confirmed parts. Never replay an
+      // ambiguous write, even if a faster route becomes available.
+      const link = uploadLink(identity);
+      let receipt: Receipt;
+      if (link) {
+        const response = await link.request("upload", { metadata, bytes }, AbortSignal.timeout(45000));
+        receipt = await readResponse<Receipt>(response, "upload", true);
+      } else {
+        let raw = "";
+        for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        receipt = await api<Receipt>("upload", { ...metadata, data: btoa(raw) }, identity);
+      }
       token = receipt.done ? undefined : receipt.token;
       offset += bytes.length;
       if (receipt.offset !== offset || receipt.done !== (offset === file.size) || (!receipt.done && !token)) {

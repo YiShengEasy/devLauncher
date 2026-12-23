@@ -88,11 +88,11 @@ function duration(ms?: number) {
 
 export function ReplyTiming({ timing: t }: { timing: Timing }) {
   return <section className="reply-timing" aria-label={tr("最近一次发送耗时", "Last message timing")}>
-    <small>{tr("从点击发送起累计", "Since tapping send")}{t.background && tr(" · 曾切到后台，未计上屏", " · Backgrounded. Render time excluded.")}</small>
+    <small>{tr("从点击发送起累计", "Time since sending")}{t.background && tr(" · 曾切到后台，未计上屏", " · Render time unavailable while the tab was hidden.")}</small>
     <dl>
-      <div><dt>{t.queued ? tr("排队确认", "Queue ack") : tr("发送确认", "Send ack")}</dt><dd>{duration(t.confirmed)}</dd></div>
-      <div><dt>{tr("读到提问", "Prompt read")}</dt><dd>{duration(t.question)}</dd></div>
-      <div><dt>{tr("收到首段", "First chunk")}</dt><dd>{duration(t.received)}</dd></div>
+      <div><dt>{t.queued ? tr("排队确认", "Queued") : tr("发送确认", "Sent")}</dt><dd>{duration(t.confirmed)}</dd></div>
+      <div><dt>{tr("读到提问", "Prompt synced")}</dt><dd>{duration(t.question)}</dd></div>
+      <div><dt>{tr("收到首段", "Reply started")}</dt><dd>{duration(t.received)}</dd></div>
       <div><dt>{tr("首段上屏（约）", "First render (est.)")}</dt><dd>{duration(t.visible)}</dd></div>
     </dl>
     {t.serverMs != null && <small>{tr("发送确认中，Mac 处理用时", "Mac processing time")} {duration(t.serverMs)}</small>}

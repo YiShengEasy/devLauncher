@@ -1,11 +1,16 @@
 mod actions;
 pub mod builtins;
 mod cloud_sync;
+mod codex_activity;
 mod codex_remote;
 pub mod config;
 mod desktop_entries;
 mod entries;
 mod environment;
+mod file_actions;
+mod file_batch;
+mod file_media;
+mod file_video;
 mod filehub;
 mod global_shortcuts;
 mod island;
@@ -133,6 +138,11 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).is_some_and(|v| v == "--native-phone-agent") {
+        codex_remote::native::agent();
+        return;
+    }
+    #[cfg(target_os = "macos")]
     operations::local::dispatch();
     let mut context = tauri::generate_context!();
     // A chat-only client can coexist with a running launcher (and its terminals).
@@ -239,6 +249,8 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             codex_remote::codex_remote_control,
+            #[cfg(target_os = "macos")]
+            codex_remote::quick::desktop_quick_control,
             codex_remote::codex_lan_acceleration,
             codex_remote::codex_shared_request,
             builtins::codexremote::show_codexshared_window,
@@ -267,12 +279,15 @@ pub fn run() {
             plugin_manager::uninstall_plugin,
             plugin_manager::get_plugin_entry_url,
             plugin_manager::get_plugin_entry_content,
+            plugin_manager::open_api_draft,
+            plugin_manager::open_video_file,
             plugin_manager::open_plugin_window,
             video_tools::probe_video,
             video_tools::sample_video_frames,
             video_tools::cancel_video_frame_sampler,
             video_tools::open_video_tool_path,
             actions::execute_action,
+            actions::execute_keyboard_file,
             workflow::validate_workflow,
             workflow::discover_workflow_config_files,
             workflow::run_workflow,
@@ -285,10 +300,13 @@ pub fn run() {
             workflow_capabilities::list_workflow_capabilities,
             operations::show_operations_window,
             operations::take_operations_navigation,
+            operations::operations_search_project,
+            operations::operations_search_launch,
             operations::operations_project_history,
             operations::operations_recent_failures,
             operations::operations_recent_projects,
             operations::operations_island_activity,
+            operations::operations_island_favorites,
             operations::operations_load,
             operations::operations_save,
             operations::operations_start,
@@ -342,6 +360,7 @@ pub fn run() {
             operations::files::operations_config_read,
             operations::files::operations_config_save,
             operations::files::operations_config_backups,
+            operations::files::operations_env_changes,
             operations::files::operations_config_restore,
             main_window_control::control_main_window,
             actions::save_ssh_password,
@@ -353,7 +372,10 @@ pub fn run() {
             builtins::clipboard::set_clipboard_text,
             builtins::clipboard::set_clipboard_image,
             builtins::clipboard::copy_clipboard_files,
+            builtins::clipboard::island_drag_clipboard_files,
             builtins::clipboard::search_clipboard_entries,
+            builtins::clipboard::clipboard_action_text,
+            builtins::clipboard::copy_clipboard_image_text,
             builtins::clipboard::copy_clipboard_entry,
             builtins::clipboard::clear_clipboard_history,
             builtins::clipboard::toggle_clipboard_window,
@@ -367,8 +389,11 @@ pub fn run() {
             builtins::clipboard::save_clipboard_markdown,
             builtins::json::toggle_json_helper_window,
             builtins::totp::toggle_totp_window,
+            builtins::totp::show_totp_window,
             builtins::totp::load_totp_tokens,
             builtins::totp::totp_codes,
+            builtins::totp::island_totp_tokens,
+            builtins::totp::island_totp_code,
             builtins::totp::change_totp_tokens,
             builtins::screenshotai::toggle_screenshotai_window,
             builtins::screenshotai::show_screenshotai_window,
@@ -424,6 +449,8 @@ pub fn run() {
             filehub::hub_import_clipboard,
             filehub::hub_stage_screenshot,
             filehub::hub_search,
+            filehub::island::island_files,
+            filehub::island::island_phone_candidate,
             filehub::hub_action,
             filehub::hub_thumbnail,
             filehub::hub_preview,
@@ -460,8 +487,14 @@ pub fn run() {
             entries::show_search_window,
             desktop_entries::get_desktop_entries,
             desktop_entries::set_desktop_entry,
+            file_actions::run_file_action,
+            island::copy_image_text,
+            island::island_folder,
             island::set_island_expanded,
             island::watch_island_hover,
+            codex_activity::watch_codex_activity,
+            codex_activity::stop_codex_activity,
+            codex_activity::open_codex_thread,
             entries::show_pet_window,
             entries::show_keyboard_window,
             entries::set_keyboard_scale,
@@ -484,6 +517,8 @@ pub fn run() {
         .setup(|app| {
             utils::icon::setup(app);
             builtins::remotedesk::setup(app);
+            #[cfg(target_os = "macos")]
+            codex_remote::quick::restore_at_launch(app.handle());
             builtins::remotedesk_rdp::setup(app);
             builtins::terminal::setup(app);
             filehub::setup(app.handle());
@@ -508,6 +543,8 @@ pub fn run() {
                 }
             }
             desktop_entries::restore(app.handle());
+
+
 
             if let Some(urls) = app.deep_link().get_current()? {
                 urls.iter().for_each(|url| {

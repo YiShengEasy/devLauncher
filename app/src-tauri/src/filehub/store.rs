@@ -46,6 +46,17 @@ pub struct Patch {
     source: Option<String>,
     version: Option<String>,
 }
+impl Patch {
+    pub(super) fn favorite_only(&self) -> bool {
+        self.favorite.is_some()
+            && self.temporary.is_none()
+            && self.tags.is_none()
+            && self.project.is_none()
+            && self.note.is_none()
+            && self.source.is_none()
+            && self.version.is_none()
+    }
+}
 pub fn update(db: &Connection, id: i64, p: Patch) -> Res<()> {
     let tx = db.unchecked_transaction()?;
     let mut f = get(&tx, id)?;

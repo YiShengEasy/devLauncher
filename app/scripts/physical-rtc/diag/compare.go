@@ -50,7 +50,15 @@ func compareFilter(ctx context.Context, c net.PacketConn, l Link, base *net.UDPA
 		return noControl
 	}
 	dst := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 10), Port: port}
-	return comparePackets(ctx, c, dst, key)
+	result := comparePackets(ctx, c, dst, key)
+	if l.extended && l.detail != nil && time.Until(l.Start) > 900*time.Millisecond {
+		state, other := crossCheck(ctx, c, base, dst, key)
+		l.detail("mapping", state)
+		if state == "changed" && l.alternate != nil && other.IP.Equal(base.IP) {
+			l.alternate(other)
+		}
+	}
+	return result
 }
 func comparePackets(ctx context.Context, c net.PacketConn, dst *net.UDPAddr, key []byte) string {
 	var buf [96]byte

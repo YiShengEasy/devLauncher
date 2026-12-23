@@ -1,11 +1,18 @@
 //! Local-only lifecycle and pairing control. No management API is exposed over HTTP.
 #[cfg(target_os = "macos")]
 mod background;
+#[cfg(target_os = "macos")]
+pub(crate) mod quick;
+#[cfg(target_os = "macos")]
+const PAIRED_MINUTES: u64 = 7 * 24 * 60;
 mod lan;
+#[cfg(target_os = "macos")]
+pub(crate) mod native;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     net::UdpSocket,
     path::{Path, PathBuf},
     process::Stdio,
@@ -30,6 +37,10 @@ enum Mode {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Options {
+    #[serde(default)]
+    native: bool,
+    #[serde(default)]
+    login: bool,
     mode: Mode,
     port: u16,
     origin: String,
@@ -41,11 +52,40 @@ pub struct Options {
     frpc_config: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DesktopPurpose {
+    Desktop,
+    Pair,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ConnectCommand {
+    Join { name: String, code: String },
+    Invite,
+    Link { id: String },
+    Approve { id: String },
+    Revoke { id: String },
+    Favorite { id: String, on: bool },
+    RouteRequest { id: String, purpose: DesktopPurpose },
+    RouteApprove { id: String },
+    RouteOpen { id: String },
+    RouteClose { id: String },
+    Refresh,
+    Leave,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    Connect { command: ConnectCommand },
     Status,
     Refresh,
+    #[cfg(target_os = "macos")]
+    RepairBackground,
+    #[cfg(target_os = "macos")]
+    UpdateBackground,
     #[cfg(target_os = "macos")]
     EnableBackground,
     #[cfg(target_os = "macos")]
@@ -62,6 +102,29 @@ pub enum Request {
     CancelPair,
     GuestPair {},
     CancelGuestPair {},
+    Codex {
+        id: String,
+        enabled: bool,
+    },
+    DropTargets,
+    CancelDrop {
+        id: String,
+        reference: String,
+    },
+    DropFile {
+        id: String,
+        #[serde(rename = "fileId")]
+        file_id: i64,
+        #[serde(skip)]
+        path: Option<String>,
+    },
+    Desktop {
+        id: String,
+        enabled: bool,
+        minutes: Option<u64>,
+        #[serde(skip)]
+        invitation: Option<Value>,
+    },
     Workbuddy {
         id: String,
         enabled: bool,
@@ -88,6 +151,36 @@ impl Request {
     // Lifecycle and certificate operations are always handled by DevLauncher.
     fn message(&self) -> Option<Value> {
         match self {
+            Self::Connect { command } => {
+                let mut message = json!(command);
+                message["action"] = json!("connect");
+                Some(message)
+            }
+            Self::DropTargets => None,
+            Self::CancelDrop { id, reference } => {
+                Some(json!({"action":"cancelDrop","id":id,"reference":reference}))
+            }
+            Self::DropFile { id, file_id, path } => {
+                Some(json!({"action":"dropFile","id":id,"fileId":file_id,"path":path.as_ref()?}))
+            }
+            Self::Desktop {
+                id,
+                enabled,
+                minutes,
+                invitation,
+            } => {
+                let mut msg = json!({"action":"desktop","id":id,"enabled":enabled});
+                if *enabled {
+                    if let Some(minutes) = minutes {
+                        msg["minutes"] = json!(minutes);
+                    }
+                    let grant = invitation.as_ref()?;
+                    for key in ["port", "instance", "token"] {
+                        msg[key] = grant[key].clone();
+                    }
+                }
+                Some(msg)
+            }
             Self::Status => Some(json!({"action":"status"})),
             Self::Refresh => Some(json!({"action":"refresh"})),
             Self::Pair {
@@ -119,6 +212,7 @@ struct Runtime {
     tx: Option<channel::Sender<Value>>,
     done: Option<mpsc::Receiver<()>>,
     snapshot: Option<Value>,
+    drop_reply: Option<(String, tokio::sync::oneshot::Sender<bool>)>,
     options: Option<Options>,
     error: Option<String>,
 }
@@ -128,6 +222,8 @@ pub struct Remote(
     Arc<Mutex<Runtime>>,
     // Serialize mode changes without holding the synchronous child lock over I/O.
     Arc<tokio::sync::Mutex<()>>,
+    Arc<Mutex<HashMap<String, crate::builtins::remotedesk::Host>>>,
+    #[cfg(target_os = "macos")] Arc<tokio::sync::Notify>,
 );
 
 fn service_base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -289,6 +385,15 @@ async fn manage(
                 if state["type"] == "error" {
                     break Some(state["message"].as_str().unwrap_or("服务异常").to_owned());
                 }
+                if state["type"] == "ack" || state["type"] == "rejected" {
+                    let mut runtime=remote.0.lock().unwrap();
+                    if runtime.drop_reply.as_ref().is_some_and(|(id,_)|state["controlId"]==id.as_str()) {
+                        if let Some((_,tx))=runtime.drop_reply.take() {
+                            let _=tx.send(state["type"]=="ack");
+                        }
+                    }
+                    continue;
+                }
                 if state["type"] != "state" { continue }
                 // Never forward an occupied port if the bridge failed to bind.
                 if let Some(mut cmd) = proxy.take() {
@@ -318,10 +423,14 @@ async fn manage(
     runtime.done = None;
     runtime.tx = None;
     runtime.snapshot = None;
+    runtime.drop_reply = None;
     let _ = done.send(());
 }
 
 pub fn shutdown(remote: &Remote) {
+    remote.2.lock().unwrap().clear();
+    #[cfg(target_os = "macos")]
+    native::shutdown();
     let done = {
         let mut runtime = remote.0.lock().unwrap();
         runtime.tx = None;
@@ -370,6 +479,33 @@ fn can_manage_remote(label: &str) -> bool {
     matches!(label, "main" | crate::builtins::codexremote::LABEL)
 }
 
+// The webview selects a session, never a URL. The short-lived code travels
+// only from the private broker to the default browser's fragment.
+#[cfg(any(target_os = "macos", test))]
+fn take_route_url(state: &mut Value, expected: &str) -> Option<String> {
+    let handoff = state.as_object_mut()?.remove("routeHandoff")?;
+    let field = |name: &str, size: usize| {
+        handoff[name].as_str().filter(|s| {
+            s.len() == size && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    };
+    let id = field("id", 22)?;
+    let code = field("code", 43)?;
+    let target = field("target", 22)?;
+    let purpose = handoff["purpose"].as_str()?;
+    if id != expected || !matches!(purpose, "pair" | "desktop") {
+        return None;
+    }
+    let group = &state["connect"];
+    let row = group["routes"]["outgoing"].as_array()?.iter().find(|r| r["id"] == id)?;
+    if group["online"] != true || group["pending"] == true || !group["id"].is_string()
+        || row["source"] != group["id"] || row["target"] != target || row["purpose"] != purpose
+        || row["approved"] != true || row["redeemed"] != false {
+        return None;
+    }
+    Some(format!("https://remote.example.invalid/desktop/#route={id}.{code}.{target}.{purpose}"))
+}
+
 // Separate from the service lock so downloading an optional accelerator cannot
 // block stop, revoke, pairing or ordinary HTTPS requests.
 #[tauri::command]
@@ -383,7 +519,11 @@ pub async fn codex_lan_acceleration(
     }
     static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = if install {
-        Some(INSTALL.try_lock().map_err(|_| "正在安装直连组件，请稍后重试")?)
+        Some(
+            INSTALL
+                .try_lock()
+                .map_err(|_| "正在安装直连组件，请稍后重试")?,
+        )
     } else {
         None
     };
@@ -405,8 +545,13 @@ pub async fn codex_lan_acceleration(
     .map_err(|_| "无法启动直连组件管理程序")?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(detail.lines().find(|line| line.contains("直连"))
-            .unwrap_or("直连组件暂不可用，请检查 Node.js 版本").chars().take(120).collect());
+        return Err(detail
+            .lines()
+            .find(|line| line.contains("直连"))
+            .unwrap_or("直连组件暂不可用，请检查 Node.js 版本")
+            .chars()
+            .take(120)
+            .collect());
     }
     serde_json::from_slice(&output.stdout).map_err(|_| "未能读取直连组件状态".into())
 }
@@ -440,8 +585,102 @@ pub async fn codex_remote_control(
     remote: tauri::State<'_, Remote>,
     request: Request,
 ) -> Result<Value, String> {
-    if !can_manage_remote(window.label()) {
+    // Launcher windows may address a single indexed file, never inspect service
+    // options, pairing tokens, folder grants or arbitrary paths.
+    #[cfg(target_os = "macos")]
+    if matches!(
+        request,
+        Request::DropTargets | Request::DropFile { .. } | Request::CancelDrop { .. }
+    ) {
+        if !matches!(window.label(), "filehub" | "search" | "island") {
+            return Err("此窗口不支持发送文件".into());
+        }
+        let _operation = remote.1.lock().await;
+        let status = dispatch_request(&app, remote.inner(), Request::Status).await?;
+        let state = &status["state"];
+        let supported = state["fileDropSupported"] == true;
+        let receipts = state["dropReceipts"] == true;
+        let devices: Vec<_> = state["devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|d| d["guest"] != true && d["projects"].as_array().is_some_and(Vec::is_empty))
+            .map(|d| json!({"id":d["id"],"name":d["name"],"lastSeen":d["lastSeen"],"delivery":d["delivery"]}))
+            .collect();
+        if let Request::DropFile { ref id, .. } | Request::CancelDrop { ref id, .. } = request {
+            if !supported || !devices.iter().any(|d| d["id"] == id.as_str()) {
+                return Err("请更新远程服务并重新选择个人设备".into());
+            }
+            let request = match request {
+                Request::DropFile { id, file_id, .. } => {
+                    let file = crate::filehub::phone_file(&window, file_id).await?;
+                    let path = Some(file.to_str().ok_or("文件名无效")?.to_owned());
+                    Request::DropFile { id, file_id, path }
+                }
+                Request::CancelDrop { .. } if receipts => request,
+                _ => return Err("请先更新后台服务".into()),
+            };
+            // Manual compatibility mode uses a pipe. Wait for this exact
+            // offer to be accepted, without stopping the service on rejection.
+            let pending = {
+                let mut runtime = remote.0.lock().unwrap();
+                if let Some(queue) = runtime.tx.as_ref() {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let key = format!("{:032x}", rand::random::<u128>());
+                    let mut msg = request.message().ok_or("文件不可用")?;
+                    msg["controlId"] = json!(key);
+                    queue.try_send(msg).map_err(|_| "服务忙，请重试")?;
+                    runtime.drop_reply = Some((key, tx));
+                    Some(rx)
+                } else {
+                    None
+                }
+            };
+            if let Some(rx) = pending {
+                if !matches!(
+                    tokio::time::timeout(Duration::from_secs(5), rx).await,
+                    Ok(Ok(true))
+                ) {
+                    return Err("未能确认发送，请刷新手机页面".into());
+                }
+            } else {
+                dispatch_request(&app, remote.inner(), request).await?;
+            }
+            return Ok(Value::Null);
+        }
+        return Ok(
+            json!({"running":status["running"],"supported":supported,"receipts":receipts,"devices":devices}),
+        );
+    }
+    // Desktop sharing can only read a minimal gateway summary or change
+    // an existing personal device's timed grant. Never expose pairing codes.
+    let desktop_window = cfg!(target_os = "macos")
+        && window.label() == "remotedesk"
+        && matches!(request, Request::Status | Request::Desktop { .. });
+    if !desktop_window && !can_manage_remote(window.label()) {
         return Err("仅允许从设置或 Codex 远程访问窗口管理服务".into());
+    }
+    // Directory requests are isolated from the desktop grant lock. A slow
+    // cloud request must never block the local emergency stop.
+    if matches!(request, Request::Connect { .. }) {
+        #[cfg(target_os = "macos")]
+        {
+            let home = app.path().home_dir().map_err(|err| err.to_string())?;
+            let mut result = background::dispatch(&home, &service_base(&app)?, &request)
+                .await?
+                .ok_or("请先启动公网后台服务")?;
+            if let Request::Connect { command: ConnectCommand::RouteOpen { id } } = &request {
+                use tauri_plugin_opener::OpenerExt;
+                let url = take_route_url(&mut result["state"], id)
+                    .ok_or("连接请求已失效，请重新选择目标电脑")?;
+                app.opener().open_url(url.as_str(), None::<&str>)
+                    .map_err(|_| "无法打开默认浏览器，请从设备列表重试")?;
+            }
+            quick::notify(&app);
+            return Ok(result);
+        }
+        #[cfg(not(target_os = "macos"))]
+        return Err("请在 Mac 上使用设备组".into());
     }
     let storage = app
         .path()
@@ -471,18 +710,223 @@ pub async fn codex_remote_control(
     }
     let _operation = remote.1.lock().await;
     #[cfg(target_os = "macos")]
+    let changed = matches!(request, Request::Desktop { .. } | Request::Revoke { .. });
+    // The ordinary IPC endpoint only issues temporary grants. Pairing-bound
+    // access requires a separately confirmed shortcut on this Mac.
+    if let Request::Desktop { enabled: true, minutes, .. } = &request {
+        desktop_duration(minutes.unwrap_or(15)).ok_or("无效的远控时长")?;
+    }
+    let result = manage_locked(&app, remote.inner(), request, desktop_window).await?;
+    #[cfg(target_os = "macos")]
+    if changed {
+        quick::notify(&app);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let quick = quick::summary_for_settings(&app, &result);
+        let mut output = if desktop_window {
+            desktop_summary(&result)
+        } else {
+            result
+        };
+        output["quick"] = quick;
+        Ok(output)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(result)
+}
+
+// All callers hold Remote.1 through eligibility checks, host setup and grant publication.
+async fn manage_locked(
+    app: &tauri::AppHandle,
+    remote: &Remote,
+    mut request: Request,
+    require_https: bool,
+) -> Result<Value, String> {
+    let mut staged = None;
+    if let Request::Desktop {
+        id,
+        enabled: true,
+        minutes,
+        invitation,
+    } = &mut request
+    {
+        let status = dispatch_request(app, remote, Request::Status).await?;
+        if require_https && desktop_origin(&status).is_none() {
+            return Err("请先开启公网 HTTPS 服务".into());
+        }
+        if !can_share_desktop(&status["state"], id) {
+            return Err("请更新后台服务，并选择拥有全部项目操作权限的个人设备".into());
+        }
+        if status["state"]["desktopMultiGrant"] != true
+            && status["state"]["devices"]
+                .as_array()
+                .is_some_and(|devices| {
+                    devices
+                        .iter()
+                        .any(|d| d["desktop"] == true && d["id"] != id.as_str())
+                })
+        {
+            return Err("请更新后台服务后再授权多台设备".into());
+        }
+        let ttl = match minutes.unwrap_or(15) {
+            #[cfg(target_os = "macos")]
+            PAIRED_MINUTES => quick::pairing_ttl(app, &status, id)?,
+            m => {
+                #[cfg(target_os = "macos")]
+                quick::check_temporary(app, &status, id)?;
+                desktop_duration(m).ok_or("无效的远控时长")?
+            }
+        };
+        if status["state"]["desktopDurations"] != true {
+            if ttl != Duration::from_secs(900) {
+                return Err("请更新后台服务后再选择远控时长".into());
+            }
+            *minutes = None;
+        }
+        let host = crate::builtins::remotedesk::Host::phone(app.clone(), ttl).await?;
+        *invitation = Some(host.invitation());
+        staged = Some((id.clone(), host));
+    }
+    // Stopping must work even when the gateway has become unresponsive.
+    let old = {
+        let mut current = remote.2.lock().unwrap();
+        current.retain(|_, host| host.running());
+        match &request {
+            Request::Stop => current.drain().map(|(_, host)| host).collect::<Vec<_>>(),
+            #[cfg(target_os = "macos")]
+            Request::RepairBackground | Request::DisableBackground | Request::UpdateBackground => {
+                current.drain().map(|(_, host)| host).collect()
+            }
+            Request::Desktop {
+                id, enabled: false, ..
+            }
+            | Request::Revoke { id } => current.remove(id).into_iter().collect(),
+            _ => vec![],
+        }
+    };
+    for host in old {
+        host.stop().await;
+    }
+    #[cfg(target_os = "macos")]
+    let saved = quick::on_stop(app, &request);
+    let result = dispatch_request(app, remote, request).await?;
+    #[cfg(target_os = "macos")]
+    saved?;
+    if let Some((id, next)) = staged {
+        let previous = remote.2.lock().unwrap().insert(id, next);
+        if let Some(host) = previous {
+            host.stop().await;
+        }
+    }
+    Ok(result)
+}
+
+fn desktop_origin(status: &Value) -> Option<String> {
+    if status["running"] != true || status["stopping"] == true {
+        return None;
+    }
+    origin(status["state"]["url"].as_str()?).ok()
+}
+
+fn desktop_summary(status: &Value) -> Value {
+    let state = &status["state"];
+    let active = desktop_origin(status);
+    let public_entry = active
+        .as_ref()
+        .and_then(|_| state["portalOrigin"].as_str())
+        .filter(|url| *url == "https://remote.example.invalid");
+    let preset = status["suggestedFrpc"]["origin"]
+        .as_str()
+        .and_then(|s| origin(s).ok());
+    let devices: Vec<_> = state["devices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| {
+            d["id"]
+                .as_str()
+                .is_some_and(|id| can_share_desktop(state, id))
+        })
+        .map(|d| {
+            json!({"id":d["id"], "name":d["name"], "desktop":d["desktop"] == true,
+            "connected":d["desktopConnected"] == true, "until":d["desktopUntil"]})
+        })
+        .collect();
+    json!({
+        "running":active.is_some(), "origin":public_entry.map(str::to_owned).or(active).or(preset),
+        "frp":state["frp"]["state"], "supported":state["desktopSupported"] == true,
+        "durations":state["desktopDurations"] == true, "devices":devices
+    })
+}
+
+fn desktop_duration(minutes: u64) -> Option<Duration> {
+    matches!(minutes, 15 | 60 | 240).then(|| Duration::from_secs(minutes * 60))
+}
+
+fn can_share_desktop(state: &Value, id: &str) -> bool {
+    state["desktopSupported"] == true
+        && !id.is_empty()
+        && state["devices"].as_array().is_some_and(|devices| {
+            devices.iter().any(|d| {
+                d["id"] == id
+                    && d["readOnly"] == false
+                    && d["guest"] != true
+                    && (d["projects"].is_null()
+                        || d["projects"].as_array().is_some_and(Vec::is_empty))
+            })
+        })
+}
+
+async fn dispatch_request(
+    app: &tauri::AppHandle,
+    remote: &Remote,
+    request: Request,
+) -> Result<Value, String> {
+    #[cfg(target_os = "macos")]
     {
         let manual = remote.0.lock().unwrap().done.is_some();
         if !manual {
             let home = app.path().home_dir().map_err(|err| err.to_string())?;
-            if let Some(result) =
-                background::dispatch(&home, &service_base(&app)?, &request).await?
+            let request = &request;
+            let message = match request {
+                Request::Codex { id, enabled } => {
+                    json!({"action":"codex","id":id,"enabled":enabled})
+                }
+                Request::RepairBackground => json!({"action":"repair"}),
+                Request::Stop => json!({"action":"stop"}),
+                _ => request.message().unwrap_or(json!({"action":"busy"})),
+            };
+            let root = home.clone();
+            if let Some(value) =
+                tauri::async_runtime::spawn_blocking(move || native::dispatch(&root, message))
+                    .await
+                    .map_err(|e| e.to_string())??
             {
+                return Ok(value);
+            }
+            if matches!(request, Request::RepairBackground) {
+                return Err("未启用原生后台服务".into());
+            }
+            if let Some(result) = background::dispatch(&home, &service_base(app)?, request).await? {
                 return Ok(result);
+            }
+            if let Request::Start { options } = request {
+                if options.native {
+                    let options = options.clone();
+                    return tauri::async_runtime::spawn_blocking(move || {
+                        native::start(&home, options)
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                }
             }
         } else if matches!(
             request,
-            Request::EnableBackground | Request::DisableBackground
+            Request::UpdateBackground
+                | Request::EnableBackground
+                | Request::DisableBackground
+                | Request::RepairBackground
         ) {
             return Err("请先关闭手动启动的服务".into());
         }
@@ -492,11 +936,13 @@ pub async fn codex_remote_control(
         Request::Status => {}
         #[cfg(target_os = "macos")]
         Request::EnableBackground | Request::DisableBackground => runtime.error = None,
+        #[cfg(target_os = "macos")]
+        Request::UpdateBackground => return Err("未启用兼容后台服务".into()),
         Request::Start { options } => {
             if runtime.done.is_some() {
                 return Err("服务正在运行或关闭中".into());
             }
-            let base = service_base(&app)?;
+            let base = service_base(app)?;
             let (mut node, frpc) = commands(&base, &options)?;
             let service = node
                 .spawn()
@@ -507,13 +953,7 @@ pub async fn codex_remote_control(
             runtime.done = Some(done);
             runtime.error = None;
             runtime.options = Some(options);
-            tauri::async_runtime::spawn(manage(
-                remote.inner().clone(),
-                service,
-                frpc,
-                control,
-                signal,
-            ));
+            tauri::async_runtime::spawn(manage(remote.clone(), service, frpc, control, signal));
         }
         Request::Stop => {
             runtime.tx = None;
@@ -523,6 +963,7 @@ pub async fn codex_remote_control(
         | Request::GuestPair {}
         | Request::CancelGuestPair {}
         | Request::Workbuddy { .. }
+        | Request::Desktop { .. }
         | Request::Files { .. }
         | Request::Revoke { .. }
         | Request::Refresh => {
@@ -541,6 +982,10 @@ pub async fn codex_remote_control(
                 .try_send(message)
                 .map_err(|_| "服务忙，请重试")?;
         }
+        Request::DropFile { .. } | Request::DropTargets | Request::CancelDrop { .. } => {
+            return Err("请先开启服务".into())
+        }
+        Request::Codex { .. } => return Err("仅原生服务支持此授权".into()),
         _ => unreachable!(),
     }
     Ok(json!({
@@ -560,6 +1005,128 @@ pub async fn codex_remote_control(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drop_commands_never_accept_renderer_paths() {
+        let msg = json!({"action":"dropFile","id":"phone","fileId":1});
+        let r = serde_json::from_value::<Request>(msg.clone()).unwrap();
+        assert!(r.message().is_none());
+        let mut injected = msg;
+        injected["path"] = json!("/tmp/other.txt");
+        assert!(serde_json::from_value::<Request>(injected).is_err());
+    }
+
+    #[test]
+    fn desktop_summary_only_exposes_the_gateway_and_eligible_phones() {
+        let mut status = json!({"running":true,"state":{
+            "url":"https://desk.example", "desktopSupported":true, "pair":{"code":"private"},
+            "devices":[{"id":"ok","readOnly":false,"files":"private","desktop":true},
+                {"id":"guest","guest":true,"readOnly":false},{"id":"limited","projects":["private"],"readOnly":false},
+                {"id":"reader","readOnly":true}]
+        }});
+        let summary = desktop_summary(&status);
+        assert_eq!(summary["origin"], "https://desk.example");
+        assert_eq!(summary["devices"].as_array().unwrap().len(), 1);
+        assert_eq!(summary["devices"][0]["id"], "ok");
+        assert!(!summary.to_string().contains("private"));
+        status["state"]["portalOrigin"] = json!("https://untrusted.example");
+        assert_eq!(desktop_summary(&status)["origin"], "https://desk.example");
+        status["state"]["portalOrigin"] = json!("https://remote.example.invalid");
+        assert_eq!(desktop_summary(&status)["origin"], "https://remote.example.invalid");
+        status["state"]["url"] = json!("http://lan.local");
+        assert!(desktop_summary(&status)["origin"].is_null());
+        status["suggestedFrpc"] = json!({"origin":"https://frp.example"});
+        assert_eq!(desktop_summary(&status)["origin"], "https://frp.example");
+        assert_eq!(desktop_summary(&status)["running"], false);
+    }
+
+    #[test]
+    fn desktop_duration_is_bounded() {
+        for m in [0, 1, 16, 239, 241, u64::MAX] {
+            assert_eq!(desktop_duration(m), None);
+        }
+        for m in [15, 60, 240] {
+            assert_eq!(desktop_duration(m), Some(Duration::from_secs(m * 60)));
+        }
+    }
+
+    #[test]
+    fn desktop_grant_is_local_and_limited_to_full_control() {
+        let valid = json!({"id":"d","readOnly":false,"projects":[]});
+        let check =
+            |device| can_share_desktop(&json!({"desktopSupported":true,"devices":[device]}), "d");
+        assert!(check(valid.clone()));
+        for (key, value) in [
+            ("guest", json!(true)),
+            ("readOnly", json!(true)),
+            ("projects", json!(["a"])),
+            ("id", json!("x")),
+        ] {
+            let mut device = valid.clone();
+            device[key] = value;
+            assert!(!check(device));
+        }
+        let mut msg = json!({"action":"desktop","id":"d","enabled":true});
+        assert!(serde_json::from_value::<Request>(msg.clone())
+            .unwrap()
+            .message()
+            .is_none());
+        for key in ["port", "token", "instance", "invitation"] {
+            msg[key] = json!("untrusted");
+            assert!(serde_json::from_value::<Request>(msg.clone()).is_err());
+            msg.as_object_mut().unwrap().remove(key);
+        }
+    }
+
+    #[test]
+    fn directory_control_only_serializes_known_commands() {
+        let request = |command| serde_json::from_value::<Request>(
+            json!({"action":"connect","command":command})
+        );
+        assert_eq!(request(json!({"operation":"favorite","id":"device","on":true})).unwrap().message(),
+                   Some(json!({"action":"connect","operation":"favorite","id":"device","on":true})));
+        assert_eq!(request(json!({"operation":"link","id":"phone"})).unwrap().message(),
+                   Some(json!({"action":"connect","operation":"link","id":"phone"})));
+        assert!(request(json!({"operation":"link","id":"phone","owner":true})).is_err());
+        assert!(request(json!({"operation":"approve","id":"device","token":"secret"})).is_err());
+        assert!(request(json!({"operation":"desktop","id":"device"})).is_err());
+        assert!(request(json!({"operation":"routeRequest","id":"device","purpose":"files"})).is_err());
+        assert!(request(json!({"operation":"routeOpen","id":"session","url":"https://example.org"})).is_err());
+        assert_eq!(
+            request(json!({"operation":"routeRequest","id":"device","purpose":"desktop"})).unwrap().message(),
+            Some(json!({"action":"connect","operation":"routeRequest","id":"device","purpose":"desktop"}))
+        );
+    }
+
+    #[test]
+    fn desktop_browser_handoff_only_opens_an_approved_outgoing_target() {
+        let id = "a".repeat(22);
+        let target = "b".repeat(22);
+        let code = "_".repeat(43);
+        let state = json!({
+            "connect":{"online":true,"id":"me","routes":{"outgoing":[{
+                "source":"me","id":id,"target":target,"approved":true,"redeemed":false,"purpose":"desktop"
+            }]}},
+            "routeHandoff":{"id":id,"target":target,"code":code,"purpose":"desktop"}
+        });
+        let mut accepted = state.clone();
+        assert_eq!(take_route_url(&mut accepted,&id),Some(format!(
+            "https://remote.example.invalid/desktop/#route={id}.{code}.{target}.desktop"
+        )));
+        assert!(accepted.get("routeHandoff").is_none());
+        for (key, value) in [("target", json!("c".repeat(22))), ("code", json!("/".repeat(43))),
+            ("purpose", json!("chat")), ("id", json!("z".repeat(22)))] {
+            let mut changed = state.clone();
+            changed["routeHandoff"][key] = value;
+            assert!(take_route_url(&mut changed,&id).is_none());
+            assert!(changed.get("routeHandoff").is_none());
+        }
+        for (key,value) in [("redeemed",json!(true)),("approved",json!(false)),("source",json!("other"))] {
+            let mut changed = state.clone();
+            changed["connect"]["routes"]["outgoing"][0][key] = value;
+            assert!(take_route_url(&mut changed,&id).is_none());
+        }
+    }
 
     #[test]
     fn only_settings_and_the_builtin_can_manage_remote_access() {

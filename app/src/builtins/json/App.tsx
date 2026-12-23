@@ -415,12 +415,12 @@ export function JsonHelperApp() {
   useGsapContext(historyListRef, () => {
     if (activeTab !== "history" || !historyListRef.current) return;
     animateListEnter(Array.from(historyListRef.current.children), reducedMotion);
-  }, [activeTab, history.length, reducedMotion]);
+  }, [activeTab, reducedMotion]);
 
   useGsapContext(openAiListRef, () => {
     if (activeTab !== "openai" || !openAiListRef.current) return;
     animateListEnter(Array.from(openAiListRef.current.children), reducedMotion);
-  }, [activeTab, oaiParams.length, reducedMotion]);
+  }, [activeTab, reducedMotion]);
 
   return (
     <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
@@ -455,10 +455,11 @@ export function JsonHelperApp() {
 
         <div style={{ padding: "10px 12px", display: "flex", gap: 8, borderBottom: "1px solid var(--dl-border)", flexWrap: "wrap" }}>
           <Button onClick={pasteClipboard}>{trUi("粘贴", "Paste")}</Button>
-          <Button onClick={rememberInput}>{trUi("保存历史", "Save history")}</Button>
-          <Button onClick={() => { setInput(output); setOutput(""); }}>{trUi("输出替换输入", "Replace input with output")}</Button>
-          <Button onClick={() => { const next = input; setInput(output); setOutput(next); }}>{trUi("输入/输出互换", "Swap input and output")}</Button>
-          <Button variant="danger" onClick={() => { setInput(""); setOutput(""); setError(""); }}>{trUi("清空", "Clear")}</Button>
+          <Button disabled={!input.trim()} onClick={rememberInput}>{trUi("保存历史", "Save history")}</Button>
+          {output && <Button onClick={() => { setInput(output); setOutput(""); setError(""); }}>{trUi("用输出替换输入", "Use output as input")}</Button>}
+          {(output || input) && <Button onClick={() => { setInput(output); setOutput(input); setError(""); }}>{trUi("交换输入和输出", "Swap input and output")}</Button>}
+          <Button variant="danger" disabled={!input && !output && !error && !(activeTab === "diff" && diffInput)}
+            onClick={() => { setInput(""); setOutput(""); if (activeTab === "diff") setDiffInput(""); setError(""); }}>{trUi("清空", "Clear")}</Button>
         </div>
 
         <div style={{ flex: 1, minHeight: 0, padding: 12, display: "grid", gridTemplateColumns: activeTab === "diff" ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>

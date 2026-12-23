@@ -1,5 +1,5 @@
 import { t as tr } from "../i18n";
-import { Button, Input } from "@/components/ui/controls";
+import { Button, Input, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { ArrowLeft, CircleAlert, ClipboardList, Terminal, CornerDownLeft, FileClock, Folder, FolderClock, LayoutGrid, Search, Star, X } from "lucide-react";
@@ -14,6 +14,7 @@ import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
+import { ResultRow } from "@/launcher/ResultRow";
 import "@/launcher/search.css";
 
 interface SearchPanelProps {
@@ -29,6 +30,7 @@ interface SearchPanelProps {
   executing: boolean;
   error: string;
   onExecute: (record: LauncherActionRecord) => void;
+  onRefresh?: () => void;
   onClose: () => void;
 }
 
@@ -63,7 +65,7 @@ function actionLabel(record: LauncherActionRecord) {
 }
 
 export function SearchPanel({
-  records, quickActions, query, onQueryChange, filter, recentResults, fileResults, onFileAction, loading, executing, error, onExecute, onClose,
+  records, quickActions, query, onQueryChange, filter, recentResults, fileResults, onFileAction, loading, executing, error, onExecute, onRefresh, onClose,
 }: SearchPanelProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -71,6 +73,17 @@ export function SearchPanel({
   const reducedMotion = useReducedMotion();
   const [toolsOpen, setToolsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [actionId, setActionId] = useState<string>();
+  function dismissActions() {
+    setActionId(undefined);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+  useEffect(() => {
+    setActionId(undefined);
+    const clear = () => { if (document.hidden) setActionId(undefined); };
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, [query]);
   const home = !query.trim();
   const clip = filter === "剪贴记录" ? clipboardTerms(recentSearchFilter(query)?.term ?? "") : undefined;
   const results = useMemo(() => {
@@ -83,6 +96,10 @@ export function SearchPanel({
   const hasHome = records.some(record => record.projectId || (record.lastUsedAt && !quickActions.some(q => q.id === record.id)));
   const showTools = home && (toolsOpen || !hasHome);
   const selected = !showTools && !loading ? results[selectedIndex] : undefined;
+
+  useEffect(() => {
+    if (actionId && selected?.id !== actionId) setActionId(undefined);
+  }, [selected?.id, actionId]);
 
   useGsapContext(shellRef, () => {
     if (shellRef.current) animatePanelEnter(shellRef.current, reducedMotion);
@@ -99,7 +116,7 @@ export function SearchPanel({
   useEffect(() => {
     function focus() { inputRef.current?.focus(); }
     function escape(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || isSelectPopupTarget(event.target) || document.querySelector("dialog[open]")) return;
       event.preventDefault();
       if (filter) {
         onQueryChange("");
@@ -125,6 +142,11 @@ export function SearchPanel({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || executing) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && selected) {
+      event.preventDefault();
+      if (!event.repeat) setActionId(selected.id);
+      return;
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[1-5]$/.test(event.code)) {
       event.preventDefault();
       if (!event.repeat) {
@@ -174,6 +196,10 @@ export function SearchPanel({
             onKeyDown={handleKeyDown} />
           {query && <Button variant="plain" type="button" aria-label={tr("清空搜索", "Clear search")} onClick={() => changeQuery("")}><X size={16} /></Button>}
         </label>
+        {selected && <Button variant="ghost" density="compact" disabled={executing} aria-haspopup="dialog"
+          aria-keyshortcuts="Meta+K Control+K" onClick={() => setActionId(selected.id)}>
+          {tr("操作", "Actions")} <kbd>{isMacPlatform() ? "⌘K" : "Ctrl K"}</kbd>
+        </Button>}
         <MacWindowControls onClose={onClose} closeTitle={tr("关闭搜索", "Close search")} />
       </header>
       {error && <div className="launcher-search-error" role="alert" title={error}>{error}</div>}
@@ -209,17 +235,20 @@ export function SearchPanel({
           </section>
         )) : results.length === 0 ? <p role="status">
           {filter ? emptyMessages[filter] : !fileResults && onFileAction ? tr("正在搜索文件…", "Searching files…") : tr("没有匹配项，试试项目名、文件名或工具名", "No results. Try a project, file or tool name.")}
-        </p> : results.map(record => (
-          <Button variant="plain" type="button" key={record.id} data-result-id={record.id} className="launcher-result"
-            aria-current={record === selected || undefined} disabled={executing} onClick={() => onExecute(record)}>
+        </p> : results.map((record, index) => (
+          <ResultRow key={record.id} record={record} selected={selected === record} selectRow={() => setSelectedIndex(index)}
+            menu={selected === record && record.id === actionId} openMenu={() => { setSelectedIndex(index); setActionId(record.id); }}
+            primary={record.action ? ACTION_TYPE_META[record.action.type].label : record.builtinFeature ? tr("打开工具", "Open tool") : actionLabel(record)}
+            busy={executing} error={error} dismiss={dismissActions} fileAction={onFileAction}
+            refresh={onRefresh} execute={() => onExecute(record)}>
             <ResultIcon record={record} />
             <span>
               <strong>{record.title}{record.favorite && <Star size={12} fill="currentColor" aria-label={tr("已收藏", "Favorite")} />}</strong>
               <small title={record.subtitle}>{record.subtitle}</small>
             </span>
-            <small title={actionLabel(record)}>{actionLabel(record)}</small>
-            {record === selected && <CornerDownLeft size={15} aria-hidden />}
-          </Button>
+            {!record.projectId && !record.fileId && <small title={actionLabel(record)}>{actionLabel(record)}</small>}
+            {record === selected && !record.projectId && !record.fileId && <CornerDownLeft size={15} aria-hidden />}
+          </ResultRow>
         ))}
       </div>
       {home && !showTools && <footer className="launcher-tool-row" aria-label={tr("常用工具", "Tools")}>

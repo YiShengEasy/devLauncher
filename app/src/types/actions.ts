@@ -2,6 +2,7 @@
 // Action 类型系统 - V1 核心抽象
 // -----------------------------------------------
 
+import { t } from "../i18n";
 import type { BuiltinFeature } from "@/builtins/catalog";
 export { BUILTIN_FEATURES, type BuiltinFeature } from "@/builtins/catalog";
 
@@ -157,14 +158,14 @@ export type ClipboardEntry =
 export type ClipboardFavorite = ClipboardEntry & { note?: string };
 
 export const SYSTEM_PRESETS: { command: SystemCommand; name: string; emoji: string }[] = [
-  { command: "calculator", name: "计算器", emoji: "🔢" },
-  { command: "notepad",    name: "记事本", emoji: "📝" },
-  { command: "explorer",   name: "文件管理器", emoji: "📂" },
-  { command: "taskmanager",name: "任务管理器", emoji: "📊" },
-  { command: "lock",       name: "锁屏", emoji: "🔒" },
-  { command: "sleep",      name: "睡眠", emoji: "💤" },
-  { command: "shutdown",   name: "关机", emoji: "⏻" },
-  { command: "restart",    name: "重启", emoji: "🔄" },
+  { command: "calculator", name: t("计算器", "Calculator"), emoji: "🔢" },
+  { command: "notepad",    name: t("记事本", "Text editor"), emoji: "📝" },
+  { command: "explorer",   name: t("文件管理器", "File manager"), emoji: "📂" },
+  { command: "taskmanager",name: t("任务管理器", "Task manager"), emoji: "📊" },
+  { command: "lock",       name: t("锁屏", "Lock screen"), emoji: "🔒" },
+  { command: "sleep",      name: t("睡眠", "Sleep"), emoji: "💤" },
+  { command: "shutdown",   name: t("关机", "Shut down"), emoji: "⏻" },
+  { command: "restart",    name: t("重启", "Restart"), emoji: "🔄" },
 ];
 
 export type Action =
@@ -304,8 +305,15 @@ export interface WorkflowRun {
 // Page / Key layout
 // -----------------------------------------------
 
+export interface BindingShortcut {
+  scope: "keyboard" | "global" | "app";
+  app?: string;
+  modifier?: "ctrl" | "cmdOption";
+}
+
 export interface KeyBinding {
   action: Action | null;
+  shortcut?: BindingShortcut;
 }
 
 export type KeyId =
@@ -328,6 +336,9 @@ export interface Page {
   keys: KeyMap;
 }
 
+export const KEYBOARD_SCENES = ["off", "auto", "ink", "town", "cat", "orbit"] as const;
+export type KeyboardScene = typeof KEYBOARD_SCENES[number];
+
 export interface ThemeConfig {
   bgColor: string;       // hex color, e.g. "#10121f"
   bgOpacity: number;     // 0-1, glass panel opacity
@@ -337,6 +348,10 @@ export interface ThemeConfig {
   showKeyLabels: boolean;
   iconSkin: "classic" | "minimal";
   keyboardSkin: "original" | "silver" | "graphite";
+  keyboardScene: KeyboardScene;
+  sceneOpacity: number;
+  sceneSpeed: number;
+  sceneInteraction: boolean;
   keycapOpacity: number; // physical keyboard panel opacity in percent (35-100)
   keyboardScale: number; // preferred size in percent, independent of screen bounds
 }
@@ -372,6 +387,10 @@ export const DEFAULT_THEME: ThemeConfig = {
   showKeyLabels: true,
   iconSkin: "minimal",
   keyboardSkin: "original",
+  keyboardScene: "off",
+  sceneOpacity: 65,
+  sceneSpeed: 100,
+  sceneInteraction: true,
   keycapOpacity: 88,
   keyboardScale: 100,
 };
@@ -401,16 +420,16 @@ export interface KeyboardConfig {
 // -----------------------------------------------
 
 export const ACTION_TYPE_META: Record<ActionType, { label: string; color: string; bg: string }> = {
-  app:    { label: "应用程序", color: "#60a5fa", bg: "rgba(37,99,235,0.75)" },
-  folder: { label: "文件夹",   color: "#fbbf24", bg: "rgba(180,100,10,0.75)" },
-  file:   { label: "文件",     color: "#fbbf24", bg: "rgba(180,100,10,0.75)" },
-  url:    { label: "网址",     color: "#34d399", bg: "rgba(5,120,80,0.75)" },
+  app:    { label: t("应用程序", "App"), color: "#60a5fa", bg: "rgba(37,99,235,0.75)" },
+  folder: { label: t("文件夹", "Folder"),   color: "#fbbf24", bg: "rgba(180,100,10,0.75)" },
+  file:   { label: t("文件", "File"),     color: "#fbbf24", bg: "rgba(180,100,10,0.75)" },
+  url:    { label: t("网址", "Website"),     color: "#34d399", bg: "rgba(5,120,80,0.75)" },
   ssh:    { label: "SSH",      color: "#c084fc", bg: "rgba(120,40,180,0.75)" },
-  script: { label: "脚本",     color: "#f87171", bg: "rgba(180,30,30,0.75)" },
-  project_task: { label: "项目任务", color: "#22d3ee", bg: "rgba(8,145,178,0.75)" },
-  system: { label: "系统",     color: "#94a3b8", bg: "rgba(60,80,120,0.75)" },
-  builtin: { label: "内置",    color: "#7dd3fc", bg: "rgba(18,22,45,0.90)" },
-  plugin: { label: "插件",     color: "#a7f3d0", bg: "rgba(20,120,90,0.78)" },
-  workflow: { label: "工作流", color: "#fb7185", bg: "rgba(159,18,57,0.75)" },
-  capability: { label: "能力", color: "#2dd4bf", bg: "rgba(13,148,136,0.75)" },
+  script: { label: t("脚本", "Script"),     color: "#f87171", bg: "rgba(180,30,30,0.75)" },
+  project_task: { label: t("项目任务", "Project task"), color: "#22d3ee", bg: "rgba(8,145,178,0.75)" },
+  system: { label: t("系统", "System"),     color: "#94a3b8", bg: "rgba(60,80,120,0.75)" },
+  builtin: { label: t("内置", "Built-in"),    color: "#7dd3fc", bg: "rgba(18,22,45,0.90)" },
+  plugin: { label: t("插件", "Plugin"),     color: "#a7f3d0", bg: "rgba(20,120,90,0.78)" },
+  workflow: { label: t("工作流", "Workflow"), color: "#fb7185", bg: "rgba(159,18,57,0.75)" },
+  capability: { label: t("能力", "Capability"), color: "#2dd4bf", bg: "rgba(13,148,136,0.75)" },
 };

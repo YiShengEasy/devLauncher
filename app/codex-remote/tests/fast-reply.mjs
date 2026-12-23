@@ -147,7 +147,7 @@ try {
     await nextPoll(held)
     items.push({ id: 'answer-' + number, kind: 'assistant', text: reply })
     Object.assign(thread, { status: 'completed', turnId: undefined, updatedAt: Date.now() })
-    const replyMs = await advance('.markdown[data-message-id="answer-' + number + '"]', reply)
+    const replyMs = await advance('.markdown[data-message-id="answer-' + number + '"] > p', reply)
     assert.equal(await page.evaluate(() => window.stream.readyState === EventSource.OPEN), true)
     assert.equal(posts, number)
     console.log(notify ? 'Change delivered' : 'Change missed', { pickupMs, replyMs })
@@ -159,6 +159,38 @@ try {
   await delay(2600)
   assert(historyReads - idleReads <= 1, 'Idle chat continued polling rapidly')
   assert.equal(pending.size, 0)
+
+  // Four other views of this device hold the available wait slots. A fifth
+  // view must keep its draft and receive replies even without SSE delivery.
+  const draft = page.getByLabel('消息', { exact: true })
+  await draft.fill('保留这条草稿')
+  await page.evaluate(() => {
+    window.limitWarnings = 0
+    new MutationObserver(() => {
+      if (document.body.innerText.includes('连接数已达上限')) window.limitWarnings++
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  Object.assign(thread, { status: 'active', turnId: 'busy', updatedAt: Date.now() })
+  const url = new URL('/api/thread?id=desktop', gateway.url)
+  const snapshot = await (await page.request.get(url.href)).json()
+  url.searchParams.set('after', snapshot.revision)
+  const beforeOccupy = polls
+  const occupied = Array.from({ length: 4 }, () => page.request.get(url.href))
+  await nextPoll(beforeOccupy + 3)
+  assert.equal(pending.size, 4)
+  const limited = page.waitForResponse(r => r.url().includes('&after=') && r.status() === 429)
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+  await limited
+  const atLimit = polls
+  items.push({ id: 'busy-answer', kind: 'assistant', text: '更新成功' })
+  await page.locator('.markdown[data-message-id="busy-answer"]').waitFor()
+  assert.equal(await page.evaluate(() => window.limitWarnings), 0)
+  assert.equal(await draft.inputValue(), '保留这条草稿')
+  assert.equal(await page.getByRole('button', { name: '排队发送', exact: true }).isEnabled(), true)
+  assert.equal(polls, atLimit, 'Immediately retried a saturated watch')
+  for (const response of await Promise.all(occupied)) assert.equal(response.status(), 200)
+  await page.waitForRequest(r => r.url().includes('&after='), { timeout: 18000 })
+  console.log('PASS saturated watches fall back to snapshots and recover without warnings')
   assert.equal(posts, 2)
   assert.deepEqual(sends, ['提问1', '提问2'])
   assert.deepEqual(errors, [])

@@ -29,15 +29,16 @@ describe("island file transfers", () => {
   });
 
   it("archives direct compact and header drops and resolves expanded targets in macOS points", () => {
+    expect(modeAt(position(595, 105), 640)).toBe("temporary");
     expect(modeAt(position(78, 18), 92)).toBe("archive");
     expect(modeAt(position(355, 18), 490)).toBe("archive");
-    for (const width of [360, 490]) {
+    for (const width of [360, 490, 640]) {
       expect([1, 3, 5, 7].map(n => modeAt(position(width * n / 8), width)))
         .toEqual(["archive", "favorite", "project", "temporary"]);
     }
   });
 
-  it.each([360, 490])("keeps the highlighted target and release hint in sync at %i px", async width => {
+  it.each([360, 490, 640])("keeps the highlighted target and release hint in sync at %i px", async width => {
     await files.handle({ type: "enter", paths, position: position(40, 3) }, 92);
     const check = (label: string, hint: string) => {
       const panel = render.mock.calls.at(-1)?.[0];
@@ -131,5 +132,39 @@ describe("island file transfers", () => {
     files.dispose();
     await pending;
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ type: "saving" }));
+  });
+
+  it("routes .env files by directory without copying their contents", async () => {
+    await files.handle({ type:"drop",paths:["/tmp/shop/.env.local"],position:position(30) },490);
+    expect(invoke).not.toHaveBeenCalled();
+    expect(render.mock.lastCall![0]).toMatchObject({type:"result",folder:"/tmp/shop"});
+  });
+
+  it("offers directory actions without importing or opening on drop", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(true);
+    await files.handle({ type: "drop", paths: ["/tmp/project"], position: position(30) }, 490);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("island_folder", { path: "/tmp/project" });
+    const panel = render.mock.lastCall![0]!;
+    const html = renderToStaticMarkup(createElement(FileTransferPanel, { panel, transfers: files, open: vi.fn() }));
+    expect(html).toContain("VS Code");
+    expect(html).toContain("终端");
+    expect(html).not.toContain("撤销");
+  });
+
+  it("keeps single-file import and undo, and waits for an explicit video action", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(false).mockResolvedValueOnce({ ...result, ids: [47] });
+    await files.handle({ type: "drop", paths: ["/tmp/clip.MOV"], position: position(40) }, 490);
+    const panel = render.mock.lastCall![0]!;
+    expect(panel).toMatchObject({ file: { id: 47, name: "clip.MOV" }, undo: "batch" });
+    const html = renderToStaticMarkup(createElement(FileTransferPanel, { panel, transfers: files, open: vi.fn() }));
+    expect(html).toContain("视频抽帧");
+    expect(html).toContain("撤销");
+    expect(invoke).toHaveBeenCalledTimes(2);
+    files.phoneOpen(true);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(render.mock.lastCall![0]).toBe(panel);
+    files.phoneOpen(false);
+    await vi.advanceTimersByTimeAsync(8100);
+    expect(render.mock.lastCall![0]).toBe(null);
   });
 });

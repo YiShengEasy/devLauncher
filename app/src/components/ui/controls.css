@@ -9,6 +9,7 @@
   --dl-title: 16px;
   --dl-control-height: 32px;
   --dl-radius: 7px;
+  --dl-input-focus: #aaa;
   --dl-text: #f1f4f9;
   --dl-muted: #aab3c1;
   --dl-border: rgb(207 224 251 / 20%);
@@ -31,6 +32,7 @@
   --dl-color-scheme: light;
   --dl-backdrop: rgb(0 0 0 / 24%);
   --theme-bg-solid: #ededed;
+  --dl-input-focus: #737373;
   --dl-text: #252525;
   --dl-muted: #5a5a5a;
   --dl-border: rgb(0 0 0 / 16%);
@@ -45,6 +47,8 @@
   --dl-danger: #ad2b2b;
   --dl-success: #126548;
   --dl-warning: #8a5000;
+  --dl-rim-light: #fffe;
+  --dl-press-depth: #0002;
   --dl-button-shadow: inset 0 1px white, 0 1px 1px #0001;
   --glyph-paper: #444;
   --glyph-ink: #fff;
@@ -66,6 +70,8 @@
   --dl-focus: #aecdf5;
   --dl-accent: #466490;
   --dl-highlight: rgb(199 218 255 / 14%);
+  --dl-rim-light: #eef5ff45;
+  --dl-press-depth: #0007;
   --dl-button-shadow: inset 0 1px #ffffff0b, 0 1px 1px #0003;
 }
 :root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) {
@@ -173,8 +179,20 @@
 .window-pin-button:hover > svg { color: var(--dl-text); }
 .dl-field:where(:not([data-density="plain"],:disabled)):hover { border-color: color-mix(in srgb, var(--dl-text) 35%, transparent); }
 :where(.dl-field, .dl-button):disabled { opacity: .48; cursor: default; }
-:where(.dl-button, .dl-field):focus-visible,
+:where(.dl-button, .dl-select, .dl-field:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])):focus-visible,
 .dl-select[aria-expanded="true"] { outline: 2px solid var(--dl-focus); outline-offset: 1px; }
+/* A search control with a leading icon owns its border on the wrapper. */
+:is(input, textarea).dl-field:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]):focus {
+  outline: none;
+  box-shadow: none;
+}
+.dl-field:not([data-density="plain"], [aria-invalid="true"], [type=radio], [type=checkbox], [type=range], [type=color], [type=file]):is(input, textarea):focus {
+  border-color: var(--dl-input-focus);
+}
+.dl-search-field { border-color: var(--dl-border); }
+label:has(> input.dl-field[data-density="plain"]:focus) {
+  border-color: var(--dl-input-focus);
+}
 .dl-field[aria-invalid="true"] { border-color: var(--dl-danger); }
 .dl-field::placeholder { color: var(--dl-muted); opacity: .85; }
 textarea.dl-field:where(:not([data-density="plain"])) { padding-block: 7px; resize: vertical; }
@@ -284,7 +302,7 @@ input.dl-field[type="range"] { min-height: 22px; }
   outline: none;
   box-shadow: none;
 }
-.dl-filter:focus-within { color: var(--dl-focus); }
+.dl-filter:focus-within { color: var(--dl-text); border-color: var(--dl-input-focus); }
 .dl-no-matches:not(:empty) { padding: 12px; text-align: center; color: var(--dl-muted); }
 .dl-modal {
   margin: auto;
@@ -331,4 +349,21 @@ input.dl-field[type="range"] { min-height: 22px; }
 @media (prefers-reduced-motion: no-preference) {
   .dl-switch { transition: background-color 140ms ease; }
   .dl-switch-thumb { transition: transform 140ms ease; }
+}
+
+/* The same bevel as the keycaps. Only the surface responds, never the icon. */
+@media (hover: hover) {
+  .dl-button:is([data-variant="primary"], [data-variant="danger"]):enabled:hover {
+    box-shadow: inset 0 1px var(--dl-rim-light, #fff4), inset 0 0 0 1px #ffffff26;
+    background-image: linear-gradient(#ffffff15, transparent);
+  }
+  .dl-button[data-variant="secondary"]:enabled:hover,
+  .dl-select:not([data-disabled]):hover {
+    box-shadow: inset 0 1px var(--dl-rim-light, #fff3), 0 1px 2px #0002;
+  }
+}
+.dl-button:is([data-variant="primary"], [data-variant="danger"], [data-variant="secondary"]):enabled:active,
+.dl-select:not([data-disabled]):active {
+  box-shadow: inset 0 2px 4px var(--dl-press-depth, #0004);
+  transition-duration: 55ms;
 }

@@ -167,7 +167,7 @@ export function ProjectWorkbench(props: Props) {
       <div>
         <div className="ops-project-name">
           <h1>{project.name}</h1>
-          <Button variant="ghost" density="compact" aria-pressed={project.favorite} aria-label={project.favorite ? tr("取消收藏", "Unfavorite") : tr("收藏项目", "Favorite projects")} onClick={props.onFavorite}>
+          <Button variant="ghost" density="compact" aria-pressed={project.favorite} aria-label={project.favorite ? tr("取消收藏", "Unfavorite") : tr("收藏项目", "Favorite project")} onClick={props.onFavorite}>
             <Star size={15} fill={project.favorite ? "currentColor" : "none"}/>
           </Button>
         </div>
@@ -176,7 +176,7 @@ export function ProjectWorkbench(props: Props) {
       </div>
       <div className="ops-project-actions">
         {plans.length > 1 && <label>{live ? tr("下次启动", "Next launch") : tr("启动方案", "Launch plan")}
-          <Select aria-label={tr("下次启动", "Next launch")} value={props.planId ?? ""} disabled={disabled} onValueChange={value => props.onPlan(value)}>
+          <Select aria-label={live ? tr("下次启动", "Next launch") : tr("启动方案", "Launch plan")} value={props.planId ?? ""} disabled={disabled} onValueChange={value => props.onPlan(value)}>
             {!next && <option value="">{tr("选择方案", "Select plan")}</option>}
             {plans.map(p => <option value={p.id} key={p.id}>{planName(p)}{p.id === (project.defaultPlanId ?? ORIGINAL_PLAN) && tr("（默认）", " (default)")}</option>)}
           </Select>
@@ -210,7 +210,7 @@ export function ProjectWorkbench(props: Props) {
       <Button variant="plain" onClick={() => props.onFiles()}>
         <ThemedIcon kind="folder" size={15} classic={<FolderOpen size={15}/>} />{tr("文件与配置", "Files & config")}
       </Button>
-      <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(nativeMessage(e)))}>{tr("项目资料", "Projects")}</Button>
+      <Button variant="plain" onClick={() => void hub.show(`project:${project.name}`).catch(e => props.onMessage(nativeMessage(e)))}>{tr("项目资料", "Resources")}</Button>
       {workflow && <Button variant="plain" onClick={() => props.onWorkflow(workflow.id)}>
         <ThemedIcon kind="workflow" size={15} classic={<Workflow size={15}/>} />{changed ? tr("下次启动步骤", "Next steps") : tr("启动步骤", "Launch steps")}
       </Button>}

@@ -64,6 +64,33 @@ test('file library filters only by safe fields, keeps original metadata private 
   } finally { await file.handle.close() }
 })
 
+test('an archived build can be downloaded without sharing its build tree or sensitive sources', async t => {
+  const { folder, db, add, list, folders, read } = fixture(t)
+  const original = join(folder, 'target', 'release', 'Setup.exe')
+  mkdirSync(join(folder, 'target', 'release'), { recursive: true })
+  writeFileSync(original, 'build tree')
+  const copy = add('Setup.exe', { archived: true, favorite: true, original })
+  add('unarchived.exe', { original })
+  add('renamed.exe', { archived: true, original: join(folder, 'target', 'secret.txt') })
+  add('hidden.exe', { archived: true, original: join(folder, '.hidden', 'target', 'app.exe') })
+  add('blocked.exe', { archived: true, original: join(folder, 'target', 'key.pem') })
+  add('target/direct.exe', { archived: true, original })
+  for (const view of ['recent', 'favorite', 'archive']) {
+    const { items } = await list({ view })
+    assert.deepEqual(items.map(i => i.name), ['Setup.exe'])
+    assert.equal(await read(items[0].ref), 'original')
+    assert(!JSON.stringify(items).includes(original))
+  }
+  const parent = (await folders()).items[0]
+  assert.deepEqual((await folders(parent.ref)).items.map(i => i.name), ['Setup.exe'])
+  const [item] = (await list({ query: 'setup.exe' })).items
+  for (const change of [{ archived: false }, { sensitive: true }, { missing: true }]) {
+    db.prepare('UPDATE files SET meta=? WHERE id=?').run(JSON.stringify({ ...copy, ...change }), copy.id)
+    await assert.rejects(read(item.ref), { status: 404 })
+    assert.deepEqual((await list()).items, [])
+  }
+})
+
 test('opaque references and directory navigation are scoped to a live personal grant', async t => {
   const { catalog, device, folder, inbox, add, list, folders, read } = fixture(t)
   add('first.json')

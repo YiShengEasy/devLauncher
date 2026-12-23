@@ -47,7 +47,7 @@
   }
 
   .theme-modal-backdrop {
-    background: var(--dl-backdrop) !important;
+    background: var(--modal-fill, var(--dl-backdrop)) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -114,25 +114,18 @@
 
   :where(button, [role="button"]) {
     transition:
-      transform var(--motion-fast) var(--motion-ease),
       background-color var(--motion-fast) ease,
       border-color var(--motion-fast) ease,
       color var(--motion-fast) ease,
       opacity var(--motion-fast) ease,
-      box-shadow var(--motion-fast) ease,
-      filter var(--motion-fast) ease;
+      box-shadow var(--motion-fast) ease;
   }
 
-  :where(button:not(:disabled), [role="button"]):hover {
-    filter: brightness(1.08);
+  :where(button:not(:disabled), [role="button"]:not([aria-disabled="true"])):active {
+    background-color: var(--dl-control-hover);
   }
 
-  :where(button:not(:disabled), [role="button"]):active {
-    transform: translateY(1px) scale(0.98);
-    filter: brightness(0.96);
-  }
-
-  :where(button, [role="button"], input, textarea, select):focus-visible {
+  :where(button, [role="button"], input:is([type=radio], [type=checkbox], [type=range], [type=color], [type=file]), select):focus-visible {
     outline: 2px solid var(--dl-focus);
     outline-offset: 2px;
   }
@@ -149,9 +142,14 @@
       box-shadow var(--motion-fast) ease;
   }
 
-  :where(input, textarea, select):not(.dl-filter input, [type=radio], [type=checkbox], [type=range]):focus {
-    border-color: var(--dl-focus);
-    box-shadow: 0 0 0 3px var(--dl-highlight);
+  /* Text fields indicate focus on their existing edge, including in WebKit. */
+  :where(input:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]), textarea):focus {
+    outline: none;
+    border-color: var(--dl-input-focus);
+  }
+
+  @media (forced-colors: active) {
+    :is(input, textarea):focus { outline: 2px solid Highlight !important; outline-offset: -2px; }
   }
 
   .glass,
@@ -163,19 +161,9 @@
     transform-origin: center;
   }
 
-  .motion-list > * {
-    will-change: transform, opacity;
-  }
-
-  .motion-panel,
-  .motion-dialog {
-    will-change: transform, opacity;
-  }
-
   .motion-icon {
     display: inline-grid;
     place-items: center;
-    will-change: transform;
   }
 
   .motion-scroll-area {
@@ -200,11 +188,11 @@
 
   .mac-window-control:hover {
     filter: brightness(1.08) saturate(1.08);
-    transform: scale(1.12);
+    box-shadow: 0 0 0 2px var(--dl-highlight);
   }
 
   .mac-window-control:active {
-    transform: scale(0.92);
+    box-shadow: inset 0 1px 3px #0004;
     filter: brightness(0.94);
   }
 
@@ -232,7 +220,7 @@
   }
 
   .quick-action-icon:hover {
-    transform: translateY(-4px) scale(1.04);
+
     border-color: rgba(125, 211, 252, 0.45) !important;
     background: rgba(255,255,255,0.095) !important;
     box-shadow: 0 12px 28px rgba(0,0,0,0.28), 0 0 18px rgba(56,189,248,0.16);
@@ -243,7 +231,7 @@
   }
 
   .quick-action-icon:active {
-    transform: translateY(-1px) scale(0.98);
+    box-shadow: inset 0 2px 4px #0003;
   }
 
   .entry-mode-shell {
@@ -464,6 +452,7 @@
     *::after {
       animation-duration: 1ms !important;
       animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0s !important;
       scroll-behavior: auto !important;
     }

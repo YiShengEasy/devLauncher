@@ -27,6 +27,7 @@ export interface LauncherActionRecord {
   builtinFeature?: BuiltinFeature;
   projectId?: string;
   fileId?: number;
+  restrictedFile?: boolean;
   clipboardId?: string;
   copyValue?: string;
   planId?: string;

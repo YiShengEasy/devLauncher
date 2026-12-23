@@ -53,24 +53,31 @@ func text(e *C.JNIEnv, s C.jstring) string {
 }
 
 //export Java_com_easyxuan_ipv4probe_MainActivity_runCheck
-func Java_com_easyxuan_ipv4probe_MainActivity_runCheck(e *C.JNIEnv, cl C.jclass, h C.jlong, ip, iface, auth C.jstring) C.jstring {
+func Java_com_easyxuan_ipv4probe_MainActivity_runCheck(e *C.JNIEnv, cl C.jclass, h C.jlong, ip, iface, auth C.jstring, prefix C.jint, network C.jstring) C.jstring {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
 	guard.Lock()
 	latest = diag.Report{}
 	stop = cancel
 	guard.Unlock()
 	defer func() { cancel(); guard.Lock(); stop = nil; guard.Unlock() }()
-	b := diag.Bind{IP: net.ParseIP(text(e, ip)).To4(), Interface: text(e, iface), Control: func(network, _ string, c syscall.RawConn) error {
+	bindFD := func(fd int) error {
+		if h == 0 {
+			return syscall.EINVAL
+		}
+		if x := C.bind_cell(C.longlong(h), C.int(fd)); x != 0 {
+			return syscall.Errno(x)
+		}
+		return nil
+	}
+	b := diag.Bind{Prefix: int(prefix), Network: text(e, network), IP: net.ParseIP(text(e, ip)).To4(), Interface: text(e, iface), Control: func(network, _ string, c syscall.RawConn) error {
 		if h == 0 || (network != "udp4" && network != "tcp4") {
 			return syscall.EINVAL
 		}
 		var err error
 		if e := c.Control(func(fd uintptr) {
-			if x := C.bind_cell(C.longlong(h), C.int(fd)); x != 0 {
-				err = syscall.Errno(x)
-			}
+			err = bindFD(int(fd))
 		}); e != nil {
 			return e
 		}

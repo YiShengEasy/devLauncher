@@ -1,8 +1,12 @@
-use crate::builtins::terminal::{stage_terminal_command, TerminalState};
+use crate::builtins::terminal::{
+    stage_terminal_command, stage_terminal_command_in_dir, TerminalState,
+};
 use crate::platform::{
     app_launch_spec, chrome_candidates, current_platform, folder_open_spec, shell_run_spec,
     spawn_spec, system_command_spec, unsupported_on_macos, Platform,
 };
+use std::path::{Path, PathBuf};
+use tauri::Manager;
 
 pub fn split_command_args(input: &str) -> Vec<String> {
     let mut args = Vec::new();
@@ -163,6 +167,130 @@ pub fn delete_web_password(origin: String, username: String) -> Result<(), Strin
             Ok(())
         }
         Err(e) => Err(e.to_string()),
+    }
+}
+
+fn keyboard_file_command(target: &str) -> Result<Option<(PathBuf, String)>, String> {
+    let path = Path::new(target);
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sh"))
+    {
+        return Ok(None);
+    }
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    if !path.is_file() {
+        return Err(format!("找不到脚本文件：{target}"));
+    }
+    // A running terminal receives keystrokes, so control characters cannot
+    // safely be passed through even inside a quoted argument.
+    let script = path.to_str().ok_or("无效的脚本路径")?;
+    if script.chars().any(char::is_control) {
+        return Err("脚本路径不能包含控制字符".into());
+    }
+    let cwd = path.parent().ok_or("无效的脚本目录")?;
+    let directory = cwd.to_str().ok_or("无效的脚本目录")?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("无效的脚本文件名")?;
+    let relative = format!("./{name}");
+    // The PTY starts here on a cold launch. Change directory explicitly too:
+    // login profiles can change it and an existing shell may be anywhere.
+    if current_platform() == Platform::Windows {
+        let bash = crate::builtins::projecttasks::git_bash_program()
+            .map_err(|_| "运行 .sh 脚本需要安装 Git for Windows")?;
+        let quote = |value: &str| crate::workflow::shell_quote(value, "powershell");
+        return Ok(Some((
+            cwd.to_owned(),
+            format!(
+                "Set-Location -LiteralPath {} -ErrorAction Stop; if ($?) {{ & {} -- {} }}",
+                quote(directory),
+                quote(&bash),
+                quote(&relative)
+            ),
+        )));
+    }
+    let quote = |value: &str| crate::workflow::shell_quote(value, "terminal");
+    let script = quote(&relative);
+    // An executable script can select its interpreter with a shebang.
+    // Otherwise run it through Bash without changing its permissions.
+    Ok(Some((
+        cwd.to_owned(),
+        format!(
+            "cd -- {} && if [ -x {script} ]; then {script}; else /bin/bash -- {script}; fi",
+            quote(directory)
+        ),
+    )))
+}
+
+#[tauri::command(async)]
+pub fn execute_keyboard_file(app: tauri::AppHandle, target: String) -> Result<(), String> {
+    match keyboard_file_command(&target)? {
+        Some((cwd, command)) => {
+            stage_terminal_command_in_dir(&app, &app.state::<TerminalState>(), command, Some(cwd))
+        }
+        None => open::that(target).map_err(|e| e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod keyboard_file_tests {
+    use super::*;
+
+    #[test]
+    fn only_shell_script_bindings_run_in_the_terminal() {
+        for path in [
+            "notes.txt",
+            "script.sh.bak",
+            "folder.sh/readme",
+            "https://example.org",
+        ] {
+            assert_eq!(keyboard_file_command(path).unwrap(), None);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.sh");
+        assert!(keyboard_file_command(missing.to_str().unwrap()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runs_script_in_its_directory_with_or_without_execute_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("项目 '$(echo test)'");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("input.txt"), "ok").unwrap();
+        let path = root.join("run me'; echo bad; '.SH");
+        std::fs::write(&path, "#!/bin/sh\ncase \"$0\" in ./*) ;; *) exit 1;; esac\nexec /bin/sh \"$(dirname \"$0\")/build-all.sh\"\n").unwrap();
+        std::fs::write(root.join("build-all.sh"), "cat ./input.txt\n").unwrap();
+        for mode in [0o644, 0o755] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            let (cwd, command) = keyboard_file_command(path.to_str().unwrap())
+                .unwrap()
+                .unwrap();
+            assert_eq!(cwd, root);
+            let command = format!("{command} && cat ./input.txt");
+            for start in [&cwd, dir.path()] {
+                let mut shell = if cfg!(target_os = "macos") {
+                    let mut zsh = std::process::Command::new("/bin/zsh");
+                    zsh.arg("-f");
+                    zsh
+                } else {
+                    std::process::Command::new("/bin/sh")
+                };
+                let output = shell
+                    .current_dir(start)
+                    .args(["-c", &command])
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{output:?}");
+                assert_eq!(output.stdout, b"okok");
+            }
+        }
+        let invalid = root.join("bad\nname.sh");
+        std::fs::write(&invalid, "").unwrap();
+        assert!(keyboard_file_command(invalid.to_str().unwrap()).is_err());
     }
 }
 

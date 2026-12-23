@@ -1,3 +1,5 @@
+import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { isMacPlatform } from "@/platform/shortcuts";
 import { nativeMessage } from "@/nativeMessage";
 import { t as trUi } from "../../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
@@ -10,7 +12,7 @@ import {
   QrCode, ShieldCheck, Smartphone, Square, Wifi,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { Button, Input, Select } from "@/components/ui/controls";
+import { Button, Input, Select, Switch } from "@/components/ui/controls";
 import { shareAddresses, viewerUrl, type HostStatus } from "./browserModel";
 
 interface NgrokStatus {
@@ -134,7 +136,7 @@ function FrpSettings({ host, frp, change, busy }: BrowserState) {
 
   return (
     <details className="rd-details">
-      <summary><ChevronRight size={15} />{trUi("自建 frp", "Self-hosted frp")} {frp && trUi("· 运行中", "· Running")}</summary>
+      <summary><ChevronRight size={15} />{trUi("手动 FRP 端口映射", "Manual FRP port mapping")} {frp && trUi("· 运行中", "· Running")}</summary>
       <form className="rd-stack" onSubmit={e => { e.preventDefault(); start(); }}>
         <p className="rd-warning">{trUi("frp 使用明文 HTTP，仅适用于受信任的专用网络。使用下方地址和本机 PIN 连接。", "frp uses unencrypted HTTP. Use only on trusted private networks. Connect with the address below and this computer’s PIN.")}</p>
         <label>{trUi("frpc 路径", "frpc path")}
@@ -240,7 +242,7 @@ function ActiveShare(props: BrowserState & { host: HostStatus }) {
       )}
       <details className="rd-details rd-separated">
         <summary>
-          <ChevronRight size={15} /><Globe size={15} />{trUi("外网连接", "Internet access")}
+          <ChevronRight size={15} /><Globe size={15} />{trUi("高级隧道设置", "Advanced tunnels")}
           <span className="rd-muted">{ngrok?.running ? trUi("ngrok 运行中", "ngrok running") : frp ? trUi("frp 运行中", "frp running") : "ngrok / frp"}</span>
         </summary>
         <div className="rd-stack">
@@ -262,7 +264,206 @@ function ActiveShare(props: BrowserState & { host: HostStatus }) {
   );
 }
 
+interface Gateway {
+  origin: string | null;
+  running: boolean;
+  supported: boolean;
+  durations: boolean;
+  frp?: string;
+  quick?: {
+    configured: boolean;
+    autoStart: boolean;
+    canAutoStart: boolean;
+    canTrust?: boolean;
+    trusted?: boolean;
+    multiGrant?: boolean;
+    grants?: { id: string; trusted: boolean; autoStart: boolean }[];
+    id?: string | null;
+    minutes?: number | null;
+  };
+  devices: { id: string; name: string; desktop: boolean; connected?: boolean; until?: number }[];
+}
+
+function durationChoices() {
+  return [
+    { value: "15", label: trUi("15 分钟", "15 minutes") },
+    { value: "60", label: trUi("1 小时", "1 hour") },
+    { value: "240", label: trUi("4 小时", "4 hours") },
+  ];
+}
+
+function QuickSettings({ gateway, quick, target, busy, save }: {
+  gateway: Gateway;
+  quick: NonNullable<Gateway["quick"]>;
+  target?: string;
+  busy: boolean;
+  save: (device?: Gateway["devices"][number], minutes?: number, autoStart?: boolean) => void;
+}) {
+  // A shortcut has its own target and duration, independent of temporary grants.
+  const [selection, select] = useState("");
+  const [minutes, duration] = useState(String(quick.minutes ?? 15));
+  const [autoStart, setAutoStart] = useState(quick.canAutoStart && quick.configured && quick.autoStart);
+  const id = selection || quick.id || target;
+  const phone = gateway.devices.find(d => d.id === id);
+  const ttl = gateway.durations ? minutes : "15";
+  const changed = quick.configured
+    ? quick.id !== id || quick.minutes !== Number(ttl) || quick.autoStart !== autoStart
+    : !!selection || ttl !== "15" || autoStart;
+  const ready = gateway.running && gateway.supported && gateway.devices.length > 0;
+  return <section className="rd-stack rd-separated rd-quick">
+    <div className="rd-row">
+      <h3>{trUi("灵动岛快捷远控", "Island remote control")}
+        {changed && <span className="rd-muted"> · {trUi("未保存", "Unsaved")}</span>}
+      </h3>
+      {quick.configured && <Button density="compact" variant="ghost" disabled={busy}
+        onClick={() => save()}>{trUi("移除快捷设备", "Remove shortcut")}</Button>}
+    </div>
+    {ready && <>
+      <div className="rd-target">
+        <Select aria-label={trUi("快捷设备", "Shortcut device")} value={phone?.id ?? ""} disabled={busy}
+          options={gateway.devices.map(d => ({ value: d.id, label: d.name }))} onValueChange={select} />
+        {gateway.durations && <Select aria-label={trUi("每次远控时长", "Duration per session")} value={ttl}
+          options={durationChoices()} onValueChange={duration} disabled={busy} />}
+      </div>
+      <div className="rd-row">
+        <Switch label={trUi("启动 DevLauncher 时自动开启", "Enable when DevLauncher starts")}
+          checked={autoStart} disabled={busy || !quick.canAutoStart} onCheckedChange={setAutoStart} />
+        <Button disabled={busy || !phone || (quick.configured && !changed)} onClick={() => phone && save(phone, Number(ttl), autoStart)}>
+          {!quick.configured ? trUi("设置快捷设备", "Set shortcut") : changed ? trUi("保存", "Save") : trUi("已保存", "Saved")}
+        </Button>
+      </div>
+    </>}
+    <p className="rd-muted">{!quick.canAutoStart
+      ? trUi("如需自动开启，请先在「配对与远程访问设置」中开启登录自启。", "To start automatically, enable launch at login in Pairing and remote access.")
+      : trUi("仅限一台个人设备，每次最长 4 小时。手动停止远控会关闭自动开启，保留灵动岛快捷开关。",
+        "One personal device, up to 4 hours per session. Stopping control disables automatic startup and keeps the Island shortcut.")}</p>
+  </section>;
+}
+
+export function GatewayShare({ gateway }: { gateway: Gateway }) {
+  const [busy, pending] = useState(false);
+  const [error, fail] = useState("");
+  const { confirm, dialog } = useConfirmDialog();
+  const granted = gateway.devices.filter(d => d.desktop).sort((a, b) => Number(!!b.connected) - Number(!!a.connected));
+  const active = granted[0];
+  const quick = gateway.quick;
+  const trusted = quick?.trusted ? gateway.devices.find(d => d.id === quick.id) : undefined;
+  const phone = active ?? trusted ?? gateway.devices.find(d => d.id === quick?.id) ?? gateway.devices[0];
+  const ready = gateway.running && gateway.supported && !!phone;
+  const choices = durationChoices();
+  const trustedDevices = quick?.multiGrant ? gateway.devices.filter(d => quick.grants?.some(g => g.trusted && g.id === d.id))
+    : trusted ? [trusted] : [];
+
+  async function saveQuick(device?: Gateway["devices"][number], minutes = 15, autoStart = false) {
+    if (busy) return;
+    pending(true);
+    fail("");
+    try {
+      if (device && (!quick?.configured || device.id !== quick.id || minutes !== quick.minutes || autoStart)) {
+        const time = choices.find(item => item.value === String(minutes))!.label;
+        if (!await confirm({
+          title: trUi(`将「${device.name}」设为快捷设备？`, `Set “${device.name}” as the shortcut device?`),
+          message: (autoStart ? trUi("每次启动 DevLauncher 时会自动开启远控，也可以从灵动岛开启。",
+            "Control will start with DevLauncher and can also be enabled from the Island.") :
+            trUi("可从灵动岛一键开启远控。", "You can start control from the Island with one click.")) +
+            trUi(`每次允许该设备查看屏幕并操作键鼠 ${time}。保存不会改变当前的远控状态。`,
+              ` Each time, this device can view the screen and use the mouse and keyboard for ${time}. Saving leaves current access unchanged.`),
+          confirmLabel: trUi("确认保存", "Save shortcut"), tone: "primary",
+        })) return;
+      }
+      await invoke("desktop_quick_control", device ? { action: "configure", id: device.id, minutes, autoStart } : { action: "clear" });
+      window.dispatchEvent(new Event("rd-refresh"));
+    } catch (e) { fail(nativeMessage(e)); }
+    finally { pending(false); }
+  }
+  async function stop(id?: string) {
+    if (busy || !active) return;
+    pending(true);
+    fail("");
+    try {
+      if (id) await invoke("codex_remote_control", { request: { action: "desktop", id, enabled: false } });
+      else await invoke("desktop_quick_control", { action: "stop" });
+      window.dispatchEvent(new Event("rd-refresh"));
+    } catch (e) { fail(nativeMessage(e)); }
+    finally { pending(false); }
+  }
+  const setup = () => invoke("show_codexremote_window").catch(e => fail(nativeMessage(e)));
+  return <section className="rd-stack rd-gateway">
+    <div className="rd-row">
+      <h2><MonitorSmartphone size={18} />{trUi("已配对设备", "Paired devices")}</h2>
+      <Button variant="primary" onClick={setup}>{trUi("设备与权限", "Device access")}</Button>
+    </div>
+    <p className="rd-muted">{!gateway.running ? trUi("在「设备与权限」启动手机服务。", "Start the mobile service in Device access.") :
+      !gateway.supported ? trUi("请在「设备与权限」更新后台。", "Update the service in Device access.") :
+      trUi("在「设备与权限」扫码配对，管理桌面、文件和 Codex 权限。", "Pair by QR code and manage desktop, file and Codex permissions in Device access.")}</p>
+    {quick?.multiGrant && granted.length > 1 && <div className="rd-row">
+      <span>{trUi(`${granted.length} 台已授权 · 同时仅限一台控制`, `${granted.length} authorized · One controller at a time`)}</span>
+      <Button variant="danger" disabled={busy} onClick={() => void stop()}>{trUi("停止全部远控", "Stop all control")}</Button>
+    </div>}
+    {granted.map(device => <div className="rd-row" key={device.id}>
+      <strong className="rd-grant">{device.name}{granted.length > 1 && " · " + device.id.slice(0, 6)}
+        {device.connected && trUi(" · 正在控制", " · In control")} · {device.until ? trUi("授权至 ", "Until ") +
+        new Date(device.until).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}) : trUi("已授权", "Authorized")}</strong>
+      <Button variant="danger" disabled={busy} onClick={() => void stop(device.id)}
+        aria-label={trUi("停止远控", "Stop control") + " · " + device.name + " · " + device.id.slice(0, 6)}>{trUi("停止远控", "Stop control")}</Button>
+    </div>)}
+    {trustedDevices.map(device => {
+      const enabled = quick?.multiGrant ? quick.grants?.find(g => g.id === device.id)?.autoStart : quick?.autoStart;
+      return <div className="rd-row rd-trust" key={device.id}>
+        <span><ShieldCheck size={15} aria-hidden />{device.name} · {enabled ? device.desktop
+          ? trUi("随时连接已开启", "Anytime access on") : trUi("等待恢复", "Pending restoration")
+          : trUi("随时连接已暂停", "Anytime access paused")}</span>
+      </div>;
+    })}
+    {quick && !quick.trusted && (ready || quick.configured) && <details className="rd-details rd-separated">
+      <summary><ChevronRight size={15} />{trUi("灵动岛快捷设置", "Island shortcut")}</summary>
+      <QuickSettings
+        key={JSON.stringify([quick.id, quick.minutes, quick.autoStart, quick.canAutoStart])}
+        gateway={gateway} quick={quick} target={phone?.id} busy={busy} save={saveQuick} />
+    </details>}
+    {error && <p role="alert">{error}</p>}
+    {dialog}
+  </section>;
+}
+
 export function BrowserHost(props: BrowserState) {
+  const [gateway, setGateway] = useState<Gateway>();
+  useEffect(() => {
+    if (!isMacPlatform()) return;
+    let revision = 0, timer: number;
+    async function refresh() {
+      clearTimeout(timer);
+      const id = ++revision;
+      try {
+        const result = await invoke<Gateway>("codex_remote_control", {request:{action:"status"}});
+        if (id === revision) setGateway(result);
+      } catch {
+        if (id === revision) setGateway(undefined);
+      }
+      if (id === revision) timer = window.setTimeout(refresh, 5000);
+    }
+    void refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("rd-refresh", refresh);
+    return () => {
+      revision++;
+      clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("rd-refresh", refresh);
+    };
+  }, []);
+  if (!gateway) return <StandaloneShare {...props} />;
+  return <div className="rd-page">
+    <GatewayShare key={gateway.origin} gateway={gateway} />
+    {props.host?.running ? <StandaloneShare {...props} /> :
+      <details className="rd-details rd-separated">
+        <summary><ChevronRight size={15} />{trUi("高级选项 · 局域网、ngrok、手动映射", "Advanced · LAN, ngrok, manual mapping")}</summary>
+        <StandaloneShare {...props} />
+      </details>}
+  </div>;
+}
+
+function StandaloneShare(props: BrowserState) {
   const { host, busy, error, change } = props;
   if (host?.running) return <ActiveShare {...props} host={host} />;
   return (
@@ -283,7 +484,7 @@ export function BrowserHost(props: BrowserState) {
         <ShieldCheck size={18} aria-hidden />
         <div className="rd-stack">
           <h3>{trUi("仅在可信网络中共享", "Only share on trusted networks")}</h3>
-          <p className="rd-muted">{trUi("局域网使用明文传输。持有链接的人可以查看屏幕并操作鼠标、键盘。需要跨网连接时，开启共享后可配置 ngrok。", "LAN traffic is unencrypted. Anyone with the link can see your screen and control your mouse and keyboard. Configure ngrok after sharing for Internet access.")}</p>
+          <p className="rd-muted">{trUi("局域网使用明文传输。持有链接的人可以查看屏幕并操作鼠标、键盘。", "LAN traffic is unencrypted. Anyone with the link can see your screen and control your mouse and keyboard.")}</p>
           {/Mac/.test(navigator.platform) && <p className="rd-muted">{trUi("首次使用请在系统设置的「隐私与安全性」中允许 DevLauncher 录制屏幕并使用辅助功能。", "Allow Screen Recording and Accessibility for DevLauncher in System Settings → Privacy & Security.")}</p>}
         </div>
       </section>

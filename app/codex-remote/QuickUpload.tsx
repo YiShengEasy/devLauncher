@@ -1,4 +1,4 @@
-import { t as tr } from "./locale";
+import { itemCount, t as tr } from "./locale";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, ClipboardPaste, FolderOpen, Image, MonitorUp, X } from "lucide-react";
 import { issue, type Snapshot } from "./api";
@@ -42,6 +42,8 @@ type Job = {
 export const UploadRevision = createContext(0);
 const UploadControl = createContext<{ job?: Job; open: () => void } | null>(null);
 
+export const useUploadBusy = () => useContext(UploadControl)?.job?.status === "busy";
+
 export function UploadButton() {
   const control = useContext(UploadControl);
   if (!control) return null;
@@ -49,7 +51,7 @@ export function UploadButton() {
   return <button type="button" className="upload-trigger" onClick={open}
     aria-label={tr("传到 Mac", "Send to Mac")} aria-haspopup="dialog" title={tr("传到 Mac", "Send to Mac")}>
     {job?.status === "busy" ?
-      <span className="upload-ring" style={{ background: `conic-gradient(var(--accent) ${job.percent}%, #dde9ff 0)` }}>
+      <span className="upload-ring" style={{ background: `conic-gradient(var(--info) ${job.percent}%, var(--rail) 0)` }}>
         <b>{job.percent}</b>
       </span> :
       <span className={job?.status}>
@@ -153,7 +155,7 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
       if (!signal.aborted) setJob({ ...batch, name: received[0], percent: 100, status: "success", received });
     } catch (error) {
       if (!signal.aborted) setJob({ ...batch, status: "failed", received,
-        error: (received.length ? tr("已上传 ", "Uploaded ") + received.length + tr(" 项，", " items, ") : "") + issue(error) });
+        error: (received.length ? tr(`已上传 ${itemCount(received.length)}，`, `${itemCount(received.length)} uploaded. `) : "") + issue(error) });
     } finally {
       if (active.current === controller) active.current = null;
       // Cancelling later chunks does not undo already accepted files.
@@ -198,15 +200,15 @@ export function QuickUpload({ state, offline, children }: { state: Snapshot; off
                 <strong className={busy ? "truncate" : "upload-name"}>{!busy && job.count > 1 ? job.count + tr(" 个文件", " files") : job.name}</strong>
                 <small>{busy && job.count > 1 && `${job.index}/${job.count} · `}{size(job.bytes)} · {destination}</small>
               </div>
-              {busy ? <b>{job.percent}%</b> : <Check size={23} color="#13825e" />}
+              {busy ? <b>{job.percent}%</b> : <Check size={23} color="var(--success)" />}
             </div>}
           {job.count > 1 && !!job.received?.length && <ul className="upload-results" aria-label={tr("已上传文件", "Uploaded files")}>
-            {job.received.map((name, i) => <li key={i}><Check size={15} color="#13825e" />{name}</li>)}
+            {job.received.map((name, i) => <li key={i}><Check size={15} color="var(--success)" />{name}</li>)}
           </ul>}
           {busy && <progress aria-label={tr("上传进度", "Progress")} value={job.percent} max={100} />}
           <div className="upload-actions">
             {failed ? <button type="button" onClick={() => setJob(undefined)}>{tr("返回", "Back")}</button> : <>
-              <button type="button" onClick={cancel}>{busy ? tr("取消上传", "Cancel") : tr("继续上传", "Resume")}</button>
+              <button type="button" onClick={cancel}>{busy ? tr("取消上传", "Cancel") : tr("继续上传", "Upload more")}</button>
               <button type="button" onClick={close}>{busy ? tr("收起", "Hide") : tr("完成", "Done")}</button>
             </>}
           </div>

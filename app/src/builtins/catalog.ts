@@ -51,5 +51,5 @@ export function builtinGroupsForBinding(saved?: BuiltinFeature) {
 export const BUILTIN_GROUPS = builtinGroupsForBinding();
 
 export const QUICK_BUILTINS: readonly BuiltinFeature[] = [
-  "operations", "screenshot", "clipboard", "quickmemory", "codexremote",
+  "operations", "screenshot", "clipboard", "filehub", "codexremote",
 ];

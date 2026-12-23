@@ -400,14 +400,84 @@ pub fn get_plugin_entry_url(
     Ok(entry.to_string_lossy().to_string())
 }
 
+const VIDEO_PLUGIN: &str = "devlauncher.tools.video-frame-sampler";
+const API_PLUGIN: &str = "devlauncher.tools.api-lab";
+
+// A single reusable host window gets one pending input. Never put file paths
+// or request bodies in navigation history, scripts or the plugin registry.
+struct PendingInput {
+    nonce: String,
+    plugin: &'static str,
+    value: String,
+    created: std::time::Instant,
+}
+static PENDING: std::sync::Mutex<Option<PendingInput>> = std::sync::Mutex::new(None);
+
+fn official_entry(plugin: &str, html: &str) -> bool {
+    // Pin released entry bytes so a sideloaded plugin cannot claim an
+    // official ID to receive private request data or a local file path.
+    let digest = match plugin {
+        VIDEO_PLUGIN => "17cd15c7c5d0cd5bbba8ed5ddec84089cb334378618d2858c7b69f8d3903e1b2",
+        API_PLUGIN => "e9199d05196ac53f975e479f2bd4326c0cc5548dee890f68109ac1b736cf67c5",
+        _ => return false,
+    };
+    sha256_hex(html.as_bytes()) == digest
+}
+
+fn with_input(plugin: &str, html: &str, value: &str) -> Result<String, String> {
+    if !official_entry(plugin, html) {
+        return Err("Update the official plugin first".into());
+    }
+    let escaped = value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let html = html.replacen("<html ", &format!(r#"<html data-prefill="{escaped}" "#), 1);
+    if plugin == VIDEO_PLUGIN {
+        // Adapter for the existing 1.0 sampler. Metadata only, no conversion.
+        return Ok(html.replacen(
+            "</body>",
+            r#"<script>
+            window.addEventListener("load", () => {
+                const input = document.getElementById("videoPath");
+                input.value = document.documentElement.dataset.prefill;
+                delete document.documentElement.dataset.prefill;
+                probeSelectedVideo().catch(error => setStatus(error.message, true));
+            }, {once:true});
+        </script></body>"#,
+            1,
+        ));
+    }
+    Ok(html)
+}
+
 #[tauri::command]
 pub fn get_plugin_entry_content(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     plugin_id: String,
     action_id: String,
+    prefill: Option<String>,
 ) -> Result<PluginEntryContent, String> {
-    let entry = PathBuf::from(get_plugin_entry_url(app, plugin_id, action_id)?);
-    let html = fs::read_to_string(&entry).map_err(|e| e.to_string())?;
+    let entry = PathBuf::from(get_plugin_entry_url(
+        app,
+        plugin_id.clone(),
+        action_id.clone(),
+    )?);
+    let mut html = fs::read_to_string(&entry).map_err(|e| e.to_string())?;
+    if let Some(nonce) = prefill {
+        if window.label() != "plugin-host" || action_id != "open" {
+            return Err("Unsupported prefill source".into());
+        }
+        let input = {
+            let mut slot = PENDING.lock().map_err(|e| e.to_string())?;
+            slot.take_if(|i| i.plugin == plugin_id && i.nonce == nonce)
+                .filter(|i| i.created.elapsed().as_secs() < 60)
+                .ok_or("Plugin input expired")?
+        };
+        html = with_input(&plugin_id, &html, &input.value)?;
+    }
     let base_dir = entry
         .parent()
         .ok_or_else(|| "plugin entry directory does not exist".to_string())?;
@@ -417,6 +487,75 @@ pub fn get_plugin_entry_content(
     })
 }
 
+#[tauri::command]
+pub async fn open_video_file(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    file_id: i64,
+) -> Result<(), String> {
+    let path = crate::filehub::action_file(&window, file_id).await?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mp4" | "mov" | "avi" | "mkv" | "m4v" | "webm") {
+        return Err("Unsupported video type".into());
+    }
+    open_prefilled_plugin(
+        app,
+        VIDEO_PLUGIN,
+        path.to_str().ok_or("Invalid video path")?.to_owned(),
+    )
+}
+
+#[tauri::command(async)]
+pub fn open_api_draft(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    draft: String,
+) -> Result<(), String> {
+    if !matches!(window.label(), "search" | "clipboard")
+        || draft.len() > 128 * 1024
+        || !serde_json::from_str::<serde_json::Value>(&draft).is_ok_and(|v| v.is_object())
+    {
+        return Err("Invalid request draft".into());
+    }
+    open_prefilled_plugin(app, API_PLUGIN, draft)
+}
+
+fn open_prefilled_plugin(
+    app: tauri::AppHandle,
+    plugin: &'static str,
+    value: String,
+) -> Result<(), String> {
+    let unavailable = if plugin == API_PLUGIN {
+        "api-plugin-unavailable"
+    } else {
+        "video-plugin-unavailable"
+    };
+    let path =
+        get_plugin_entry_url(app.clone(), plugin.into(), "open".into()).map_err(|_| unavailable)?;
+    if !fs::read_to_string(path).is_ok_and(|html| official_entry(plugin, &html)) {
+        return Err(unavailable.into());
+    }
+    let nonce = format!("{:032x}", rand::random::<u128>());
+    *PENDING.lock().map_err(|e| e.to_string())? = Some(PendingInput {
+        nonce: nonce.clone(),
+        plugin,
+        value,
+        created: std::time::Instant::now(),
+    });
+    let result = show_plugin(app, plugin, "open", &format!("&prefill={nonce}"));
+    if result.is_err() {
+        PENDING
+            .lock()
+            .map_err(|e| e.to_string())?
+            .take_if(|i| i.nonce == nonce);
+    }
+    result
+}
+
 #[tauri::command(async)]
 pub fn open_plugin_window(
     app: tauri::AppHandle,
@@ -424,10 +563,19 @@ pub fn open_plugin_window(
     action_id: String,
 ) -> Result<(), String> {
     get_plugin_entry_url(app.clone(), plugin_id.clone(), action_id.clone())?;
+    show_plugin(app, &plugin_id, &action_id, "")
+}
+
+fn show_plugin(
+    app: tauri::AppHandle,
+    plugin_id: &str,
+    action_id: &str,
+    suffix: &str,
+) -> Result<(), String> {
     let url = format!(
-        "index.html?entry=plugin-host&pluginId={}&actionId={}",
-        url_component(&plugin_id),
-        url_component(&action_id),
+        "index.html?entry=plugin-host&pluginId={}&actionId={}{suffix}",
+        url_component(plugin_id),
+        url_component(action_id),
     );
 
     if let Some(win) = app.get_webview_window("plugin-host") {
@@ -451,4 +599,23 @@ pub fn open_plugin_window(
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod prefill_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_official_entries_and_escapes_dropped_paths() {
+        let video = include_str!("../../../examples/plugins/video-frame-sampler/dist/index.html");
+        let api = include_str!("../../../examples/plugins/api-lab/dist/index.html");
+        assert!(official_entry(API_PLUGIN, api));
+        assert!(with_input(API_PLUGIN, video, "request").is_err());
+        assert!(with_input(VIDEO_PLUGIN, &format!("{video} "), "/tmp/a.mp4").is_err());
+        let html = with_input(VIDEO_PLUGIN, video, r#"/a"><script>evil()</script>&.mp4"#).unwrap();
+        assert!(html.contains("data-prefill="));
+        assert!(html.contains("probeSelectedVideo().catch"));
+        assert!(html.contains("&quot;&gt;&lt;script&gt;evil()&lt;/script&gt;&amp;.mp4"));
+        assert!(!html.contains("<script>evil()"));
+    }
 }

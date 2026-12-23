@@ -283,11 +283,33 @@ pub fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     let _ = window_pinning::apply_window_pin_state(app, "main");
     window_pinning::prepare_window_for_current_space(&win)?;
     fit_keyboard_window(&win);
-    show_entry_window(&win)?;
-    win.unminimize().map_err(|e| e.to_string())?;
-
-    win.set_focus().map_err(|e| e.to_string())?;
-    Ok(())
+    #[cfg(target_os = "macos")]
+    return run_on_main_thread_sync(&win, |win| {
+        let window = ns_window(win)?;
+        // Complete the transition in one AppKit turn. An animated order-out
+        // must not finish after the next shortcut has already reopened us.
+        window.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
+        let mtm =
+            objc2::MainThreadMarker::new().ok_or("Keyboard activation requires main thread")?;
+        let application = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        if application.isHidden() {
+            application.unhideWithoutActivation();
+        }
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        window.makeKeyAndOrderFront(None);
+        win.set_focus().map_err(|e| e.to_string())?;
+        // Window activation alone does not restore WKWebView as first responder.
+        let webview: &tauri::Webview = win.as_ref();
+        webview.set_focus().map_err(|e| e.to_string())
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        show_entry_window(&win)?;
+        win.unminimize().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())
+    }
 }
 
 fn set_position_if_present(

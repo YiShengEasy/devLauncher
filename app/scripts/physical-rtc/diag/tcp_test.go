@@ -3,6 +3,8 @@ package diag
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -16,6 +18,56 @@ import (
 	"github.com/pion/stun/v4"
 	"golang.org/x/sys/unix"
 )
+
+func TestTCPOpenReason(t *testing.T) {
+	if got := tcpOpenReason(nil); got != "connected" {
+		t.Fatalf("successful open classified as %q", got)
+	}
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{context.Canceled, "cancelled"},
+		{context.DeadlineExceeded, "timeout"},
+		{os.ErrDeadlineExceeded, "timeout"},
+		{syscall.ETIMEDOUT, "timeout"},
+		{syscall.ECONNREFUSED, "refused"},
+		{syscall.ECONNRESET, "reset"},
+		{syscall.ENETUNREACH, "unreachable"},
+		{syscall.EHOSTUNREACH, "unreachable"},
+		{syscall.ENETDOWN, "unreachable"},
+		{syscall.EHOSTDOWN, "unreachable"},
+		{syscall.EADDRINUSE, "in_use"},
+		{syscall.EADDRNOTAVAIL, "no_address"},
+		{syscall.EPERM, "denied"},
+		{syscall.EACCES, "denied"},
+		{errors.New("unclassified endpoint details"), "other"},
+	} {
+		err := &net.OpError{Op: "dial", Net: "tcp4",
+			Addr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 51234},
+			Err:  os.NewSyscallError("connect", tc.cause)}
+		if got := tcpOpenReason(err); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestTCPDialDetail(t *testing.T) {
+	// Fail during socket setup before sending a SYN.
+	b := Bind{IP: net.IPv4(127, 0, 0, 1), Control: func(_, _ string, _ syscall.RawConn) error {
+		return os.NewSyscallError("bind", syscall.EADDRINUSE)
+	}}
+	calls := 0
+	c, err := tcpDial(context.Background(), b, 51234, "127.0.0.1:51235", func(reason string, elapsed time.Duration) {
+		calls++
+		if reason != "in_use" || elapsed < 0 {
+			t.Fatalf("invalid open detail %q %v", reason, elapsed)
+		}
+	})
+	if c != nil || err == nil || err.Error() != "tcp4 connect failed" || calls != 1 {
+		t.Fatal("expected one sanitized callback and a generic dial error")
+	}
+}
 
 func TestTCPMappingEn0(t *testing.T) {
 	if runtime.GOOS != "darwin" || os.Getenv("DL_TCP_STUN_TEST") != "en0" {
@@ -61,7 +113,7 @@ func TestTCPMappingEn0(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	c, err := tcpDial(ctx, b, 0, tcpSTUN)
+	c, err := tcpDial(ctx, b, 0, tcpSTUN, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +124,28 @@ func TestTCPMappingEn0(t *testing.T) {
 	if err != nil {
 		t.Fatal("TCP STUN binding unavailable")
 	}
-	t.Log("TCP STUN mapped on en0, preserved port:", mapped.Port == c.LocalAddr().(*net.TCPAddr).Port)
+	port := c.LocalAddr().(*net.TCPAddr).Port
+	t.Log("TCP STUN mapped on en0, preserved port:", mapped.Port == port)
+	if os.Getenv("DL_TCP_REUSE_TEST") != "en0" {
+		return
+	}
+	// Compare the exact same source binding with a known working TLS service
+	// on our broker, while the first STUN connection is still active.
+	probe, err := tcpDial(ctx, b, port, "192.0.2.10:443", func(why string, elapsed time.Duration) {
+		t.Log("concurrent TCP source reuse:", why, elapsed.Milliseconds(), "ms")
+	})
+	if err != nil {
+		t.Fatal("TCP source reuse failed")
+	}
+	defer probe.Close()
+	secure := tls.Client(probe, &tls.Config{ServerName: "remote.example.invalid", MinVersion: tls.VersionTLS12})
+	if secure.HandshakeContext(ctx) != nil {
+		t.Fatal("TLS service verification failed")
+	}
+	if probe.LocalAddr().(*net.TCPAddr).Port != port {
+		t.Fatal("port changed")
+	}
+	t.Log("same en0 port verified with TLS service")
 }
 
 func TestTCPMappingFraming(t *testing.T) {

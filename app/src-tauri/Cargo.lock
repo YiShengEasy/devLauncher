@@ -60,7 +60,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -73,6 +73,7 @@ dependencies = [
  "enigo",
  "futures-util",
  "hmac 0.12.1",
+ "httparse",
  "image 0.25.10",
  "keyring",
  "libc",
@@ -84,6 +85,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "open",
+ "plist",
  "portable-pty",
  "postgres-native-tls",
  "quick-xml 0.39.4",

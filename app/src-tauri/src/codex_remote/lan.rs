@@ -68,7 +68,10 @@ fn issue(base: &Path, ip: Ipv4Addr) -> Result<Value, Box<dyn std::error::Error>>
     export.write_all(root.der().as_ref())?;
     export.persist_noclobber(public.join(&name))?;
     let _ = private.keep();
-    Ok(json!({"cert":cert,"key":key,"name":name,"fingerprint":fingerprint}))
+    Ok(json!({
+        "cert":cert,"key":key,"name":name,"fingerprint":fingerprint,
+        "ip":ip.to_string(),"expiresAt":(now + Duration::days(30)).unix_timestamp() * 1000
+    }))
 }
 
 pub(super) fn generate(base: &Path, ip: &str) -> Result<Value, String> {
@@ -97,6 +100,10 @@ mod tests {
     fn issues_lan_leaf_and_exports_only_the_public_certificate() {
         let base = tempfile::tempdir().unwrap();
         let files = generate(base.path(), "192.168.20.1").unwrap();
+        assert_eq!(files["ip"], "192.168.20.1");
+        let expires = files["expiresAt"].as_i64().unwrap() / 1000;
+        let remaining = expires - OffsetDateTime::now_utc().unix_timestamp();
+        assert!((29 * 86400..=30 * 86400).contains(&remaining));
         let key = Path::new(files["key"].as_str().unwrap());
         let public = base.path().join("public");
         assert!(!key.starts_with(&public));

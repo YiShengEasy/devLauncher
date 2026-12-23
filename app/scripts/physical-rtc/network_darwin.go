@@ -62,6 +62,13 @@ func hardware() (*physicalNet, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Prefer the kernel-selected physical uplink. Ignore any tunnel route.
+	preferred := ""
+	if route, e := exec.CommandContext(ctx, "/sbin/route", "-n", "get", "192.0.2.10").Output(); e == nil {
+		if m := regexp.MustCompile("interface: +([a-z]+[0-9]+)").FindSubmatch(route); len(m) == 2 && allowed[string(m[1])] {
+			preferred = string(m[1])
+		}
+	}
 	n := &physicalNet{Net: base, byIP: map[string]net.Interface{}}
 	list, err := net.Interfaces()
 	if err != nil {
@@ -78,7 +85,7 @@ func hardware() (*physicalNet, error) {
 				continue
 			}
 			n.byIP[ip.String()] = it
-			if n.source == nil && ip.To4() != nil {
+			if ip.To4() != nil && (n.source == nil || it.Name == preferred && n.primary.Name != preferred) {
 				n.primary = it
 				n.source = ip.To4()
 			}

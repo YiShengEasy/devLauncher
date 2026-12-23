@@ -16,15 +16,15 @@ export function renderPairPage(pair) {
 <title>配对手机 · Codex Remote</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;padding:28px 16px;min-height:100dvh;display:grid;place-items:center;text-align:center;background:#fafbf9;color:#172c26;font:16px/1.55 system-ui,sans-serif}
+body{margin:0;padding:28px 16px;min-height:100dvh;display:grid;place-items:center;text-align:center;background:#fafafa;color:#252525;font:16px/1.55 system-ui,sans-serif}
 main{max-width:min(460px,100%);min-width:0;overflow-wrap:anywhere}
 html[lang=en] [lang=zh-CN],html[lang=zh-CN] [lang=en]{display:none}
-button{margin-left:14px;border:1px solid #dce6e0;background:white;color:inherit;padding:6px 12px;border-radius:8px;cursor:pointer}
-header{font-weight:650;color:#00634e}h1{font-size:24px;margin:14px 0 4px}
-p{margin:6px 0;color:#475d56}svg{display:block;width:min(268px,78vw);height:auto;margin:16px auto;border:1px solid #dce6e0;border-radius:12px;background:white}
+button{margin-left:14px;border:1px solid #d5d5d5;background:white;color:inherit;padding:6px 12px;border-radius:8px;cursor:pointer}
+header{font-weight:650;color:#39424e}h1{font-size:24px;margin:14px 0 4px}
+p{margin:6px 0;color:#535353}svg{display:block;width:min(268px,78vw);height:auto;margin:16px auto;border:1px solid #d5d5d5;border-radius:12px;background:white}
 code{display:block;font-size:23px;font-weight:600;letter-spacing:.1em}
-small{display:block;max-width:380px;margin:20px auto 0;padding-top:16px;border-top:1px solid #dce6e0;color:#586a63}
-time{font-variant-numeric:tabular-nums;color:#00634e}a{color:#00634e}
+small{display:block;max-width:380px;margin:20px auto 0;padding-top:16px;border-top:1px solid #d5d5d5;color:#5a5a5a}
+time{font-variant-numeric:tabular-nums;color:#39424e}a{color:#39424e}
 </style></head><body><main><header>Codex Remote<button id="language">English</button></header>
 <script nonce="${nonce}">
 const language = document.querySelector('#language')
@@ -53,9 +53,9 @@ renderLanguage()
     value: url, size: 268, marginSize: 4, title: '手机浏览器扫码配对',
   }))
   return start + `<div lang="en"><h1>Scan with your phone</h1>
-<p>${pair.autoRenew === false ? 'Reuse this code for one hour. Generate a new code in Settings when it expires.' : 'Reuse this code until it refreshes automatically every hour.'}</p></div>
+<p>${pair.autoRenew === false ? 'Reuse this code for seven days. Generate a new code in Settings when it expires.' : 'Reuse this code until it refreshes automatically every seven days.'}</p></div>
 <div lang="zh-CN"><h1>用手机浏览器扫码</h1>
-<p>${pair.autoRenew === false ? '同一码在一小时内可多次使用，到期后请在设置中重新生成。' : '同一码可多次使用，页面每小时自动换码。'}</p>
+<p>${pair.autoRenew === false ? '同一码在7 天内可多次使用，到期后请在设置中重新生成。' : '同一码可多次使用，页面每 7 天自动换码。'}</p>
 </div><section>${qr}
 <p lang="zh-CN">或在 ${origin} 输入</p><p lang="en">Or enter this code at ${origin}</p>
 <code>${code.match(/.{4}/g).join(' ')}</code></section>
@@ -82,7 +82,9 @@ function tick() {
     return
   }
   document.querySelector('time').textContent =
-    Math.floor(remaining / 60) + (english ? 'm ' : ' 分 ') + String(remaining % 60).padStart(2, '0') + (english ? 's' : ' 秒')
+    (remaining >= 86400 ? Math.floor(remaining / 86400) + (english ? 'd ' : ' 天 ') : '') +
+    (remaining >= 3600 ? Math.floor(remaining / 3600) % 24 + (english ? 'h ' : ' 小时 ') : '') +
+    Math.floor(remaining / 60) % 60 + (english ? 'm ' : ' 分 ') + String(remaining % 60).padStart(2, '0') + (english ? 's' : ' 秒')
 }
 tick()
 setInterval(tick, 1000)

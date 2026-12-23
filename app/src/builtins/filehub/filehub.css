@@ -230,3 +230,5 @@
 .fh-command[data-disabled] { opacity: .48; cursor: default; }
 .fh-command:last-child { color: var(--dl-danger); }
 .fh-menu [role="separator"] { flex: 0 0 1px; background: var(--dl-border); margin: 4px 6px; }
+
+@media (max-width: 920px) { .fh-actions .fh-quick { display: none; } }

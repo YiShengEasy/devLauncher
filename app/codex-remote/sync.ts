@@ -1,7 +1,7 @@
 import { t as tr } from "./locale";
-import { monitor, onDirect } from "./transport";
+import { monitor, onDirect, lastLan } from "./transport";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, issue, Unpaired, type Snapshot } from "./api";
+import { api, issue, threadBatch, Unpaired, type Snapshot } from "./api";
 
 const preference = "codex-remote.notifications";
 const grantKey = "codex-remote.identity";
@@ -47,7 +47,9 @@ export async function toggleNotifications() {
 }
 
 function allThreads(state: Snapshot) {
-  return state.workbuddy && !state.guest ? state.threads.concat(state.workbuddy.threads) : state.threads;
+  const rows = [...state.threads, ...(state.threadPage?.busy ?? [])];
+  if (state.workbuddy && !state.guest) rows.push(...state.workbuddy.threads, ...(state.workbuddy.threadPage?.busy ?? []));
+  return [...new Map(rows.map(row => [row.id, row])).values()];
 }
 
 function notifyChanges(before: Snapshot, after: Snapshot) {
@@ -84,6 +86,13 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
   const [revision, setRevision] = useState(0);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const read = useRef<() => void>(() => {});
+  const selection = useRef("");
+  const [applied, setApplied] = useState("");
+  const selectThreads = useCallback((next: string) => {
+    if (selection.current === next) return;
+    selection.current = next;
+    read.current();
+  }, []);
   const refresh = useCallback(() => read.current(), []);
 
   useEffect(() => {
@@ -95,10 +104,15 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     let poll: number | undefined;
     let source: EventSource | undefined;
     let stopMonitor: (() => void) | undefined;
+    let warmIdentity: string | undefined;
+    try {
+      const hint = lastLan();
+      if (hint && hint === (identity ?? localStorage.getItem(grantKey))) warmIdentity = hint;
+    } catch { /* HTTPS bootstrap */ }
     let failures = 0;
     let lastRead = 0;
     function schedule() {
-      if (closed || pending != null) return;
+      if (closed || pending != null || (document.hidden && !notificationsOn())) return;
       // Deliver the leading change immediately, coalescing subsequent token bursts.
       pending = window.setTimeout(update, Math.max(0, lastRead + 200 - Date.now()));
     }
@@ -151,7 +165,7 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     function switchRoute() {
       source?.close();
       source = undefined;
-      if (!closed && navigator.onLine) void update(true);
+      if (!closed && !document.hidden && navigator.onLine) void update(true);
     }
     function offline() {
       disconnect();
@@ -161,6 +175,20 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     }
     function resume() {
       if (!document.hidden) void update(true);
+    }
+    function visibility() {
+      if (document.hidden) {
+        if (!notificationsOn()) {
+          window.clearTimeout(poll);
+          window.clearTimeout(pending);
+          pending = undefined;
+        }
+        return;
+      }
+      // Some mobile browsers keep a dead EventSource marked OPEN after sleep.
+      source?.close();
+      source = undefined;
+      resume();
     }
     async function update(force = false) {
       window.clearTimeout(pending);
@@ -186,7 +214,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         else setRevision(n => n + 1);
       }
       try {
-        const current = await api<Snapshot>("state", undefined, previous?.identity ?? identity, attempt.signal);
+        const selected = selection.current;
+        const current = await api<Snapshot>("state?limit=" + threadBatch + selected, undefined, previous?.identity ?? identity ?? warmIdentity, attempt.signal);
         if (closed || attempt !== loading) return;
         if (!Array.isArray(current?.threads) || !Array.isArray(current.projects) || !Array.isArray(current.requests)) {
           throw Error(tr("服务响应异常", "Invalid response"));
@@ -199,10 +228,16 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         }
         if (!previous && current.identity) changeGrant(current.identity);
         if (previous) notifyChanges(previous, current);
+        if (warmIdentity && (current.identity !== warmIdentity || current.guest || current.transport !== "public")) {
+          stopMonitor?.();
+          stopMonitor = undefined;
+          warmIdentity = undefined;
+        }
         if (!stopMonitor && current.transport && current.identity) {
           stopMonitor = monitor(current.identity, current.transport, !!current.guest, schedule, switchRoute);
         }
         previous = current;
+        setApplied(selected);
         setState(current);
         setError("");
         subscribe();
@@ -231,13 +266,14 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         }
       }
     }
+    if (warmIdentity) stopMonitor = monitor(warmIdentity, "public", false, schedule, switchRoute);
     read.current = () => void update(true);
     void update();
     window.addEventListener("offline", offline);
     window.addEventListener("storage", switchGrant);
     window.addEventListener("online", resume);
     window.addEventListener("pageshow", resume);
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       closed = true;
       stopMonitor?.();
@@ -247,8 +283,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
       window.removeEventListener("storage", switchGrant);
       window.removeEventListener("online", resume);
       window.removeEventListener("pageshow", resume);
-      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [onUnpaired, identity]);
-  return { state, error, refresh, refreshing, revision, refreshEpoch };
+  return { state, error, refresh, refreshing, revision, refreshEpoch, selectThreads, applied };
 }

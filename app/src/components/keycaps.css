@@ -13,6 +13,7 @@
   --tab-shadow: #0000001a;
   --cap-light: #fff;
   --cap-hover: rgb(0 0 0 / 5%);
+  --cap-glint: #ffffffdf;
   --cap-hit: #dedede;
   --dl-text: #252525;
   --dl-muted: #565656;
@@ -28,6 +29,7 @@
   --glyph-red: #ef5261;
 }
 [data-keycap="graphite"] {
+  --cap-glint: #deebff40;
   --plate: 37 41 50;
   --plate-filter: blur(20px);
   --plate-shadow: 0 0 0 1px #10182533, inset 0 1px 1px #fff7, 0 3px 0 #16203940, 0 5px 9px #121f3636;
@@ -53,7 +55,7 @@
   overflow: hidden;
   outline: none;
   border: none;
-  border-radius: clamp(18px, 2.5vw, 30px);
+  border-radius: var(--keyboard-radius, clamp(18px, 2.5vw, 30px));
   background: linear-gradient(#ffffff0c, transparent 40%), rgb(var(--plate) / var(--keycap-opacity));
   -webkit-backdrop-filter: var(--plate-filter);
   backdrop-filter: var(--plate-filter);
@@ -161,11 +163,18 @@
   pointer-events: none;
 }
 .keyboard-key.keycap > div { position: relative; }
+.keyboard-key.keycap::before {
+  background: linear-gradient(145deg, var(--cap-glint), transparent 54%), var(--cap-hover);
+  box-shadow: inset 0 1px var(--cap-glint);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
 .keyboard-key.keycap[data-hover="true"]:hover::before {
-  background-color: var(--cap-hover);
-  transition: background-color 100ms ease;
+  opacity: 1;
+  transition-duration: 95ms;
 }
 .keyboard-key.keycap[data-drop="true"]::before {
+  opacity: 1;
   box-shadow: inset 0 0 0 2px var(--dl-muted);
 }
 .keyboard-key.keycap:is([data-pressed], :active:not([data-source="true"])) {
@@ -173,7 +182,7 @@
   background-color: var(--cap-hit);
 }
 .keyboard-key.keycap:is([data-pressed], :active):not([data-source="true"])::before {
-  background-color: transparent;
+  opacity: 0;
   transition: none;
 }
 @container (max-height: 54px) {

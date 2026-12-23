@@ -64,7 +64,8 @@ func comparison(p *endpoint, data string) {
 		return
 	}
 	var buffer [96]byte
-	for replies < 3 {
+	bindings := 0
+	for replies < 3 || p.extended && bindings < 2 {
 		size, src, e := c.ReadFromUDP(buffer[:])
 		if e != nil {
 			return
@@ -73,7 +74,19 @@ func comparison(p *endpoint, data string) {
 			continue
 		}
 		received++
-		if !hmac.Equal(buffer[:size], proof(key, "request")) {
+		if p.extended && bindings < 2 {
+			if resp := alternateBinding(buffer[:size], key, src); resp != nil {
+				if _, e = c.WriteToUDP(resp, src); e != nil {
+					return
+				}
+				bindings++
+				if bindings == 2 {
+					return
+				}
+				continue
+			}
+		}
+		if replies >= 3 || !hmac.Equal(buffer[:size], proof(key, "request")) {
 			continue
 		}
 		verified++

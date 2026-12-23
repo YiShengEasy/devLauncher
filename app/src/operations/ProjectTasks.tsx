@@ -148,7 +148,8 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
   const remove = async () => {
     if (!profile || project || !await confirm({
       title: tr("移除任务档案", "Remove task profile"), confirmLabel: tr("移除档案", "Remove profile"),
-      message: profile.root + "\n此目录的任务收藏、配置收藏和参数记录也会移除。引用此档案的工作流将无法执行。磁盘文件会保留。",
+      message: profile.root + "\n" + tr("此目录的任务收藏、配置收藏和参数记录也会移除。引用此档案的工作流将无法执行。磁盘文件会保留。",
+        "This also removes saved tasks, configs and arguments for this folder. Workflows using this profile will stop working. Files on disk are kept."),
     })) return;
     await invoke("remove_project_profile", { projectId: profile.id });
     cacheProjectTasksData(await loadProjectTasksData(false));
@@ -169,7 +170,8 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
         onClick={() => { setArchive(!archive); changeRoot(""); }}>
         {archive ? tr("返回当前项目", "Back to project") : tr("本机任务档案", "Local task profiles")}
       </Button>}
-      {paths.length > 0 && <Select value={root} disabled={loading || busy} title={root} aria-label={tr("项目任务目录", "Task folder")}
+      {paths.length === 1 && <span className="ops-task-root" title={root}><FolderOpen size={14} aria-hidden/><span><bdi dir="ltr">{root}</bdi></span></span>}
+      {paths.length > 1 && <Select value={root} disabled={loading || busy} title={root} aria-label={tr("项目任务目录", "Task folder")}
         onValueChange={changeRoot}>
         {paths.map(path => <option key={path} value={path}>{path}</option>)}
       </Select>}

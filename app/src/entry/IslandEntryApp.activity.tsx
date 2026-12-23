@@ -42,7 +42,7 @@ export function activityLinks(rows: ActivityRow[], now = Date.now()) {
   });
 }
 
-// Only mounted while the action row is expanded. Coalesce workflow updates,
+// Coalesce workflow updates for the action row,
 // and recheck active sessions occasionally because their terminal can exit independently.
 export function watchActivity(render: (links: ReturnType<typeof activityLinks>) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,7 +93,7 @@ export function IslandActivity({ open }: { open: (target: ProjectTarget) => void
           <Button variant="plain" type="button" key={label} data-failure={failure} aria-label={title} title={title}
             onClick={() => open(target)}>
             <Icon size={13} aria-hidden="true" />
-            {links.length === 1 && count === 1 ? <span>{name}</span> : null}
+            {(progress || (links.length === 1 && count === 1)) ? <span>{name}</span> : null}
             {progress ? label + position : links.length === 1 && count === 1 ? label : `${label} ${count}`}
           </Button>
         );

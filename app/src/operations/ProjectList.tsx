@@ -1,7 +1,7 @@
 import { t as tr } from "../i18n";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { Button, Input, Select } from "@/components/ui/controls";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { buildProjectActionRecords, searchActionRecords } from "@/launcher/actionIndex";
 import type { WorkflowDefinition } from "@/types/actions";
@@ -23,6 +23,7 @@ interface Props {
 }
 
 export function ProjectList({ projects, statuses, workflows, selected, loading, locked, onSelect, onAdd }: Props) {
+  const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [environment, setEnvironment] = useState<Environment | "all">("all");
   const [filter, setFilter] = useState("all");
@@ -52,7 +53,7 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
   const sections = [...groups].filter(([,items]) => items.length);
   return <aside inert={locked} aria-label={tr("项目列表", "Projects")} className="ops-sidebar">
     <div className="ops-sidebar-actions">
-      <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input density="plain" aria-label={tr("搜索项目或工作流", "Search projects or workflows")} type="search"
+      <label className="ops-search"><ThemedIcon kind="search" size={15} classic={<Search size={15}/>} /><Input ref={search} density="plain" aria-label={tr("搜索项目或工作流", "Search projects or workflows")} type="search"
         placeholder={tr("项目、方案或端口", "Search projects")} value={query} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing && sections.length) select(sections[0][1][0].id);
@@ -62,17 +63,30 @@ export function ProjectList({ projects, statuses, workflows, selected, loading, 
         onClick={() => onAdd(environment === "all" ? "local" : environment)}><Plus size={17}/></Button>
     </div>
     <div className="ops-sidebar-filters">
-      <Select density="compact" aria-label={tr("按环境筛选", "Filter by environment")} value={environment} onValueChange={value => setEnvironment(value as typeof environment)}>
-        <option value="all">{tr("全部环境", "All environments")}</option>
-        {Object.entries(ENVIRONMENTS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-      </Select>
+      <div className="ops-environments" role="group" aria-label={tr("按环境筛选", "Filter by environment")}>
+        {(["all", "local", "test", "production"] as const).map(value => {
+          const label = value === "all" ? tr("全部环境", "All environments") : ENVIRONMENTS[value];
+          return <Button key={value} density="compact" variant="plain" aria-label={label} title={label}
+            aria-pressed={value === environment} onClick={() => setEnvironment(value)}>
+            {value === "all" ? tr("全部", "All") : value === "production" ? tr("生产", "Prod") : label}
+          </Button>;
+        })}
+      </div>
       <Select density="compact" aria-label={tr("按状态筛选", "Filter by status")} value={filter} onValueChange={setFilter}>
         {Object.entries({ all: tr("全部状态", "All statuses"), ...STATE_LABELS }).map(([value, name]) =>
           <option key={value} value={value}>{name} · {counts[value as keyof typeof counts]}</option>)}
       </Select>
     </div>
     <div className="ops-project-list">
-      {!loading && projects.length > 0 && !sections.length && <p className="ops-muted">{tr("没有匹配的项目", "No matching projects")}</p>}
+      {!loading && projects.length > 0 && !sections.length && <div className="ops-no-results">
+        <p role="status">{tr("没有匹配的项目", "No matching projects")}</p>
+        <Button density="compact" onClick={() => {
+          setQuery("");
+          setEnvironment("all");
+          setFilter("all");
+          search.current?.focus();
+        }}>{tr("清除筛选", "Clear filters")}</Button>
+      </div>}
       {sections.map(([name, items]) => <section key={name}>
         <h2>{name} <small>{items.length}</small></h2>
         {items.map(item => {

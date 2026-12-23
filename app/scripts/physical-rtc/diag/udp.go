@@ -43,6 +43,8 @@ func mapping9(ctx context.Context, c net.PacketConn, l Link) ([]string, string) 
 	servers := []string{"192.0.2.10:3478", "162.159.207.0:3478"}
 	tx := []*stun.Message{stun.MustBuild(stun.TransactionID, stun.BindingRequest), stun.MustBuild(stun.TransactionID, stun.BindingRequest)}
 	var a [2]*net.UDPAddr
+	var extra *net.UDPAddr
+	l.alternate = func(p *net.UDPAddr) { extra = p }
 	start := time.Now()
 	var buf [1300]byte
 gather:
@@ -98,6 +100,14 @@ gather:
 		}
 	}
 	s += " · " + compareFilter(ctx, c, l, a[0])
+	if extra != nil {
+		for _, existing := range addrs {
+			if existing == extra.String() {
+				return addrs, s
+			}
+		}
+		addrs = append(addrs, extra.String())
+	}
 	return addrs, s
 }
 func peers9(v string, l Link) []*net.UDPAddr {
@@ -105,17 +115,33 @@ func peers9(v string, l Link) []*net.UDPAddr {
 		return nil
 	}
 	var xs []string
-	if json.Unmarshal([]byte(v[1:len(v)-32]), &xs) != nil || len(xs) > 2 {
+	if json.Unmarshal([]byte(v[1:len(v)-32]), &xs) != nil || len(xs) > 4 || !l.extended && len(xs) > 2 {
 		return nil
 	}
 	var r []*net.UDPAddr
+	public, local := 0, false
 	for _, x := range xs {
+		address, bits, private := strings.Cut(x, "/")
+		if private {
+			x = address
+		}
 		h, p, e := net.SplitHostPort(x)
 		if e != nil {
 			continue
 		}
 		port, err := strconv.Atoi(p)
-		if err == nil && net.ParseIP(h).Equal(l.PeerIP) && rtcPublic(l.PeerIP) && port >= 1024 && port <= 65535 {
+		if err != nil || port < 1024 || port > 65535 {
+			continue
+		}
+		if private {
+			ip := net.ParseIP(h)
+			prefix, e := strconv.Atoi(bits)
+			if !local && e == nil && l.onLink(ip, prefix) {
+				local = true
+				r = append(r, &net.UDPAddr{IP: ip.To4(), Port: port})
+			}
+		} else if public < 3 && net.ParseIP(h).Equal(l.PeerIP) && rtcPublic(l.PeerIP) {
+			public++
 			r = append(r, &net.UDPAddr{IP: l.PeerIP, Port: port})
 		}
 	}
@@ -132,7 +158,16 @@ func runUDP(ctx context.Context, b Bind, l Link, nat func(string), stats func(in
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	l.stage("udp", "正在查询映射")
+	addr := c.LocalAddr().(*net.UDPAddr)
+	lease, closeLease := startLease(ctx, b, l, addr)
+	defer closeLease()
 	found, s := mapping9(ctx, c, l)
+	if lease != nil {
+		lease.report(found, l)
+	}
+	if l.local != nil {
+		found = append(found, addr.String()+"/"+strconv.Itoa(l.prefix))
+	}
 	nat(s)
 	l.Send("nat", s)
 	data, _ := json.Marshal(found)
@@ -145,7 +180,12 @@ func runUDP(ctx context.Context, b Bind, l Link, nat func(string), stats func(in
 		return e
 	}
 	peers := peers9(v, l)
-	if len(peers) == 0 || len(found) == 0 {
+	for _, p := range peers {
+		if !p.IP.Equal(l.PeerIP) && l.detail != nil {
+			l.detail("lan", "checking")
+		}
+	}
+	if len(peers) == 0 {
 		if len(found) == 0 {
 			l.stage("udp", "未取得映射")
 		} else {
@@ -162,30 +202,71 @@ func runUDP(ctx context.Context, b Bind, l Link, nat func(string), stats func(in
 func echoes9(ctx context.Context, l Link, c net.PacketConn, peers []*net.UDPAddr, stats func(int, int)) error {
 	var next time.Time
 	sent, in := 0, 0
-	var validated atomic.Pointer[net.UDPAddr]
-	defer l.channel.attach("udp", func(w string) error {
-		dst := validated.Load()
-		if dst == nil {
-			return errors.New("unconfirmed peer")
+	// A matching private response cannot acknowledge a public probe, or vice versa.
+	type target struct {
+		name      string
+		peers     []*net.UDPAddr
+		confirmed atomic.Pointer[net.UDPAddr]
+		pending   map[string]time.Time
+	}
+	pub := &target{name: "udp", pending: make(map[string]time.Time)}
+	lan := &target{name: "lan", pending: make(map[string]time.Time)}
+	var local *net.UDPAddr
+	for _, a := range peers {
+		if a.IP.Equal(l.PeerIP) {
+			pub.peers = append(pub.peers, a)
+		} else {
+			local = a
+			lan.peers = []*net.UDPAddr{a}
 		}
-		_, err := c.WriteTo([]byte(w), dst)
-		return err
-	})()
-	pending := map[string]time.Time{}
+	}
+	paths := []*target{pub, lan}
+	for _, p := range paths {
+		if len(p.peers) == 0 {
+			continue
+		}
+		defer l.channel.attach(p.name, func(w string) error {
+			dst := p.confirmed.Load()
+			if dst == nil {
+				return errors.New("unconfirmed peer")
+			}
+			_, err := c.WriteTo([]byte(w), dst)
+			return err
+		})()
+	}
 	var buf [256]byte
 	for ctx.Err() == nil {
 		if time.Now().After(next) {
-			id := id9()
-			pending[id] = time.Now()
-			msg := []byte(signed9(l.Key, role9(l.Phone)+"?"+id))
-			for _, a := range peers {
-				if _, e := c.WriteTo(msg, a); e != nil {
-					l.stage("udp", "发送失败")
-					return e
+			wrote := false
+			for _, p := range paths {
+				if len(p.peers) == 0 {
+					continue
+				}
+				id := id9()
+				now := time.Now()
+				for k, t := range p.pending {
+					if now.Sub(t) > 3*time.Second {
+						delete(p.pending, k)
+					}
+				}
+				p.pending[id] = now
+				msg := []byte(signed9(l.Key, role9(l.Phone)+"?"+id))
+				ok := false
+				for _, a := range p.peers {
+					if _, err := c.WriteTo(msg, a); err == nil {
+						ok = true
+					}
+				}
+				if !ok {
+					l.stage(p.name, "发送失败")
+				} else {
+					wrote = true
 				}
 			}
-			sent++
-			stats(sent, in)
+			if wrote {
+				sent++
+				stats(sent, in)
+			}
 			next = time.Now().Add(400 * time.Millisecond)
 		}
 		c.SetReadDeadline(next)
@@ -197,11 +278,17 @@ func echoes9(ctx context.Context, l Link, c net.PacketConn, peers []*net.UDPAddr
 			return e
 		}
 		a := src.(*net.UDPAddr)
-		if !a.IP.Equal(l.PeerIP) || a.Port < 1024 {
+		if a.Port < 1024 {
 			continue
 		}
-		if n == channelSize && l.channel != nil {
-			if reply := l.channel.receive("udp", string(buf[:n]), l.sent(), time.Now()); reply != "" {
+		var p *target
+		if a.IP.Equal(l.PeerIP) {
+			p = pub
+		} else if local != nil && a.IP.Equal(local.IP) && a.Port == local.Port {
+			p = lan
+		}
+		if n == channelSize && p != nil && l.channel != nil {
+			if reply := l.channel.receive(p.name, string(buf[:n]), l.sent(), time.Now()); reply != "" {
 				c.WriteTo([]byte(reply), a)
 			}
 			continue
@@ -213,21 +300,44 @@ func echoes9(ctx context.Context, l Link, c net.PacketConn, peers []*net.UDPAddr
 		if v[:1] != role9(!l.Phone) || !ok9(l.Key, v) {
 			continue
 		}
+		if p == nil {
+			// Count only authenticated datagrams. Never reflect to another IP.
+			if l.observed != nil {
+				l.observed("other", false)
+			}
+			continue
+		}
 		id := v[2:34]
 		if v[1] == '?' {
 			in++
-			if in == 1 {
-				l.stage("udp", "收到请求，等待回声")
+			if l.observed != nil {
+				l.observed(p.name, false)
+			}
+			if p.confirmed.Load() == nil {
+				l.stage(p.name, "收到请求，等待回声")
 			}
 			stats(sent, in)
 			c.WriteTo([]byte(signed9(l.Key, role9(l.Phone)+"!"+id)), a)
-			peers = []*net.UDPAddr{a}
+			// Learn the paired source port, without dropping the other routes.
+			if p == pub {
+				known := false
+				for _, peer := range p.peers {
+					if peer.Port == a.Port {
+						known = true
+					}
+				}
+				if !known {
+					p.peers = append(p.peers[:min(3, len(p.peers))], a)
+				}
+			}
 		} else if v[1] == '!' {
-			if t, ok := pending[id]; ok {
-				delete(pending, id)
-				validated.Store(a)
-				l.Sample("udp", time.Since(t))
-				peers = []*net.UDPAddr{a}
+			if t, ok := p.pending[id]; ok && time.Since(t) <= 3*time.Second {
+				delete(p.pending, id)
+				p.confirmed.Store(a)
+				if l.observed != nil {
+					l.observed(p.name, true)
+				}
+				l.Sample(p.name, time.Since(t))
 			}
 		}
 	}

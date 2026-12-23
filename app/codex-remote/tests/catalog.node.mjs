@@ -154,6 +154,30 @@ test("handles a lagging projection, partial final record and stale events outsid
   assert.equal(readCatalog(home).threads.find(x => x.id === "running").turnId, "new");
 });
 
+test("new work in a compacted rollout supersedes an older interrupted projection", t => {
+  const { home, add, history, turn } = fixture(t);
+  const file = add("compact");
+  turn("compact", "interrupted");
+  history.exec("ALTER TABLE thread_turns ADD COLUMN completed_at INTEGER");
+  history.exec("INSERT INTO thread_history_projection_state VALUES ('compact', 26000000)");
+  const now = Math.floor(Date.now() / 1000);
+  history.prepare("UPDATE thread_turns SET completed_at=?").run(now - 60);
+  const event = (type, seconds, item = "Reasoning") => JSON.stringify({
+    timestamp: new Date((now + seconds) * 1000).toISOString(), type: "event_msg",
+    payload: { type, turn_id: "new", item: { type: item } },
+  }) + "\n";
+  const current = () => readCatalog(home).threads[0];
+  writeFileSync(file, event("item_completed", -120));
+  assert.equal(current().status, "interrupted");
+  writeFileSync(file, event("item_completed", -1, "CommandExecution"));
+  assert.equal(current().status, "interrupted");
+  writeFileSync(file, event("item_completed", -2) + event("item_completed", -1, "CommandExecution"));
+  assert.equal(current().status, "active");
+  assert.equal(current().turnId, "new");
+  writeFileSync(file, event("task_complete", 0));
+  assert.equal(current().status, "completed");
+});
+
 test("late command exits cannot revive a finished turn or take over a newer one", t => {
   const { home, add, turn } = fixture(t);
   const event = (type, turn_id, item) => JSON.stringify({ type: "event_msg", payload: { type, turn_id, item } }) + "\n";

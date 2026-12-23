@@ -347,6 +347,32 @@ pub struct WorkflowDefinition {
 pub struct Page {
     pub name: String,
     pub keys: HashMap<String, Action>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shortcuts: HashMap<String, BindingShortcut>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct BindingShortcut {
+    pub scope: ShortcutScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modifier: Option<ShortcutModifier>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutScope {
+    Keyboard,
+    Global,
+    App,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutModifier {
+    Ctrl,
+    CmdOption,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
@@ -368,6 +394,19 @@ pub enum KeyboardSkin {
     Original,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyboardScene {
+    Auto,
+    Ink,
+    Town,
+    Cat,
+    Orbit,
+    #[default]
+    #[serde(other)]
+    Off,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeConfig {
@@ -387,6 +426,14 @@ pub struct ThemeConfig {
     pub icon_skin: IconSkin,
     #[serde(default)]
     pub keyboard_skin: KeyboardSkin,
+    #[serde(default)]
+    pub keyboard_scene: KeyboardScene,
+    #[serde(default = "default_scene_opacity")]
+    pub scene_opacity: u8,
+    #[serde(default = "default_scene_speed")]
+    pub scene_speed: u8,
+    #[serde(default = "default_scene_interaction")]
+    pub scene_interaction: bool,
     #[serde(default = "default_keycap_opacity")]
     pub keycap_opacity: u8,
     #[serde(default = "default_keyboard_scale")]
@@ -411,6 +458,15 @@ fn default_key_bg_opacity() -> f64 {
 fn default_keycap_opacity() -> u8 {
     88
 }
+fn default_scene_opacity() -> u8 {
+    65
+}
+fn default_scene_speed() -> u8 {
+    100
+}
+fn default_scene_interaction() -> bool {
+    true
+}
 fn default_keyboard_scale() -> u16 {
     100
 }
@@ -429,6 +485,10 @@ impl Default for ThemeConfig {
             show_key_labels: default_show_key_labels(),
             icon_skin: IconSkin::default(),
             keyboard_skin: KeyboardSkin::default(),
+            keyboard_scene: KeyboardScene::default(),
+            scene_opacity: default_scene_opacity(),
+            scene_speed: default_scene_speed(),
+            scene_interaction: default_scene_interaction(),
             keycap_opacity: default_keycap_opacity(),
             keyboard_scale: default_keyboard_scale(),
         }
@@ -534,6 +594,26 @@ impl ClipboardEntry {
 #[cfg(test)]
 mod tests {
     use super::{Action, IconSkin, KeyboardConfig, KeyboardSkin, ThemeConfig};
+
+    #[test]
+    fn keyboard_scene_round_trip_and_safe_default() {
+        for yaml in ["{}", "keyboardScene: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.keyboard_scene, super::KeyboardScene::Off);
+            assert_eq!(theme.scene_opacity, 65);
+            assert_eq!(theme.scene_speed, 100);
+            assert!(theme.scene_interaction);
+        }
+        for name in ["auto", "ink", "town", "cat", "orbit", "off"] {
+            let yaml = format!("keyboardScene: {name}\nsceneOpacity: 50\nsceneSpeed: 75\nsceneInteraction: false");
+            let theme: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            let saved = serde_json::to_value(theme).unwrap();
+            assert_eq!(saved["keyboardScene"], name);
+            assert_eq!(saved["sceneOpacity"], 50);
+            assert_eq!(saved["sceneSpeed"], 75);
+            assert_eq!(saved["sceneInteraction"], false);
+        }
+    }
 
     #[test]
     fn keyboard_skin_preserves_legacy_defaults_and_round_trips_keycap_settings() {

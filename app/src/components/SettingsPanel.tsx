@@ -1,3 +1,4 @@
+import IslandSettings from "./IslandSettings";
 import { nativeMessage } from "@/nativeMessage";
 import { t, locale, setLocale } from "../i18n";
 import { Check, Cloud, KeyRound, LayoutGrid, MonitorSmartphone, Palette, Puzzle, SquareMousePointer, ListChecks } from "lucide-react";
@@ -30,7 +31,7 @@ import { MacWindowControls } from "@/components/MacWindowControls";
 import { PluginCenter } from "@/components/PluginCenter";
 import { writePetCodexEnabled } from "@/entry/petCodexStatus";
 import { buildKeyboardActionRecords } from "@/launcher/actionIndex";
-import { animateListEnter, animatePanelEnter } from "@/motion/presets";
+import { animateListEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import { getGlobalShortcutLabels, isMacPlatform } from "@/platform/shortcuts";
@@ -244,14 +245,55 @@ function usePercentRange(current: number, onCommit: (value: number) => void) {
   } satisfies ComponentPropsWithoutRef<"input">;
 }
 
-function KeycapOpacity({ opacity, onChange }: { opacity: number; onChange: (opacity: number) => void }) {
-  const range = usePercentRange(opacity, onChange);
+function ThemePercent({ label, value, min, max, onChange }: {
+  label: string; value: number; min: number; max: number; onChange: (value: number) => void;
+}) {
+  const range = usePercentRange(value, onChange);
   return (
     <label style={{ ...ROW, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)" }}>
-      {t("面板不透明度", "Panel opacity")}
-      <Input {...range} min={35} max={100} aria-label={t("面板不透明度", "Panel opacity")} style={{ flex: 1, minWidth: 60 }} />
+      {label}
+      <Input {...range} min={min} max={max} aria-label={label} style={{ flex: 1, minWidth: 60 }} />
       <span style={{ width: 40, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{range.value}%</span>
     </label>
+  );
+}
+
+function KeyboardBackground({ theme, onChange, reducedMotion }: {
+  theme: ThemeConfig; onChange: (partial: Partial<ThemeConfig>) => void; reducedMotion: boolean;
+}) {
+  const enabled = theme.keyboardScene === "ink";
+  const title = t("键盘动态背景", "Animated keyboard background");
+  return (
+    <div role="group" aria-label={title} style={{ marginBottom: 16 }}>
+      <div style={LABEL}>{title}</div>
+      <div style={{ ...panelStyle, padding: 12 }}>
+        <div className="ink-scene-option">
+          <svg width="68" height="34" viewBox="0 0 68 34" aria-hidden="true" style={{ borderRadius: 5 }}>
+            <rect width="68" height="34" fill={theme.keyboardSkin === "silver" ? "#f0ebdd" : "#1c3041"} />
+            <circle cx="47" cy="10" r="5" fill="#df7355" />
+            <g fill={theme.keyboardSkin === "silver" ? "#223e44" : "#c2d9e4"}>
+              <path opacity=".32" d="M0 14 12 8 16 11 21 4 30 17 36 11 45 21 60 14 68 17V26H0Z" />
+              <path opacity=".68" d="M0 15 8 10 12 17 16 16 26 23 36 25 0 24ZM38 28 54 22 59 17 61 19 68 10V28Z" />
+              <path d="M0 22 8 23 12 26 21 28 0 29ZM24 29h10l-2 1h-6Zm3-1q1-3 4 0Z" />
+            </g>
+          </svg>
+          <Switch label={t("水墨江山", "Ink Landscape")} checked={enabled}
+            onCheckedChange={checked => onChange({ keyboardScene: checked ? "ink" : "off" })} />
+        </div>
+        {enabled && <div style={{ marginTop: 12 }}>
+          <ThemePercent label={t("水墨浓度", "Ink opacity")} min={10} max={100} value={theme.sceneOpacity}
+            onChange={sceneOpacity => onChange({ sceneOpacity })} />
+          {reducedMotion ? (
+            <p style={{ ...LABEL, margin: 0 }}>{t("系统已开启减少动态效果，背景以静态显示。", "Reduce Motion is on. The background stays still.")}</p>
+          ) : <>
+            <ThemePercent label={t("动画速度", "Animation speed")} min={25} max={150} value={theme.sceneSpeed}
+              onChange={sceneSpeed => onChange({ sceneSpeed })} />
+            <Switch label={t("飞鸟跟随鼠标，点击晕墨", "Birds follow the pointer and ink blooms on click")}
+              checked={theme.sceneInteraction} onCheckedChange={sceneInteraction => onChange({ sceneInteraction })} />
+          </>}
+        </div>}
+      </div>
+    </div>
   );
 }
 
@@ -299,6 +341,7 @@ export function SettingsPanel({
   showWindowPin = true,
   accountRequest = 0,
   initialSetup = false,
+  islandEdit, onIslandEditHandled,
   shortcutIssue,
   retryShortcuts,
 }: {
@@ -306,6 +349,8 @@ export function SettingsPanel({
   showWindowPin?: boolean;
   accountRequest?: number;
   initialSetup?: boolean;
+  islandEdit?: string;
+  onIslandEditHandled?: () => void;
   shortcutIssue?: string;
   retryShortcuts?: () => void;
 }) {
@@ -313,11 +358,12 @@ export function SettingsPanel({
   const theme = useKeyboardStore((s) => s.theme);
   const shortcutLabels = getGlobalShortcutLabels();
   const [activeSection, setActiveSection] = useState<SettingsSection>(
-    accountRequest ? "webaccounts" : initialSetup && isMacPlatform() ? "environment" : "appearance",
+    islandEdit ? "entries" : accountRequest ? "webaccounts" : initialSetup && isMacPlatform() ? "environment" : "appearance",
   );
   useEffect(() => {
-    if (accountRequest) setActiveSection("webaccounts");
-  }, [accountRequest]);
+    if (islandEdit) setActiveSection("entries");
+    else if (accountRequest) setActiveSection("webaccounts");
+  }, [accountRequest, islandEdit]);
   const webAccounts = useMemo(() => getWebAccountEntries(config), [config]);
   const keyboardActions = useMemo(() => buildKeyboardActionRecords(config), [config]);
   const widgetShortcuts = config?.widget?.shortcuts ?? [];
@@ -353,16 +399,11 @@ export function SettingsPanel({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [confirmRequest, onClose, petMenuEditIndex]);
 
-  useGsapContext(rootRef, () => {
-    if (!rootRef.current) return;
-    animatePanelEnter(rootRef.current, reducedMotion);
-  }, [reducedMotion]);
-
   useGsapContext(contentRef, () => {
     const children = contentRef.current?.children;
     if (!children?.length) return;
     animateListEnter(Array.from(children), reducedMotion);
-  }, [activeSection, webAccounts.length, editingId, reducedMotion]);
+  }, [activeSection, reducedMotion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -884,7 +925,7 @@ export function SettingsPanel({
                   </Button>
                 ))}
               </div>
-              <p style={{ color: "var(--dl-muted)", fontSize: "var(--dl-caption)" }}>
+              <p style={{ color: "var(--dl-muted)", fontSize: "var(--dl-caption)", marginBottom: 16 }}>
                 {t("切换后主窗口会刷新，其他工具重新打开后生效。", "Switching reloads this window. Reopen other tools to apply.")}
               </p>
               <div style={LABEL}>{t("键盘皮肤", "Keyboard skin")}</div>
@@ -902,8 +943,10 @@ export function SettingsPanel({
                 })}
               </div>
               {theme.keyboardSkin !== "original" && (
-                <KeycapOpacity opacity={theme.keycapOpacity} onChange={keycapOpacity => persistTheme({ keycapOpacity })} />
+                <ThemePercent label={t("面板不透明度", "Panel opacity")} min={35} max={100}
+                  value={theme.keycapOpacity} onChange={keycapOpacity => persistTheme({ keycapOpacity })} />
               )}
+              <KeyboardBackground theme={theme} onChange={persistTheme} reducedMotion={reducedMotion} />
               <KeyboardSize scale={theme.keyboardScale} onChange={keyboardScale => persistTheme({ keyboardScale })}/>
               <div style={LABEL}>{t("图标皮肤", "Icon style")}</div>
               <div role="group" aria-label={t("图标皮肤", "Icon style")} style={{ ...ROW, flexWrap: "wrap" }}>
@@ -1153,14 +1196,23 @@ export function SettingsPanel({
                 )}
                 {isMacPlatform() && <>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
-                    <strong>{t("后台执行", "Background actions")}</strong>
-                    <Switch label={t("使用 Ctrl 两键快捷键", "Use Ctrl shortcuts")} checked={config?.macCtrlShortcuts ?? true}
-                      disabled={!config || savingEntry} onCheckedChange={updateMacCtrlShortcuts} />
+                    <strong>{t("默认后台组合键", "Default background shortcut")}</strong>
+                    <div role="group" aria-label={t("默认后台组合键", "Default background shortcut")} style={{ display: "flex", gap: 5 }}>
+                      {[true, false].map(ctrl => {
+                        const selected = (config?.macCtrlShortcuts ?? false) === ctrl;
+                        return <Button key={String(ctrl)} density="compact" variant={selected ? "primary" : "secondary"}
+                          aria-pressed={selected} disabled={!config || savingEntry}
+                          onClick={() => { if (!selected) void updateMacCtrlShortcuts(ctrl); }}>
+                          {ctrl ? "Ctrl" : "⌘ ⌥"} + {t("按键", "Key")}
+                        </Button>;
+                      })}
+                    </div>
                   </div>
                   <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", marginTop: 6, lineHeight: 1.6 }}>
-                    {config?.macCtrlShortcuts === false
-                      ? t("按 ⌘ + ⌥ + 字母或数字执行当前页绑定。", "Press ⌘ + ⌥ and a letter or number to run a binding on this page.")
-                      : t("按 Ctrl + 字母或数字执行当前页绑定。绑定 C、D 等键会占用终端的 Ctrl+C、Ctrl+D 等组合。关闭后改用 ⌘ + ⌥ + 按键。", "Press Ctrl and a letter or number to run a binding. Binding C or D overrides terminal shortcuts such as Ctrl+C and Ctrl+D. Turn off to use ⌘ + ⌥ instead.")}
+                    {t("双击 Ctrl 唤出后，直接按字母或数字。右键编辑按键，可单独设置全局或指定应用快捷键。",
+                       "Double-tap Ctrl, then press a letter or number. Right-click a key to set a global or app-specific shortcut.")}
+                    {config?.macCtrlShortcuts && <div>{t("全局 Ctrl 组合键可能占用终端的 Ctrl + C 等操作。",
+                      "Global Ctrl shortcuts may override terminal commands such as Ctrl + C.")}</div>}
                   </div>
                 </>}
               </div>
@@ -1174,6 +1226,8 @@ export function SettingsPanel({
                   <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", lineHeight: 1.6, marginTop: 6 }}>
                     {t("鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。", "Hover near the top center of the main display or over the keyboard icon to expand tools. Click the icon to open the keyboard.")}
                   </div>
+                  <IslandSettings workflows={config?.workflows ?? []} editId={islandEdit}
+                    onEditHandled={onIslandEditHandled ?? (() => {})} />
                 </div>
               )}
               <div style={{ ...panelStyle, padding: 12 }}>

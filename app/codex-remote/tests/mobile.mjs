@@ -80,6 +80,8 @@ try {
     const identity = request.headers()["x-codex-identity"];
     if (identity && identity !== state.identity) return route.fulfill({ status: 401, json: { error: "请重新配对" } });
     if (!["state", "pair"].includes(op)) assert.equal(identity, state.identity);
+    if (op === "ping") return route.fulfill({ json: { route: "lan" } });
+    if (op === "connect" && request.method() === "GET") return route.fulfill({ json: { enabled: false } });
     const delay = delays.get(op);
     delays.delete(op);
     const respond = async data => {
@@ -109,7 +111,7 @@ try {
         : { thread, items: recent, nextCursor: "before" };
       return respond(page);
     }
-    assert.equal(request.headers()["x-codex-remote"], "1");
+    assert.equal(request.headers()["x-codex-remote"], "1", request.method() + " " + op);
     const body = request.postDataJSON();
     posts.push({ op, body });
     if (delay) await delay;
@@ -139,7 +141,8 @@ try {
     });
     if (op === "respond") state.requests = state.requests.filter(p => p.id !== body.id);
     if (op === "send" && (body.queue || body.queueIfLocked)) {
-      pendingQueue = { threadId: body.threadId, id: "queued-" + posts.length, kind: "info", text: "排队中 · " + body.text };
+      const message = [body.text, ...(body.files ?? []).map(() => "[图片]")].filter(Boolean).join("\n");
+      pendingQueue = { threadId: body.threadId, id: "queued-" + posts.length, kind: "info", text: "排队中 · " + message };
       return route.fulfill({ json: { threadId: body.threadId, queued: true, queueId: pendingQueue.id,
         userMessageId: "message-" + posts.length, serverMs: 3 } });
     }
@@ -154,7 +157,8 @@ try {
   });
   const button = name => page.getByRole("button", { name, exact: true });
   const click = name => button(name).click();
-  const text = name => page.getByText(name, { exact: true });
+  // The navigation strip and its sheet repeat the question from the transcript.
+  const text = name => page.getByText(name, { exact: true }).and(page.locator(":not(.qnav *, .qsheet *)"));
   const visible = name => text(name).waitFor();
   const timer = "查看发送耗时";
   const timings = page.getByRole("region", { name: "最近一次发送耗时" });
@@ -193,6 +197,9 @@ try {
   await check("tasks");
   await text(thread.title).click();
   await folded();
+  assert.equal(await page.locator(".status.active svg").evaluate(el => getComputedStyle(el).animationIterationCount), "infinite");
+  assert.equal(await page.locator(".activity-toggle .running").first().evaluate(
+    el => getComputedStyle(el, "::before").animationIterationCount), "infinite");
   await check("chat");
   assert.equal(await button(timer).count(), 0);
   await activity.first().click();
@@ -312,9 +319,20 @@ try {
   assert.equal(await button("停止任务").count(), 0);
   assert.equal(await page.getByLabel("模型").count(), 0);
   await check("desktop-open");
+  await button("添加附件").waitFor();
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const data = "data:image/png;base64," + png;
+  const picker = page.locator(".composer input[type=file]");
+  assert.match(await picker.getAttribute("accept"), /image\/png/);
+  await picker.setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await click("排队发送");
+  await queueBubble.filter({ hasText: "[图片]" }).waitFor();
+  assert.deepEqual(last().body, { text: "", threadId: "desk", queue: true, files: [{ name: "shot.png", data }] });
+  pendingQueue = undefined;
   desk.control = "direct";
   await refresh();
-  await page.getByLabel("模型").selectOption("sample");
+  await click("模型");
+  await click("示例模型");
   await page.locator("textarea").fill("保留草稿");
   await page.locator("input[type=file]").setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   desk.control = "queue";
@@ -333,9 +351,15 @@ try {
   await refresh();
   await button("发送").waitFor();
   await page.locator("textarea").fill("两端同时打开");
+  await page.locator("textarea").evaluate((node, png) => {
+    const clipboardData = new DataTransfer();
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+    clipboardData.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+    node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+  }, png);
   await click("发送");
   await queueBubble.filter({ hasText: "两端同时打开" }).waitFor();
-  assert.deepEqual(last().body, { text: "两端同时打开", threadId: "desk", queueIfLocked: true });
+  assert.deepEqual(last().body, { text: "两端同时打开", threadId: "desk", queueIfLocked: true, files: [{ name: "paste.png", data }] });
   pendingQueue = undefined;
   await click("返回");
   await text(state.threads[4].title).click();
@@ -352,8 +376,12 @@ try {
   assert.equal(await text(state.threads[2].title).count(), 0);
   await click("新会话");
   await page.setViewportSize({ width: 320, height: 560 });
-  await page.getByLabel("模型").selectOption("sample");
-  await page.getByLabel("推理强度").selectOption("medium");
+  await click("推理强度");
+  await click("低");
+  await click("模型");
+  await click("示例模型");
+  await click("推理强度");
+  await click("中");
   await page.locator("input[type=file]").setInputFiles({ name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
   await page.locator("textarea").fill("读取附件");
   await check("create");
@@ -378,7 +406,7 @@ try {
     files: [{ name: "test.txt", data: "data:text/plain;base64,aGVsbG8=" }],
   });
   await click("返回");
-  await click("设置");
+  await click("我的");
   await click("退出此设备");
   await visible("连接你的电脑");
   await check("pair");
@@ -438,7 +466,7 @@ try {
   await visible("我的对话");
   await visible("游客模式");
   const signal = name => page.evaluate(key => window.events[key](), name);
-  const stateRead = () => page.waitForRequest("**/api/state");
+  const stateRead = () => page.waitForRequest("**/api/state?limit=20");
   const historyRead = () => page.waitForRequest("**/api/thread?id=guest-thread");
   await Promise.all([stateRead(), signal("onopen")]);
   await check("guest");
@@ -447,7 +475,7 @@ try {
   assert.equal(await page.locator("nav, .project-main, .request").count(), 0);
   assert(!/MacBook Pro|Ink|私人草稿|Workspace/.test(await page.locator("body").innerText()));
   await click("新对话");
-  assert.equal(await page.locator("input[type=file], select, .request").count(), 0);
+  assert.equal(await page.locator("input[type=file], select, .chat-picker, .request").count(), 0);
   assert.equal(await page.locator("textarea").getAttribute("maxlength"), "8000");
   await page.locator("textarea").fill("你好");
   const acceptSend = hold("send");
@@ -472,6 +500,7 @@ try {
   await click(timer);
   await visible("发送确认中，Mac 处理用时 2 毫秒");
   await visible("正在回复");
+  assert.equal(await page.locator(".reply-progress i").first().evaluate(el => getComputedStyle(el).animationIterationCount), "infinite");
   assert.deepEqual((await metrics()).slice(2), [null, null]);
   // Repeated updates for a single assistant ID must replace, never append.
   const reply = { id: "reply", kind: "assistant", text: "第一段" };

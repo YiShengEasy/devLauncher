@@ -28,9 +28,39 @@ func tcpPublic(ip net.IP) bool {
 		!(b[0] == 203 && b[1] == 0 && b[2] == 113)
 }
 
+// Dial errors can contain both endpoints. Export only fixed categories, even
+// when the operating system wraps the cause in a net.OpError.
+func tcpOpenReason(err error) string {
+	var ne net.Error
+	switch {
+	case err == nil:
+		return "connected"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "reset"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH),
+		errors.Is(err, syscall.ENETDOWN), errors.Is(err, syscall.EHOSTDOWN):
+		return "unreachable"
+	case errors.Is(err, syscall.EADDRINUSE):
+		return "in_use"
+	case errors.Is(err, syscall.EADDRNOTAVAIL):
+		return "no_address"
+	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
+		return "denied"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, syscall.ETIMEDOUT),
+		errors.As(err, &ne) && ne.Timeout():
+		return "timeout"
+	default:
+		return "other"
+	}
+}
+
 // The two outbound connections have different destinations. Keep the STUN
 // socket open while connecting to the paired endpoint on the same local port.
-func tcpDial(ctx context.Context, b Bind, port int, addr string) (net.Conn, error) {
+func tcpDial(ctx context.Context, b Bind, port int, addr string, detail func(string, time.Duration)) (net.Conn, error) {
 	d := net.Dialer{
 		LocalAddr: &net.TCPAddr{IP: b.IP.To4(), Port: port},
 		Timeout:   6 * time.Second,
@@ -51,16 +81,25 @@ func tcpDial(ctx context.Context, b Bind, port int, addr string) (net.Conn, erro
 			return optErr
 		},
 	}
+	started := time.Now()
 	c, err := d.DialContext(ctx, "tcp4", addr)
+	elapsed := time.Since(started)
+	reason := tcpOpenReason(err)
 	if err != nil {
-		return nil, errors.New("tcp4 connect failed")
+		err = errors.New("tcp4 connect failed")
+	} else {
+		a := c.LocalAddr().(*net.TCPAddr)
+		if !a.IP.Equal(b.IP) || a.Port < 1024 || port != 0 && port != a.Port {
+			c.Close()
+			c = nil
+			reason = "source_changed"
+			err = errors.New("tcp4 source changed")
+		}
 	}
-	a := c.LocalAddr().(*net.TCPAddr)
-	if !a.IP.Equal(b.IP) || a.Port < 1024 || port != 0 && port != a.Port {
-		c.Close()
-		return nil, errors.New("tcp4 source changed")
+	if detail != nil {
+		detail(reason, elapsed)
 	}
-	return c, nil
+	return c, err
 }
 
 // A STUN message can span more than one TCP segment. Read exactly one
@@ -236,7 +275,7 @@ func RunTCP(ctx context.Context, b Bind, l Link) error {
 	setup, cancel := context.WithDeadline(ctx, l.Start.Add(400*time.Millisecond))
 	defer cancel()
 	l.stage("tcp", "正在查询映射")
-	st, err := tcpDial(setup, b, 0, tcpSTUN)
+	st, err := tcpDial(setup, b, 0, tcpSTUN, nil)
 	if err != nil {
 		l.stage("tcp", "STUN 连接失败")
 		return errors.New("TCP STUN unavailable")
@@ -272,7 +311,7 @@ func RunTCP(ctx context.Context, b Bind, l Link) error {
 		return setup.Err()
 	}
 	l.stage("tcp", "正在同时打开")
-	c, err := tcpDial(ctx, b, port, peer.String())
+	c, err := tcpDial(ctx, b, port, peer.String(), l.tcpDetail)
 	if err != nil {
 		l.stage("tcp", "同时打开失败")
 		return err

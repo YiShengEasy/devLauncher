@@ -16,13 +16,13 @@ interface ResultSet { columns: string[]; rows: (string | null)[][]; truncated: b
 interface DockerContainer { Id: string; Names: string[]; Image: string; Ports: string }
 const emptyTarget: Target = { host: "127.0.0.1", port: 3306, user: "", database: "", tls: false, caFile: null };
 
-export function MySqlPanel({ preview, onClose }: { preview: boolean; onClose: () => void }) {
+export function MySqlPanel({ preview, onClose, initialSql }: { preview: boolean; initialSql?: string; onClose: () => void }) {
   const [catalog, setCatalog] = useState<Catalog>({ schemaVersion: 1, revision: 0, profiles: [] });
   const [profileId, setProfileId] = useState("");
   const [name, setName] = useState(tr("本机 MySQL", "Local MySQL")), [environment, setEnvironment] = useState<Profile["environment"]>("local");
   const [target, setTarget] = useState<Target>(emptyTarget), [password, setPassword] = useState("");
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
-  const [sql, setSql] = useState("SELECT VERSION() AS version, DATABASE() AS db_name;");
+  const [sql, setSql] = useState(initialSql ?? "SELECT VERSION() AS version, DATABASE() AS db_name;");
   const [result, setResult] = useState<ResultSet | null>(null);
   const [dockerMysql, setDockerMysql] = useState<{ name: string; port: number }[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");

@@ -135,7 +135,7 @@ export class Bridge extends EventEmitter {
       check(!rpc.closed && result.thread.id && (!thread || result.thread.id === thread.id), conflict, 409)
       const session = { rpc, items: new Map(), model: result.model, effort: result.reasoningEffort,
         direct: result.thread.canAcceptDirectInput === true,
-        status: result.thread.status.type === 'active' ? 'active' : 'idle',
+        status: result.thread.status.type !== 'active' ? 'idle' : result.thread.status.activeFlags?.length ? 'waiting' : 'active',
         updatedAt: thread?.updatedAt ?? Date.now() }
       this.#watching.get(result.thread.id)?.close()
       this.sessions.set(result.thread.id, session)
@@ -195,11 +195,18 @@ export class Bridge extends EventEmitter {
       if (s.rpc !== this.rpc && !s.rpc.closed) s.rpc.close()
     } else if (method === 'turn/started') {
       this.started(s, p.turn.id)
+    } else if (method === 'turn/plan/updated') {
+      if (!s.turnId || p.turnId !== s.turnId || !Array.isArray(p.plan)) return
+      s.progress = p.plan.length ? {
+        done: p.plan.filter(step => step?.status === 'completed').length,
+        total: p.plan.length,
+      } : undefined
     } else if (method === 'turn/completed') {
       if (s.turnId && s.turnId !== p.turn.id) return
       s.lastCompleted = p.turn.id
       s.status = p.turn.status
       s.turnId = undefined
+      s.progress = undefined
       s.error = p.turn.error?.message
       s.updatedAt = Date.now()
       s.items.clear()
@@ -223,6 +230,7 @@ export class Bridge extends EventEmitter {
         s.status = p.status.type === 'idle' ? 'idle' : 'failed'
         s.lastCompleted = s.turnId
         s.turnId = undefined
+        s.progress = undefined
         this.remember(id, s)
       }
     } else if (method !== 'serverRequest/resolved') return
@@ -281,6 +289,7 @@ export class Bridge extends EventEmitter {
     clearTimeout(s.releaseTimer)
     s.releaseTimer = undefined
     s.failures = 0
+    s.progress = undefined
     Object.assign(s, { status: 'active', turnId, updatedAt: Date.now(), diff: null, error: null })
     s.items.clear()
   }
@@ -293,7 +302,11 @@ export class Bridge extends EventEmitter {
       if (meta.status.type === 'active') {
         const turns = await s.rpc.call('thread/turns/list', { threadId, sortDirection: 'desc', limit: 1, itemsView: 'notLoaded' })
         const t = turns.data[0]
-        if (t?.status === 'inProgress' && s.status === 'active') this.started(s, t.id)
+        if (t?.status === 'inProgress' && busy(s)) {
+          const waiting = s.status === 'waiting'
+          this.started(s, t.id)
+          if (waiting && s.turnId === t.id) s.status = 'waiting'
+        }
         check(!busy(s) || s.turnId, conflict, 409)
       }
     } catch (e) {
@@ -354,6 +367,7 @@ export class Bridge extends EventEmitter {
       if (s) {
         t.status = s.status === 'idle' && !busy(t) ? t.status : s.status
         t.turnId = s.turnId
+        if (s.turnId && s.progress) t.progress = s.progress
         t.updatedAt = Math.max(t.updatedAt, s.updatedAt)
       }
       if (requests.some(q => q.threadId === t.id)) t.status = 'waiting'
@@ -401,7 +415,8 @@ export class Bridge extends EventEmitter {
         items.set(id, { id, kind: 'error', text: summary.error })
       }
       for (const q of queue.data) {
-        const text = q.input.filter(i => i.type === 'text').map(i => i.text).join('\n')
+        const text = q.input.map(i => i.type === 'text' ? i.text :
+          i.type === 'image' || i.type === 'localImage' ? '[图片]' : '[附件]').join('\n')
         items.set(q.id, { id: q.id, kind: 'info', text: '排队中 · ' + text })
       }
     }
@@ -440,6 +455,7 @@ export class Bridge extends EventEmitter {
         return { ok: true }
       }
       check(action === 'send', '未知操作')
+      check(thread?.status !== 'waiting', '请先处理当前会话的待确认请求。', 409)
       return await this.send(thread, project, body, device)
     } finally {
       this.unlock(lock)
@@ -455,9 +471,9 @@ export class Bridge extends EventEmitter {
     const clientUserMessageId = randomUUID()
     const enqueue = async () => {
       check(!device.revoked, '设备已撤销', 401)
-      check(!turnId && !model && !effort && !body.files?.length,
-        '电脑正在使用此会话。排队仅支持文字，请移除附件并使用电脑的模型设置。', 409)
-      const result = await this.rpc.call('thread/queue/add', { threadId, input: userInput(body), clientUserMessageId })
+      check(!turnId && !model && !effort, '排队发送时请使用电脑的模型设置。', 409)
+      const input = userInput(body, { imagesOnly: true })
+      const result = await this.rpc.call('thread/queue/add', { threadId, input, clientUserMessageId })
       const queueId = result.queuedSubmission?.id
       check(queueId, '未收到队列确认，请刷新会话。', 502)
       this.#watchDesktop(thread, device)
@@ -494,7 +510,7 @@ export class Bridge extends EventEmitter {
         // Only a definite writer conflict BEFORE turn/start can be redirected.
         if (/already has an active writer|another (?:app[- ]server|process) (?:owns|holds)|writer lock (?:is )?(?:held|in use)/i.test(error.message)) {
           if (body.queueIfLocked === true) return enqueue()
-          throw new Problem('电脑正在使用此会话。可排队发送文字，沿用电脑的模型设置。', 409)
+          throw new Problem('电脑正在使用此会话。可排队发送文字和图片，沿用电脑的模型设置。', 409)
         }
         throw error
       }

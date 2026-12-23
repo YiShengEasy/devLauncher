@@ -151,7 +151,7 @@ export function QuickMemoryApp() {
     if (draggingId || !cardListRef.current) return;
     const cards = Array.from(cardListRef.current.querySelectorAll<HTMLElement>("[data-memory-card-id]"));
     animateListEnter(cards, reducedMotion);
-  }, [activeCategory, query, filteredItems.length, draggingId, reducedMotion]);
+  }, [activeCategory, reducedMotion]);
 
   const closeWindow = () => {
     getCurrentWindow().hide().catch((error) => {
@@ -450,7 +450,6 @@ export function QuickMemoryApp() {
           pointerEvents: "none",
           zIndex: 9999,
           opacity: 0.9,
-          transform: "scale(1.04)",
           transition: "none",
         }}
       >
@@ -576,6 +575,14 @@ export function QuickMemoryApp() {
             <Input
               onMouseDown={(event) => event.stopPropagation()}
               value={query}
+              type="search"
+              onKeyDown={e => {
+                if (e.key === "Escape" && query && !e.nativeEvent.isComposing) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
               onChange={(e) => setQuery(e.target.value)}
               aria-label={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
               placeholder={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
@@ -772,9 +779,8 @@ export function QuickMemoryApp() {
                     cursor: "grab",
                     opacity: draggingId === item.id ? 0.28 : 1,
                     userSelect: "none",
-                    transform: dropTarget === item.id ? "scale(1.015)" : "scale(1)",
                     boxShadow: dropTarget === item.id ? `0 0 18px ${activeMeta.accent}35` : "none",
-                    transition: "opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease",
+                    transition: "opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>

@@ -30,7 +30,7 @@ zip -q -j "$work/app.apk" "$work/classes.dex"
     if [[ -f lib/armeabi-v7a/libdirectcheck.so ]]; then
         libs+=(lib/armeabi-v7a/libdirectcheck.so)
     fi
-    # Uncompressed JNI libraries must satisfy both ELF and APK page alignment.
+    # The installer extracts compressed JNI libraries. Check ELF page alignment too.
     python3 - "${libs[@]}" <<'PY'
 import struct,sys
 for path in sys.argv[1:]:
@@ -51,7 +51,7 @@ for path in sys.argv[1:]:
         if not segments or min(segments)<16384:
             sys.exit(path+': rebuild with -Wl,-z,max-page-size=16384')
 PY
-    zip -q -0 "$work/app.apk" "${libs[@]}"
+    zip -q -9 "$work/app.apk" "${libs[@]}"
 )
 "$tools/zipalign" -f -P 16 4 "$work/app.apk" "$work/aligned.apk"
 

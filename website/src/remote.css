@@ -18,7 +18,7 @@
 .pair-guide p+p {font-size:12px;color:var(--gray)}
 .back-to-pair {display:none}
 #phone-stage {scroll-margin-block:16px;display:flex;flex-direction:column;align-items:center;gap:16px}
-.phone-help {display:flex;align-items:center;justify-content:center;gap:10px;font-size:13px;color:var(--ink)}
+.phone-help {display:flex;align-items:center;justify-content:center;gap:10px;font-size:13px;color:var(--ink);min-height:33px}
 #phone-reset {display:flex;align-items:center;gap:4px;font-size:13px;color:var(--ink);padding:6px}
 .handset {
   position:relative;width:min(328px,100%);height:590px;padding:10px;
@@ -90,6 +90,9 @@
   .phone-help {flex-wrap:wrap;gap:3px 8px}
   #phone-stage {gap:10px}
 }
+@media(max-width:375px) {
+  .phone-help {min-height:58px}
+}
 @media(max-width:400px),(max-height:730px) {
   .handset {height:570px;width:min(318px,100%);padding:8px;border-radius:44px}
   .handset::before {border-radius:41px}
@@ -121,6 +124,11 @@
 #code-off i {font-size:22px}
 #scan {background:var(--accent);color:var(--on-accent);border-radius:9px;padding:8px 14px}
 .pair-window button:disabled {opacity:.52}
+@media(min-width:821px) {
+  /* On wide screens the phone and its scan button are already in view. */
+  #remote:has(#phone-scan) #scan {visibility:hidden}
+}
+#remote:has(.again,.readonly) #phone-reset {display:none}
 .pair-config {container-type:inline-size}
 .pair-options,.device-list {border:0;margin:0;padding:0;min-width:0;font-size:13px}
 .pair-options {margin-bottom:10px}
@@ -153,16 +161,33 @@
 .pair-config p {font-size:13px;line-height:1.6;min-height:3.2em}
 .code-buttons {margin-top:6px;justify-content:start;gap:16px}
 #paired,#pair-status {padding:12px 16px;border-top:1px solid var(--line)}
-.device-row {gap:14px;flex-wrap:wrap}
+.device-row {gap:14px;flex-wrap:wrap;min-height:30px}
+.pair-window {--device-slot:46px;--grant-slot:41px}
+#pair-route {
+  display:flex;align-items:center;justify-content:center;gap:10px;color:var(--gray);
+  height:calc(var(--device-slot) + var(--grant-slot))
+}
+#pair-route svg {width:32px;height:24px;stroke-width:1.6}
+#pair-route i svg {width:24px}
+#pair-route span {position:relative;width:92px;border-top:2px dotted var(--line)}
+#pair-route span::after {
+  content:"";position:absolute;top:-4px;left:0;width:6px;height:6px;
+  background:var(--connected);border-radius:50%;opacity:0
+}
+#pair-route.linking span::after {animation:pair-link 1s var(--ease)}
+@keyframes pair-link {
+  15%,85% {opacity:1}
+  to {transform:translateX(86px)}
+}
 .device-row strong {margin-right:auto}
 .device-row button {font-size:13px;min-height:30px}
 .device-list>div {display:grid;gap:4px;position:relative;max-height:84px;overflow:auto;margin-top:6px}
-.device-list span {justify-content:start;gap:8px;min-height:40px;padding:5px 10px;background:var(--pale)}
+.device-list span {justify-content:start;gap:8px;min-height:calc(var(--device-slot) - 6px);padding:5px 10px;background:var(--pale)}
 .device-list svg:last-child {margin-left:auto}
 .device-list input:checked+span {background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent);font-weight:550}
 #revoke {color:var(--revoke);flex:none}
 #grants {justify-content:start;gap:22px;margin-top:12px}
-#grants button {display:flex;align-items:center;gap:7px;font-weight:500;color:var(--gray);font-size:13px;min-height:29px}
+#grants button {display:flex;align-items:center;gap:7px;font-weight:500;color:var(--gray);font-size:13px;min-height:calc(var(--grant-slot) - 12px)}
 #grants button::before {content:"";width:32px;height:19px;border-radius:14px;background:radial-gradient(circle at 10px 50%,white 6px,transparent 7px) #929292}
 #grants button[aria-checked=true]::before {background:radial-gradient(circle at 22px 50%,var(--on-accent) 6px,transparent 7px) var(--accent)}
 #pair-status {font-size:13px;color:var(--gray);background:var(--pale)}
@@ -217,4 +242,43 @@
   .pair-grid {grid-template-columns:34% 63%}
   .phone-title {font-size:13px}
   #grants {gap:14px}
+}
+
+/* Offline remote desktop, fully contained in the handset. */
+#phone-nav button[data-channel=buddy] {flex:1.35}
+.desktop-auth,.desktop-session {flex:1;min-height:0;padding:12px;display:flex;flex-direction:column;gap:10px}
+.desktop-auth {justify-content:center;align-items:center;text-align:center;padding:16px}
+.desktop-auth small,.desktop-auth span,#desktop-pad span {color:var(--gray);font-size:12px}
+.desktop-auth strong {font-size:16px}
+.desktop-poster,.desktop-monitor {background:var(--wall) center/cover;border-radius:12px;overflow:hidden}
+.desktop-poster {display:grid;place-items:center;width:100%;height:100px;color:white;font-size:44px}
+.desktop-poster svg {filter:drop-shadow(0 2px 4px #0005)}
+#allow-desktop {border-radius:10px;background:var(--accent);color:var(--on-accent);padding:10px 16px;font-weight:600;width:100%}
+.desktop-toolbar,.desktop-session label {display:flex;align-items:center;gap:8px}
+.desktop-toolbar {justify-content:space-between}
+#desktop-disconnect {color:var(--revoke);font-size:12px;font-weight:600;padding:4px}
+.desktop-monitor {position:relative;flex:0 1 155px;min-height:96px}
+.desktop-notes {
+  position:absolute;inset:11% 14%;border-radius:7px;padding:7px 11px;overflow:auto;
+  background:var(--panel);box-shadow:0 6px 15px #0005;scrollbar-width:none;font:11px/1.8 system-ui
+}
+.desktop-notes b {display:block;border-bottom:1px solid var(--line);font-size:12px}
+#desktop-text {overflow-wrap:anywhere;font-weight:600}
+#desktop-pointer,#desktop-menu {position:absolute;pointer-events:none}
+#desktop-pointer {left:55%;top:42%;line-height:1;filter:drop-shadow(0 1px 2px #0005)}
+#desktop-pointer svg {fill:#171717;stroke:white;font-size:17px}
+#desktop-menu {font-size:11px;padding:4px 8px;border-radius:6px;background:var(--panel);box-shadow:0 1px 8px #0004}
+#desktop-pad,.desktop-session label {border:1px solid var(--line);border-radius:12px;background:var(--pale)}
+#desktop-pad {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  flex:1;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair
+}
+#desktop-pad:active {background:var(--selected)}
+#desktop-pad svg {font-size:20px}
+.desktop-session label {padding:8px 12px}
+.desktop-session label:focus-within {border-color:var(--search-focus)}
+#desktop-type {flex:1;font-size:16px}
+#desktop-type::placeholder {font-size:13px}
+@media (forced-colors:none) {
+  #desktop-type:focus {outline:none}
 }

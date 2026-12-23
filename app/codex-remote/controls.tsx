@@ -14,6 +14,7 @@ export type AnswerProps = Pick<ComponentPropsWithoutRef<"input">,
 >;
 export type NoticeProps = { text: string; dismiss?: () => void };
 type Controls = {
+  mobileChat?: boolean;
   Pictures?: ComponentType<{ images: ReplyImage[] }>;
   Action: ComponentType<ActionProps>;
   Draft: ComponentType<DraftProps>;

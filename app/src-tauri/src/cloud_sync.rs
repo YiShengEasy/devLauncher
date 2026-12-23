@@ -587,8 +587,10 @@ pub fn sync_restore_latest_snapshot(
     let settings = load_sync_settings(&app);
     let sync_key = require_sync_key(&app)?;
     let (restored, result) = restore_latest(&config_path(&app), &settings.base_url, &sync_key)?;
+    let _ = app.emit_to("island", "island-commands-changed", ());
     if result.snapshot.totp_count.is_some() {
         let _ = app.emit_to("totp", "totp-restored", ());
+        let _ = app.emit_to("island", "island-totp-changed", ());
     }
     if let Err(error) = crate::widget_sync::sync_widget_snapshot(&app, &restored) {
         eprintln!("failed to sync widget shortcuts after restore: {error}");

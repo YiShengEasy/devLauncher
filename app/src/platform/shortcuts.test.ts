@@ -5,6 +5,7 @@ import {
   getGlobalShortcuts,
   isMacPlatform,
   keyIdToShortcut,
+  launcherKey,
 } from "./shortcuts";
 
 describe("shortcut platform mapping", () => {
@@ -52,5 +53,25 @@ describe("shortcut platform mapping", () => {
     expect(getGlobalShortcutLabels("MacIntel").keyboard).toBe("双击 Ctrl / Option+J");
     expect(getGlobalShortcutLabels("Win32").search).toBe("Ctrl+Alt+K");
     expect(getGlobalShortcutLabels("MacIntel").search).toBe("Option+K");
+  });
+});
+
+describe("launcher key on focus changes", () => {
+  const press = { key: "a", code: "KeyQ", defaultPrevented: false, repeat: false,
+    isComposing: false, ctrlKey: false, metaKey: false, altKey: false };
+
+  it("keeps layout letters and recovers unmapped keys by physical position", () => {
+    expect(launcherKey(press)).toBe("A");
+    expect(launcherKey({ ...press, key: "й" })).toBe("Q");
+    expect(launcherKey({ ...press, key: "Unidentified", code: "Digit4" })).toBe("4");
+  });
+
+  it("does not consume IME input, global combinations or repeat events", () => {
+    for (const key of ["Dead", "Process", "Tab", "!"]) {
+      expect(launcherKey({ ...press, key })).toBeUndefined();
+    }
+    for (const flag of ["isComposing", "ctrlKey", "altKey", "metaKey", "repeat", "defaultPrevented"]) {
+      expect(launcherKey({ ...press, [flag]: true })).toBeUndefined();
+    }
   });
 });

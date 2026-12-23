@@ -9,9 +9,9 @@ const browser = await chromium.launch({
 });
 const errors = [];
 
-async function load(width, touch = false, locale = "zh-CN") {
+async function load(width, touch = false, locale = "zh-CN", reducedMotion = "reduce") {
   const page = await browser.newPage({
-    locale, viewport:{width,height:900}, hasTouch:touch, reducedMotion:'reduce',
+    locale, viewport:{width,height:900}, hasTouch:touch, reducedMotion,
   });
   page.setDefaultTimeout(4500);
   page.on('pageerror', error => errors.push(error.message));
@@ -117,7 +117,9 @@ async function tourControls() {
   assert.equal(await text('#filters [aria-pressed=true]'),'最近项目');
 
   assert.equal(await text('#work-path'),'~/Projects/shop');
-  await click('[data-plan="test"]');
+  await click('#work-config');
+  await click('[data-choice="test"]');
+  assert.equal(await text('#work-environment'),'测试联调');
   assert.equal(await text('#work-filename'),'.env.test');
   assert.match(await text('#services'),/测试接口/);
   await click('#retry');
@@ -126,19 +128,21 @@ async function tourControls() {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   assert(await page.isHidden('#config-options'));
-  assert.equal(await page.getAttribute('[data-plan=lite]','aria-pressed'),'true');
+  assert.equal(await page.getAttribute('[data-choice=lite]','aria-selected'),'true');
   assert.equal(await text('#work-filename'),'.env.mock');
   assert.equal(await page.locator('#work-projects button:visible').count(),3);
   await click('[data-project="admin"]');
   assert.equal(await page.getAttribute('[data-project="admin"]','aria-pressed'),'true');
   assert.equal(await text('#project'),'管理后台');
   assert.equal(await text('#work-path'),'~/Projects/admin');
+  assert.match(await text('#log'),/已切换到管理后台/);
   await click('#retry');
   assert.equal(await page.locator('#services [data-state=ok]').count(),1);
   assert.match(await text('#log'),/5174/);
   await click('#retry');
   assert.match(await text('#log'),/已停止/);
-  await click('[data-plan="local"]');
+  await click('#work-config');
+  await click('[data-choice="local"]');
   assert.equal(await text('#work-filename'),'.env.local');
   await click('#retry');
   assert.equal(await page.locator('#services [data-state=ok]').count(),3);
@@ -164,8 +168,114 @@ async function tourControls() {
   assert.equal(await mobile.innerText('#work-filename'),'.env.mock');
   await mobile.tap('#retry');
   assert.match(await mobile.innerText('#log'),/启动完成/);
+  assert.match(await mobile.innerText('#work-fail'),/切到本地开发/);
+  await mobile.tap('#work-fail');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.local');
+  assert.match(await mobile.innerText('#log'),/缺少项目依赖/);
+  await mobile.tap('#work-fail');
+  assert.equal(await mobile.innerText('#work-filename'),'.env.mock');
+  assert.match(await mobile.innerText('#log'),/启动完成/);
   await mobile.close();
   console.log('Product preview, navigation and scene controls passed');
+}
+
+const showScene = (page,selector) => page.locator(selector).evaluate(el=>{
+  el.scrollIntoView({block:'center',behavior:'instant'});
+  return window.scrollY;
+});
+
+async function checkSceneIntros() {
+  const desktop = await load(1280,false,'zh-CN','no-preference');
+  const mobile = await load(390,true,'en-US','no-preference');
+  const reduced = await load(390,true);
+  await showScene(reduced,'.launcher');
+  await desktop.waitForSelector('#desktop .flying');
+  await mobile.waitForSelector('#desktop .flying');
+  await mobile.tap('#play');
+  assert(await mobile.isHidden('.flying'));
+  assert(await mobile.isVisible('.shortcuts'));
+  await desktop.waitForSelector('.success');
+  assert.equal(await desktop.evaluate(()=>window.scrollY),0);
+  assert.equal(await reduced.locator('.demo-key').count(),0);
+  assert(await reduced.isHidden('#connection'));
+
+  await Promise.all([desktop,mobile].map(p=>showScene(p,'.launcher')));
+  await mobile.waitForSelector('.clip.demo-key');
+  await mobile.fill('#quick-query','localhost');
+  await desktop.waitForSelector('.search.demo-key');
+  await desktop.waitForFunction(()=>$('quick-query').value==='商城');
+  assert.equal(await desktop.locator('#hits li').count(),1);
+  assert.equal(await mobile.inputValue('#quick-query'),'localhost');
+  assert.equal(await mobile.locator('.demo-key').count(),0);
+
+  const scroll = await showScene(desktop,'.handset');
+  const top = await desktop.locator('.handset').evaluate(el=>el.getBoundingClientRect().top);
+  await showScene(mobile,'.handset');
+  await mobile.waitForFunction(()=>document.querySelector('.scan-line').getAnimations().length);
+  await mobile.tap('#guest');
+  await desktop.waitForSelector('#history');
+  assert.equal(await desktop.evaluate(()=>window.scrollY),scroll);
+  assert.equal(await desktop.locator('.handset').evaluate(el=>el.getBoundingClientRect().top),top);
+  assert(await desktop.evaluate(()=>document.activeElement===document.body));
+  assert.match(await desktop.innerText('#connection'),/手机 1/);
+  assert(await mobile.isHidden('#connection'));
+  assert.match(await mobile.innerText('.scanner'),/Guest/);
+
+  await Promise.all([desktop,mobile].map(p=>showScene(p,'#files .library')));
+  await mobile.waitForFunction(()=>$('file-query').value==='Yesterday');
+  await mobile.fill('#file-query','Release');
+  await desktop.waitForSelector('#library-preview .document');
+  assert.match(await desktop.innerText('#library-preview'),/设计评审/);
+  assert.equal(await mobile.inputValue('#file-query'),'Release');
+  assert(await mobile.isHidden('#library-preview'));
+  await showScene(desktop,'.launcher');
+  await showScene(mobile,'#desktop');
+  await desktop.waitForTimeout(1200);
+  assert.equal(await desktop.locator('.demo-key').count(),0);
+  assert(await mobile.isHidden('.flying'));
+  assert(await mobile.isHidden('#recent'));
+  await Promise.all([desktop.close(),mobile.close(),reduced.close()]);
+  console.log('Island, keyboard, phone and file intros passed');
+}
+
+async function checkWorkbenchIntro() {
+  const manual = await load(390,true,'zh-CN','no-preference');
+  const auto = await load(1280,false,'en-US','no-preference');
+  const show = p => showScene(p,'.work-stage');
+  await show(manual);
+  await manual.waitForSelector('.work-run[data-state=starting]');
+  await manual.tap('#work-config');
+  await manual.tap('[data-choice=test]');
+  await show(auto);
+  await auto.waitForSelector('#services [data-state=busy]');
+  await auto.waitForSelector('.work-run[data-state=ready]');
+  assert.match(await auto.innerText('#log'),/3\/3 checks passed/);
+  assert.equal(await manual.innerText('#work-filename'),'.env.test');
+  assert.equal(await manual.getAttribute('.work-run','data-state'),'idle');
+  await auto.click('#retry');
+  await auto.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await auto.waitForFunction(()=>document.querySelector('.work-stage').getBoundingClientRect().top>innerHeight);
+  await show(auto);
+  await auto.waitForFunction(()=>document.querySelector('.work-stage').getBoundingClientRect().top<innerHeight);
+  await manual.click('#retry');
+  await manual.waitForSelector('.work-run[data-state=ready]');
+  assert.equal(await auto.getAttribute('.work-run','data-state'),'stopped');
+  await Promise.all([manual.close(),auto.close()]);
+  console.log('Workbench intro, manual override and one-time playback passed');
+}
+
+async function checkWorkbenchLayout(page) {
+  const height = await page.locator('.work-stage').evaluate(el=>el.offsetHeight);
+  for (const selector of ['#retry','#work-fail','#retry','#retry','#work-config','[data-choice=lite]','[data-project=admin]','#work-fail','#retry','[data-project=ui]','#work-fail']) {
+    await page.click(selector);
+    const result = await page.locator('.work-stage').evaluate(stage=>({
+      height:stage.offsetHeight,
+      overflow:[...stage.querySelectorAll('button,li,#log,#work-filename,#work-environment,small,[role=listbox]')]
+        .filter(el=>el.clientWidth && (el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth))
+        .map(el=>el.id || el.innerText),
+    }));
+    assert.deepEqual(result,{height,overflow:[]},'Workbench layout at '+page.viewportSize().width+' after '+selector);
+  }
 }
 
 async function archiveByDrag(page) {
@@ -198,7 +308,8 @@ async function demo(touch) {
   }
   await click('[data-action="mobile"]');
   assert.match(await content('#pair-status'),/请用/);
-  await click('#scan');
+  assert.equal(await p.isVisible('#scan'),touch);
+  await click(touch ? '#scan' : '#phone-scan');
   for (const key of ['files','buddy']) {
     assert.equal(await p.getAttribute('#grant-' + key,'aria-checked'),'true');
     assert(await p.isVisible('#phone-nav [data-channel="' + key + '"]'));
@@ -230,12 +341,38 @@ async function demo(touch) {
   await click('#queries button');
   assert.equal(await p.locator('#library-list .entry').count(),1);
   await click('[data-open="review"]');
+  await click('#stage-file');
+  assert.equal(await p.getAttribute('#stage-file','aria-pressed'),'true');
+  await click('#stage-file');
   await click('#to-phone');
   assert.match(await content('#phone-body'),/设计评审.pdf/);
   await click('#library-preview button');
   await click('[data-star="review"]');
   await click('[data-back]');
   await click('[data-view="favorite"]');
+  for (const skin of ['graphite','silver']) {
+    await click('[data-skin="'+skin+'"]');
+    for (const selector of ['#quick-query','#file-query','#phone-body input']) {
+      const focus = await p.locator(selector).evaluate(input => {
+        const wrapper = input.parentElement;
+        const size = () => [wrapper.offsetWidth,wrapper.offsetHeight,input.offsetWidth,input.offsetHeight];
+        const before = size();
+        input.focus({preventScroll:true});
+        const field = getComputedStyle(input);
+        const edge = getComputedStyle(wrapper);
+        return {
+          focused: document.activeElement === input,
+          stable: String(before) === String(size()),
+          outline: field.outlineStyle,
+          shadow: field.boxShadow,
+          edge: input.id === 'quick-query' ? edge.borderBottomColor : edge.boxShadow,
+        };
+      });
+      const gray = skin === 'silver' ? 'rgb(115, 115, 115)' : 'rgb(170, 170, 170)';
+      assert(focus.focused && focus.stable && focus.outline === 'none' && focus.shadow === 'none');
+      assert(focus.edge.includes(gray) && (selector === '#quick-query' || focus.edge.includes('inset')), selector);
+    }
+  }
   await p.fill('#phone-body input','评审');
   assert.equal(await p.locator('#phone-list [data-file]').count(),1);
   await click('#layout');
@@ -261,7 +398,8 @@ async function demo(touch) {
   assert(await p.isVisible('.send'));
   await click('#to-camera');
   assert.match(await content('.scanner'),/只读 · 商城前后端/);
-  await click('#scan');
+  assert.equal(await p.isVisible('#scan'),touch);
+  await click(touch ? '#scan' : '#phone-scan');
   assert.match(await content('#phone-body'),/只读/);
   assert(await p.isHidden('.send'));
   await click('#history');
@@ -298,6 +436,39 @@ async function demo(touch) {
 
   assert.deepEqual(await p.locator('.key-row').evaluateAll(rows => rows.map(r => [...r.children].map(b => b.dataset.key).join(''))),
     ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM']);
+  await click('[data-channel="desktop"]');
+  await click('#allow-desktop');
+  await p.fill('#desktop-type','Hello Mac');
+  assert.match(await content('#desktop-text'),/Hello Mac/);
+  const pad = p.locator('#desktop-pad');
+  const cursorX = () => p.locator('#desktop-pointer').evaluate(el=>el.offsetLeft);
+  const initialX = await cursorX();
+  await pad.scrollIntoViewIfNeeded();
+  const {x,y} = await pad.boundingBox();
+  if (touch) {
+    const session = await p.context().newCDPSession(p);
+    const touchEvent = (type,points=[]) => session.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+    const points = dy => [30,90].map((dx,id)=>({id,x:x+dx,y:y+dy}));
+    await touchEvent('touchStart',points(60));
+    await touchEvent('touchMove',points(15));
+    await touchEvent('touchEnd');
+    await p.waitForFunction(()=>document.querySelector('.desktop-notes').scrollTop>0);
+    await touchEvent('touchStart',points(40));
+    await touchEvent('touchEnd');
+    await p.waitForSelector('#desktop-menu');
+    await session.detach();
+    await pad.press('ArrowRight');
+  } else {
+    await p.mouse.move(x+20,y+20);
+    await p.mouse.down();
+    await p.mouse.move(x+60,y+20);
+    await p.mouse.up();
+    await pad.click({button:'right'});
+    await p.waitForSelector('#desktop-menu');
+  }
+  assert(await cursorX()>initialX);
+  await click('#desktop-disconnect');
+  await click('#key-demo-title button');
   await click('#pages button:nth-child(2)');
   await click('#pad [data-key="U"]');
   await click('#binding button');
@@ -316,6 +487,8 @@ async function demo(touch) {
   await p.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
   assert.match(await content('#services'),/8080/);
   await click('.send');
+  await p.waitForSelector(".again");
+  assert(await p.isHidden('#phone-reset'));
   await click('.again');
   assert.match(await content('.thread'),/8080/);
   await click('#work-fail');
@@ -331,6 +504,11 @@ async function demo(touch) {
   await click('#retry');
   assert.match(await content('#log'),/复验通过/);
   assert.match(await content('#services'),/8080/);
+  await click('#run-history');
+  assert.match(await content('#run-list'),/复验通过/);
+  assert.match(await content('#run-list'),/8080/);
+  await p.keyboard.press('Escape');
+  assert(await p.isHidden('#run-list'));
   await click('#pad .clip');
   await click('#hits button');
   assert.match(await content('#search-note'),/模拟复制/);
@@ -340,6 +518,10 @@ async function demo(touch) {
   assert.match(await content('#log'),/依赖/);
 
   await click('.after-save [data-action="home"]');
+  await click('[data-action="codex"]');
+  await click('[data-action="checkLayout"]');
+  await p.waitForFunction(()=>document.querySelectorAll('.layout-step[data-state=passed]').length===3);
+  await click('.notch-top [data-action="home"]');
   await click('[data-action="record"]');
   await click('.timer');
   assert.match(await content('#island-output'),/已保存/);
@@ -363,9 +545,10 @@ try {
     await checkThemes(p);
     await p.close();
   }
-  for (const width of [320,390,834,1024,1280]) {
+  for (const width of [320,390,566,834,965,1024,1280]) {
     const en = await load(width, false, 'en-US');
     assert.equal(await en.textContent('#nav a[href="#keyboard"]'), 'Launcher');
+    await checkWorkbenchLayout(en);
     await en.click('#phone-scan');
     await en.waitForSelector('#history');
     assert.match(await en.innerText('#connection'), /Phone 1/);
@@ -378,8 +561,26 @@ try {
   await tourControls();
   await demo(false);
   await demo(true);
+  await checkSceneIntros();
+  await checkWorkbenchIntro();
   const motion = await load(1280);
   await motion.emulateMedia({reducedMotion:'no-preference'});
+  for (const skin of ['graphite','silver']) {
+    await motion.click('[data-skin='+skin+']');
+    for (const selector of ['#play','.companion','.key-row button:not(.blank)']) {
+      const control = motion.locator(selector).first();
+      await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      await motion.mouse.move(1,1);
+      const bounds = () => control.evaluate(el=>{
+        const r = (el.querySelector('svg') || el).getBoundingClientRect();
+        return [r.x,r.y,r.width,r.height];
+      });
+      const start = await bounds();
+      await control.hover();
+      await motion.waitForTimeout(250);
+      assert.deepEqual(await bounds(),start,skin+' hover '+selector);
+    }
+  }
   await motion.click('#phone-scan');
   await motion.waitForSelector('#history');
   assert.match(await motion.innerText('#connection'),/手机 1/);
@@ -392,6 +593,8 @@ try {
   await motion.click('#work-fail');
   await motion.click('#retry');
   await motion.click('#retry');
+  assert.equal(await motion.innerText('#services [data-state=busy] small'),'复验中');
+  assert.equal(await motion.locator('#services [data-state=ok]').count(),2);
   await motion.waitForFunction(() => document.querySelector('#log').innerText.includes('复验通过'));
   await motion.close();
   assert.deepEqual(errors,[]);

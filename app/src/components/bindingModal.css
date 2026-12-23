@@ -171,3 +171,51 @@
   .binding-types .dl-button { flex-direction: row; padding-block: 4px; }
   .binding-types svg { width: 16px; height: 16px; }
 }
+
+.binding-shortcuts {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+}
+.binding-shortcuts > div:not([role]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.binding-shortcuts > div > span { flex: none; }
+.binding-shortcuts [role=group] {
+  display: flex;
+  gap: 2px;
+  background: var(--dl-input-bg);
+  border-radius: 10px;
+  padding: 3px;
+}
+.binding-shortcuts .dl-button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: inherit;
+  color: var(--dl-muted);
+}
+.binding-shortcuts > [role=group] .dl-button { flex: 1; }
+.binding-shortcuts .dl-button:hover { background: var(--dl-control-hover); color: var(--dl-text); }
+.binding-shortcuts .dl-button[aria-pressed=true] {
+  background: var(--theme-bg-solid, var(--dl-surface));
+  color: var(--dl-text);
+  box-shadow: inset 0 0 0 1px var(--dl-border), 0 1px 2px #0001;
+}
+.binding-shortcuts .dl-button[aria-pressed=true] svg { color: var(--dl-focus); }
+.binding-foreground-app span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.binding-foreground-app svg { flex: none; }
+@media (max-width: 430px) {
+  .binding-shortcuts [role=group] svg { display: none; }
+  .binding-shortcuts [role=group] .dl-button { padding-inline: 3px; white-space: normal; }
+}

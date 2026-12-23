@@ -1,3 +1,4 @@
+import { islandEditKey } from "./entry/islandPreferences";
 import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "./i18n";
 import { ContextMenu } from "@base-ui/react/context-menu";
@@ -9,16 +10,16 @@ import gsap from "gsap";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { loadConfig, saveConfig } from "@/api/config";
 import { loadActionImages } from "@/icons/actionImages";
+import { KeyboardLandscape } from "@/components/keyboardScenes/KeyboardLandscape";
 import { KeyboardPanel } from "@/components/KeyboardPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { KeyboardHeader } from "@/components/KeyboardHeader";
-import { isMacPlatform } from "@/platform/shortcuts";
+import { isMacPlatform, launcherKey } from "@/platform/shortcuts";
 import { hideMainWindowToTray, minimizeMainWindow } from "@/mainWindowControl";
-import type { Action, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
+import type { Action, BindingShortcut, KeyId, KeyboardConfig, ThemeConfig } from "@/types/actions";
 import { AddIcon, DeleteIcon, RenameIcon } from "@/icons";
-import { executeAction } from "@/launcher/actionExecutor";
+import { executeKeyboardAction } from "@/launcher/actionExecutor";
 import { animateDialogEnter, animatePanelEnter } from "@/motion/presets";
-import { motionDuration, motionEase } from "@/motion/tokens";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import {
@@ -99,6 +100,19 @@ export default function App() {
   } = useKeyboardStore();
 
   const bindingBase = useRef<{ config: KeyboardConfig; pageIndex: number } | null>(null);
+  const [islandEdit, setIslandEdit] = useState<string>();
+  const clearIslandEdit = useCallback(() => setIslandEdit(undefined), []);
+  useEffect(() => {
+    function edit(event: StorageEvent) {
+      if (event.key !== islandEditKey || !event.newValue) return;
+      setIslandEdit(event.newValue);
+      setAccountRequest(0);
+      setSetupRequested(false);
+      setShowSettings(true);
+    }
+    window.addEventListener("storage", edit);
+    return () => window.removeEventListener("storage", edit);
+  }, [setShowSettings]);
   const [bindingKey, setBindingKey] = useState<KeyId | null>(null);
   const [permissionIssue, setPermissionIssue] = useState<PermissionHealthIssue | null>(null);
   // Tab editing state
@@ -138,48 +152,13 @@ export default function App() {
   const resetKeyboardPanelVisualState = useCallback(() => {
     const panel = rootPanelRef.current;
     if (panel) {
-      gsap.killTweensOf(panel);
-      gsap.set(panel, {
-        autoAlpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
-        clearProps: "borderRadius",
-        filter: "none",
-      });
+      gsap.killTweensOf(panel, "opacity");
+      gsap.set(panel, { clearProps: "opacity" });
     }
   }, []);
 
   const playKeyboardReturnTimeline = useCallback(() => {
-    const panel = rootPanelRef.current;
-    if (!panel) return;
-
-    if (reducedMotion) {
-      animatePanelEnter(panel, reducedMotion);
-      return;
-    }
-
-    gsap.fromTo(
-      panel,
-      {
-        autoAlpha: 0,
-        y: reducedMotion ? 0 : 10,
-        scale: reducedMotion ? 1 : 0.94,
-        borderRadius: 28,
-        filter: "blur(1px) brightness(1.18) saturate(1.16)",
-      },
-      {
-        autoAlpha: 1,
-        y: 0,
-        scale: 1,
-        borderRadius: getComputedStyle(panel).borderRadius,
-        clearProps: "borderRadius",
-        filter: "none",
-        duration: motionDuration.playful,
-        ease: motionEase.enter,
-        overwrite: "auto",
-      },
-    );
+    if (rootPanelRef.current) animatePanelEnter(rootPanelRef.current, reducedMotion);
   }, [reducedMotion]);
 
   useGsapContext(rootPanelRef, () => {
@@ -189,6 +168,7 @@ export default function App() {
 
   useEffect(() => {
     const handleWindowFocus = () => {
+      if (document.hidden) return;
       const shouldAnimateReturn = window.localStorage.getItem(KEYBOARD_RETURN_ANIMATION_KEY) === "1";
       if (shouldAnimateReturn) {
         window.localStorage.removeItem(KEYBOARD_RETURN_ANIMATION_KEY);
@@ -363,7 +343,7 @@ export default function App() {
       if (capture) {
         markPermissionFeatureUsed("screenshot");
       }
-      await executeAction(action, { invoke });
+      await executeKeyboardAction(action, { invoke });
       if (capture) {
         void refreshPermissionIssue();
       }
@@ -390,16 +370,9 @@ export default function App() {
       pressed.clear();
     };
     const handler = (event: KeyboardEvent) => {
-      if (
-        event.repeat
-        || event.isComposing
-        || event.metaKey
-        || event.ctrlKey
-        || event.altKey
-        || showSettings
-        || bindingKey
-        || confirmRequest
-      ) return;
+      if (showSettings || bindingKey || confirmRequest) return;
+      const keyId = launcherKey(event) as KeyId | undefined;
+      if (!keyId) return;
 
       const target = event.target as HTMLElement | null;
       if (
@@ -407,14 +380,11 @@ export default function App() {
         || target?.closest("input, textarea, select, .dl-select, .dl-select-portal, [role=menu], [contenteditable='true']")
       ) return;
 
-      const normalizedKey = event.key.toUpperCase();
-      if (!/^[A-Z0-9]$/.test(normalizedKey)) return;
-      const keyId = normalizedKey as KeyId;
-
       const state = useKeyboardStore.getState();
-      if (state.theme.keyboardSkin !== "original") {
+      if (state.theme.keyboardSkin !== "original" || state.theme.keyboardScene === "ink") {
         const key = rootPanelRef.current?.querySelector<HTMLElement>(`.keyboard-key[data-key="${keyId}"]`);
         if (key) {
+          if (!event.repeat && state.theme.keyboardScene === "ink") key.dispatchEvent(new Event("keyboard-ink", { bubbles: true }));
           key.dataset.pressed = "true";
           pressed.set(event.code, key);
         }
@@ -442,14 +412,19 @@ export default function App() {
       if (showSettings || bindingKey || confirmRequest) return;
       const activeElement = document.activeElement as HTMLElement | null;
       if (activeElement?.closest("input, textarea, select, .dl-select, .dl-select-portal, [role=menu], [contenteditable='true']")) return;
-      window.requestAnimationFrame(() => {
+      // A queued frame can run after the next hide or after an editor opens.
+      if (!document.hidden && document.hasFocus()) {
         rootPanelRef.current?.focus({ preventScroll: true });
-      });
+      }
     };
 
     window.addEventListener("focus", focusKeyboardPanel);
-    if (document.hasFocus()) focusKeyboardPanel();
-    return () => window.removeEventListener("focus", focusKeyboardPanel);
+    document.addEventListener("visibilitychange", focusKeyboardPanel);
+    focusKeyboardPanel();
+    return () => {
+      window.removeEventListener("focus", focusKeyboardPanel);
+      document.removeEventListener("visibilitychange", focusKeyboardPanel);
+    };
   }, [bindingKey, confirmRequest, showSettings]);
 
   useEffect(() => {
@@ -516,7 +491,7 @@ export default function App() {
   }, [activePageIndex, config?.pages.length, theme.keyboardSkin, theme.keyboardScale]);
 
   // Save binding
-  const persistBinding = useCallback(async (action: Action | null) => {
+  const persistBinding = useCallback(async (action: Action | null, shortcut?: BindingShortcut) => {
     if (!bindingKey) return;
     try {
       if (!bindingBase.current) return;
@@ -528,7 +503,7 @@ export default function App() {
             ...item,
             keys: {
               ...item.keys,
-              [bindingKey]: { action },
+              [bindingKey]: { action, shortcut: action ? shortcut ?? page.keys[bindingKey]?.shortcut : undefined },
             },
           }
         : item);
@@ -545,8 +520,8 @@ export default function App() {
     }
   }, [bindingKey, activePageIndex, showNotice]);
 
-  const handleBindingSave = useCallback((action: Action) => {
-    void persistBinding(action);
+  const handleBindingSave = useCallback((action: Action, shortcut?: BindingShortcut) => {
+    void persistBinding(action, shortcut);
   }, [persistBinding]);
 
   // Clear binding
@@ -558,7 +533,7 @@ export default function App() {
   const keycap = theme.keyboardSkin !== "original" ? theme.keyboardSkin : undefined;
 
   return (
-    <div style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "transparent" }}>
+    <div className="keyboard-stage" data-skin={theme.keyboardSkin}>
       <div
         ref={rootPanelRef}
         tabIndex={-1}
@@ -577,6 +552,7 @@ export default function App() {
           outline: "none",
         }}
       >
+        {theme.keyboardScene === "ink" && <KeyboardLandscape theme={theme} />}
         <KeyboardHeader
           onWorkbench={() => void invoke("show_operations_window").catch(error => showNotice(nativeMessage(error)))}
           onSearch={() => void invoke("show_search_window").catch(error => showNotice(nativeMessage(error)))}
@@ -817,7 +793,7 @@ export default function App() {
             }}
           >
             <Suspense fallback={<span role="status">{tr("正在打开设置…", "Opening settings…")}</span>}>
-              <SettingsPanel accountRequest={accountRequest} initialSetup={setupRequested} onClose={() => setShowSettings(false)}
+              <SettingsPanel islandEdit={islandEdit} onIslandEditHandled={clearIslandEdit} accountRequest={accountRequest} initialSetup={setupRequested} onClose={() => setShowSettings(false)}
                 shortcutIssue={shortcutIssue} retryShortcuts={() => setShortcutRetry(n => n + 1)} />
             </Suspense>
           </div>
@@ -830,6 +806,8 @@ export default function App() {
           <BindingModal
             keyId={bindingKey}
             initialAction={activePage?.keys[bindingKey]?.action}
+            initialShortcut={activePage?.keys[bindingKey]?.shortcut}
+            macCtrlShortcuts={config?.macCtrlShortcuts}
             workflows={config?.workflows ?? []}
             onClose={() => setBindingKey(null)}
             onSave={handleBindingSave}

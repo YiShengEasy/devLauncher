@@ -1,8 +1,12 @@
+import { JsonComparison } from "@/launcher/JsonComparison";
+import { jsonEntries, type JsonEntry } from "@/launcher/clipboardJson";
+import { classifyText } from "@/launcher/contentRegistry";
+import { SmartTextActions } from "@/launcher/SmartTextActions";
 import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { Button, Input, Modal, TextArea } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
-import { Archive, Files, PencilLine, StickyNote } from "lucide-react";
+import { Archive, Files, PencilLine, Search, StickyNote } from "lucide-react";
 import { hub, type ImportResult } from "@/builtins/filehub/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
@@ -15,7 +19,7 @@ import { ThemedIcon } from "@/icons/ThemedIcon";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { WindowPinButton } from "@/components/WindowPinButton";
-import { animateListEnter, animatePanelEnter } from "@/motion/presets";
+import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
 import { useReducedMotion } from "@/motion/useReducedMotion";
@@ -55,7 +59,7 @@ const shellStyle: CSSProperties = {
   height: "100%",
   borderRadius: "24px 24px 0 0",
   display: "grid",
-  gridTemplateRows: "40px minmax(0, 1fr) 22px",
+  gridTemplateRows: "auto minmax(0, 1fr) auto",
   padding: "14px 18px 12px",
   position: "relative",
   overflow: "hidden",
@@ -108,7 +112,8 @@ export function ClipboardPanel({
   const imagePreview = useFavoriteImagePreview(filter === "favorites");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const progress = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ prev: false, next: false });
   const [textView, setTextView] = useState<TextView>("source");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [expandedMarkdown, setExpandedMarkdown] = useState<TextClipboardEntry | null>(null);
@@ -141,11 +146,17 @@ export function ClipboardPanel({
   const filtered = useMemo(() => filterClipboardEntries(typedItems, search, favoritesById), [typedItems, search, favoritesById]);
   const selectedEntry = filtered.find((entry) => entry.id === selectedId) ?? filtered[0] ?? null;
 
+  const [comparison, compare] = useState<{ entries: JsonEntry[]; current: string }>();
+
   const updateScrollProgress = useCallback(() => {
     const scroller = listRef.current;
     if (!scroller) return;
-    const maxScroll = Math.max(1, scroller.scrollWidth - scroller.clientWidth);
-    setScrollProgress(Math.min(1, Math.max(0, scroller.scrollLeft / maxScroll)));
+    const max = scroller.scrollWidth - scroller.clientWidth;
+    const left = Math.max(0, Math.min(max, scroller.scrollLeft));
+    const prev = left > 1;
+    const next = max - left > 1;
+    setEdges(old => old.prev === prev && old.next === next ? old : { prev, next });
+    if (progress.current) progress.current.style.transform = `scaleX(${max > 0 ? .12 + .88 * left / max : 1})`;
   }, []);
 
   const scrollCards = (direction: "prev" | "next") => {
@@ -154,7 +165,6 @@ export function ClipboardPanel({
     const firstCard = scroller.querySelector<HTMLElement>("[data-clipboard-card]");
     const step = firstCard ? firstCard.getBoundingClientRect().width + 16 : 376;
     scroller.scrollBy({ left: direction === "next" ? step : -step, behavior: reducedMotion ? "auto" : "smooth" });
-    window.setTimeout(updateScrollProgress, reducedMotion ? 0 : 220);
   };
 
   useEffect(() => {
@@ -166,8 +176,20 @@ export function ClipboardPanel({
   }, [filtered, imagePreview]);
 
   useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollLeft = 0;
     updateScrollProgress();
-  }, [filtered.length, updateScrollProgress]);
+  }, [filter, search, updateScrollProgress]);
+
+  useEffect(() => {
+    updateScrollProgress();
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(updateScrollProgress);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [filtered.length, edges.prev || edges.next, updateScrollProgress]);
 
   useEffect(() => {
     if (!expandedMarkdown) return;
@@ -187,12 +209,6 @@ export function ClipboardPanel({
     if (!rootRef.current) return;
     animatePanelEnter(rootRef.current, reducedMotion);
   }, [reducedMotion]);
-
-  useGsapContext(listRef, () => {
-    const children = listRef.current?.children;
-    if (!children?.length) return;
-    animateListEnter(Array.from(children), reducedMotion);
-  }, [filter, search, filtered.length, items.length, favorites.length, reducedMotion]);
 
   useEffect(() => {
     const handleBlur = () => {
@@ -304,8 +320,7 @@ export function ClipboardPanel({
     <div ref={rootRef} className="motion-panel theme-window-surface" style={glass ? glassShellStyle : shellStyle} data-tauri-drag-region>
       <header
         style={{
-          display: "grid",
-          gridTemplateColumns: "36px minmax(480px, 680px) minmax(280px, 1fr)",
+          display: "flex", flexWrap: "wrap", minHeight: 36,
           gap: 10,
           alignItems: "center",
           minWidth: 0,
@@ -315,27 +330,40 @@ export function ClipboardPanel({
           <BuiltinIcon feature="clipboard" size={27} title={t("剪贴板历史", "Clipboard history")} />
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 0 }} data-tauri-drag-region="false">
-          <label
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 520px", flexWrap: "wrap" }} data-tauri-drag-region="false">
+          <label className="dl-search-field"
             style={{
               height: 32,
-              minWidth: 260,
+              minWidth: 140,
               maxWidth: 300,
-              flex: "0 1 300px",
+              flex: "1 1 140px",
               display: "flex",
               alignItems: "center",
               gap: 8,
               padding: "0 12px",
               borderRadius: 9,
-              border: "1px solid var(--dl-border)",
+              borderWidth: 1,
+              borderStyle: "solid",
               background: "var(--dl-control-bg)",
               color: "var(--dl-muted)",
               boxSizing: "border-box",
             }}
           >
-            <span style={{ fontSize: 15, lineHeight: 1 }}>⌕</span>
+            <Search size={15} aria-hidden />
             <Input density="plain" aria-label={t("搜索剪贴板", "Search clipboard")}
-              placeholder={t("搜索内容或备注", "Search contents or notes")}
+              type="search" placeholder={t("搜索内容或备注", "Search contents or notes")}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape" && search) {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  setSearch("");
+                }
+                if (event.key === "Enter" && search.trim() && filtered.length === 1 && !event.repeat) {
+                  event.preventDefault();
+                  void copyEntry(filtered[0]);
+                }
+              }}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               autoFocus
@@ -343,7 +371,7 @@ export function ClipboardPanel({
             />
           </label>
 
-          <nav style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+          <nav style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, flexWrap: "wrap" }}>
             <FilterButton active={filter === "all"} label={t("全部", "All")} count={items.length} onClick={() => setFilter("all")} />
             <FilterButton active={filter === "text"} label={t("文本", "Text")} count={textCount} onClick={() => setFilter("text")} />
             <FilterButton active={filter === "image"} label={t("图片", "Images")} count={imageCount} onClick={() => setFilter("image")} />
@@ -352,7 +380,8 @@ export function ClipboardPanel({
           </nav>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 7, minWidth: 0, paddingRight: 4 }} data-tauri-drag-region="false">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 7, minWidth: 0, paddingRight: 4, marginLeft: "auto", flexWrap: "wrap" }} data-tauri-drag-region="false">
+          {selectedEntry?.kind === "text" && <>
           <div
             style={{
               height: 28,
@@ -369,14 +398,15 @@ export function ClipboardPanel({
           </div>
           <Button density="compact"
             type="button"
-            title={selectedEntry?.kind === "text" ? t("将当前文本保存为 Markdown 文件", "Save this text as a Markdown file") : t("请选择一条文本记录", "Choose a text entry")}
-            disabled={selectedEntry?.kind !== "text" || saveState === "saving"}
+            title={t("将当前文本保存为 Markdown 文件", "Save this text as a Markdown file")}
+            disabled={saveState === "saving"}
             onClick={saveSelectedMarkdown}
             style={{ minWidth: 76 }}
           >
             {saveState === "saving" ? t("保存中…", "Saving…") : t("保存 .md", "Save .md")}
           </Button>
-          <Button variant="ghost" density="compact"
+          </>}
+          {displayItems.length > 0 && !search.trim() && (filter === "all" || filter === "favorites") && <Button variant="ghost" density="compact"
             type="button"
             title={filter === "favorites" ? t("清空收藏", "Clear favorites") : t("清空历史", "Clear history")}
             onClick={async () => {
@@ -400,7 +430,7 @@ export function ClipboardPanel({
             }}
           >
             {t("清空", "Clear")}
-          </Button>
+          </Button>}
           <WindowPinButton />
         </div>
       </header>
@@ -456,6 +486,7 @@ export function ClipboardPanel({
               }
               imagePreview={imagePreview}
               onSelect={() => setSelectedId(entry.id)}
+              onCompare={() => compare({ entries: jsonEntries(items, favorites), current: entry.id })}
               onCopy={() => copyEntry(entry)}
               archive={archives[entry.id]}
               onArchive={action => void runArchive(entry.id, action)}
@@ -466,7 +497,11 @@ export function ClipboardPanel({
       </section>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, position: "relative" }} data-tauri-drag-region="false">
-        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label={t("上一组", "Previous group")}>
+        {search.trim() && filtered.length === 1 && <Button density="compact" variant="ghost" onClick={() => copyEntry(filtered[0])}>
+          {t("复制唯一结果 ↵", "Copy only result ↵")}
+        </Button>}
+        {(edges.prev || edges.next) && <>
+        <Button variant="plain" type="button" disabled={!edges.prev} style={scrollButtonStyle} onClick={() => scrollCards("prev")} aria-label={t("上一组", "Previous group")}>
           <ChevronIcon direction="left" />
         </Button>
         <div
@@ -478,19 +513,20 @@ export function ClipboardPanel({
             overflow: "hidden",
           }}
         >
-          <div
+          <div ref={progress}
             style={{
-              width: `${Math.max(12, Math.min(100, 12 + scrollProgress * 88))}%`,
+              transformOrigin: "left",
+              transform: "scaleX(.12)",
               height: "100%",
               borderRadius: 999,
               background: "var(--dl-focus)",
-              transition: reducedMotion ? "none" : "width 160ms ease",
             }}
           />
         </div>
-        <Button variant="plain" type="button" style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label={t("下一组", "Next group")}>
+        <Button variant="plain" type="button" disabled={!edges.next} style={scrollButtonStyle} onClick={() => scrollCards("next")} aria-label={t("下一组", "Next group")}>
           <ChevronIcon direction="right" />
         </Button>
+        </>}
         {saveState !== "idle" && saveState !== "saving" && (
           <span
             role="status"
@@ -506,6 +542,7 @@ export function ClipboardPanel({
           </span>
         )}
       </div>
+      {comparison && <JsonComparison {...comparison} close={() => compare(undefined)} />}
       {expandedMarkdown && (
         <MarkdownExpandedDialog
           entry={expandedMarkdown}
@@ -736,6 +773,31 @@ function FilterButton({
   );
 }
 
+function ImageTextAction({ id }: { id: string }) {
+  const [reading, lock] = useState(false);
+  const [message, show] = useState("");
+  const copy = async () => {
+    lock(true);
+    show("");
+    try {
+      await invoke("copy_clipboard_image_text", { id });
+      show(t("已复制", "Copied"));
+    } catch (e) {
+      const reason = String(e);
+      show(reason.includes("No text recognized") ? t("未识别到文字", "No text found")
+        : reason.includes("Image too large") ? t("图片太大", "Image too large")
+        : reason.includes("OCR busy") ? t("请稍后再试", "OCR busy")
+        : t("无法识别图片", "OCR unavailable"));
+    } finally { lock(false); }
+  };
+  return <div className="smart-actions clipboard-tools" onClick={e => e.stopPropagation()}>
+    <Button density="compact" disabled={reading} onClick={copy}>
+      {reading ? t("识别中…", "Reading…") : t("复制图片文字", "Copy image text")}
+    </Button>
+    {message && <span role="status">{message}</span>}
+  </div>;
+}
+
 function ClipboardCard({
   entry,
   index,
@@ -749,6 +811,7 @@ function ClipboardCard({
   onExpandMarkdown,
   imagePreview,
   onSelect,
+  onCompare,
   onCopy,
   archive,
   onArchive,
@@ -766,11 +829,14 @@ function ClipboardCard({
   onExpandMarkdown?: () => void;
   imagePreview?: ReturnType<typeof useFavoriteImagePreview>;
   onSelect: () => void;
+  onCompare: () => void;
   onCopy: () => void;
   archive?: ArchiveState;
   onArchive: (action: "add" | "undo" | "show") => void;
   onToggleFavorite: () => void;
 }) {
+  const text = entry.kind === "text" ? entry.content : "";
+  const candidate = useMemo(() => classifyText(text), [text]);
   const selectedBackground = glass
     ? "linear-gradient(135deg, rgba(112,139,189,0.82), rgba(139,133,174,0.82))"
     : "var(--dl-surface)";
@@ -789,7 +855,6 @@ function ClipboardCard({
     <div
       role="button"
       tabIndex={0}
-      onMouseEnter={onSelect}
       onFocus={onSelect}
       onClick={onCopy}
       onKeyDown={handleKeyDown}
@@ -810,13 +875,14 @@ function ClipboardCard({
         padding: 18,
         textAlign: "left",
         display: "grid",
-        gridTemplateRows: favorite ? "26px auto minmax(0, 1fr) 22px" : "26px minmax(0, 1fr) 22px",
+        gridTemplateRows: `26px ${favorite ? "auto " : ""}minmax(0, 1fr) ${candidate || entry.kind === "image" ? "30px" : "22px"}`,
+        gridTemplateColumns: "minmax(0, 1fr)",
         gap: favorite ? 10 : 14,
-        transform: glass && selected && !reducedMotion ? "translateY(-4px) scale(1.018)" : "none",
+        transform: "none",
         filter: "none",
         transition: reducedMotion || !glass
           ? "background-color 120ms ease, border-color 120ms ease"
-          : "transform 180ms ease, background 180ms ease, border-color 160ms ease, box-shadow 180ms ease",
+          : "background 180ms ease, border-color 160ms ease, box-shadow 180ms ease",
         boxSizing: "border-box",
       }}
     >
@@ -916,7 +982,9 @@ function ClipboardCard({
         </div>
       )}
 
-      {archive && !archive.busy ? (
+      {candidate ? (
+        <SmartTextActions text={text} card={{ candidate, onCompare }} />
+      ) : archive && !archive.busy ? (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "var(--dl-font-size-sm)" }}
           onClick={event => event.stopPropagation()}>
           <span title={archive.error} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: archive.error ? "var(--dl-warning)" : "var(--dl-success)" }}>
@@ -926,8 +994,8 @@ function ClipboardCard({
           {!!archive.result?.ids.length && <Button density="compact" variant="ghost" onClick={() => onArchive("show")}>{t("查看", "View")}</Button>}
           {archive.result?.undo && <Button density="compact" variant="ghost" onClick={() => onArchive("undo")}>{t("撤销", "Undo")}</Button>}
         </div>
-      ) : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
-        <span>{entry.kind === "files" ? t("点击复制文件", "Click to copy file") : entry.kind === "text" ? renderMarkdown ? t("点击放大", "Click to enlarge") : t("最近", "Recent") : t("图片", "Images")}</span>
+      ) : entry.kind === "image" ? <ImageTextAction id={entry.id}/> : <div style={{ display: "flex", alignItems: "center", gap: 7, color: "var(--dl-muted)", fontSize: "var(--dl-font-size-sm)", fontWeight: 700 }}>
+        <span>{entry.kind === "files" ? t("点击复制文件", "Click to copy file") : renderMarkdown ? t("点击放大", "Click to enlarge") : t("最近", "Recent")}</span>
         <span>·</span>
         <span>{clipboardEntryMeta(entry)}</span>
       </div>}

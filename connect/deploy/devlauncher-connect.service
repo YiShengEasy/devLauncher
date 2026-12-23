@@ -1,0 +1,32 @@
+[Unit]
+Description=DevLauncher Connect directory and signaling
+After=network.target
+StartLimitBurst=4
+StartLimitIntervalSec=60
+
+[Service]
+User=dlconnect
+Group=dlconnect
+WorkingDirectory=/opt/devlauncher-connect
+ExecStart=/opt/devlauncher-connect/bin/devlauncher-connect
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/devlauncher-connect/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+TasksMax=48
+MemoryMax=160M
+CPUQuota=50%
+Environment=GOMEMLIMIT=96MiB GOMAXPROCS=2
+
+[Install]
+WantedBy=multi-user.target

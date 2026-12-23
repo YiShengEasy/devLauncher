@@ -81,6 +81,10 @@ test('isolated launcher restores a failed tunnel without restarting Codex or cha
   mkdirSync(frp, { recursive: true, mode: 0o700 })
   const source = fileURLToPath(new URL('../', import.meta.url))
   const snapshot = prepareRuntime(source, work)
+  for (const item of ['index.html', 'viewer.js', 'controls.js', 'gestures.js', 'viewer.css', 'picker.js', 'picker.css']) {
+    assert.equal(existsSync(join(snapshot, 'dist', 'desktop', item)), true)
+  }
+  assert.equal(existsSync(join(snapshot, 'server', 'desktop.mjs')), true)
   assert.equal(existsSync(join(snapshot, 'node_modules', 'react-dom')), false)
   const env = { HOME: home, CODEX_HOME: join(home, '.codex'), PATH: process.env.PATH,
     CODEX_APP_RUNTIME_CLI_PATH: join(home, 'mock-codex'), NODE_ENV: 'production' }
@@ -139,6 +143,8 @@ test('isolated launcher restores a failed tunnel without restarting Codex or cha
   const desktop = action => command({ action: 'desktop', request: { action } })
   const owner = await desktop('status')
   assert.equal(owner.workspaceSupported, true)
+  assert.equal(owner.desktopSupported, true)
+  assert.equal(owner.trackpadSupported, true)
   const shared = path => command({ action: 'desktop', request: { action: 'workspace', path } })
   const [chatState, invalid, concurrent] = await Promise.all([shared('state'), shared('retire'), desktop('refresh')])
   assert.equal(chatState.type, 'workspace')

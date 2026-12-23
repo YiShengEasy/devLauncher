@@ -8,7 +8,7 @@ import { ACTION_TYPE_META, KEY_ROWS, type KeyId, type KeyMap } from "@/types/act
 import { KeyCell, KeyFace } from "./KeyCell";
 import { nextKeyboardHoverKey } from "./keyboardHoverState";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
-import { bindingModifier } from "@/platform/shortcuts";
+import { bindingModifier, isMacPlatform } from "@/platform/shortcuts";
 
 interface KeyboardPanelProps {
   keys: KeyMap;
@@ -29,7 +29,6 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
   const dragged = useRef(false);
   const cancel = useRef<(() => void) | null>(null);
   const { swapKeys, activePageIndex, theme, config } = useKeyboardStore();
-  const modifier = bindingModifier(navigator.platform, config?.macCtrlShortcuts);
   const labels = theme.showKeyLabels;
   const keycap = theme.keyboardSkin !== "original" ? theme.keyboardSkin : undefined;
   const iconRatio = keycap ? (labels ? 0.35 : 0.41) : (labels ? 0.375 : 0.46);
@@ -105,6 +104,10 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
 
   const current = drag?.key ?? hoverKey;
   const action = current && keys[current]?.action;
+  const shortcut = current && isMacPlatform() ? keys[current]?.shortcut : undefined;
+  const modifier = bindingModifier(navigator.platform,
+    shortcut?.modifier ? shortcut.modifier === "ctrl" : config?.macCtrlShortcuts);
+  const application = shortcut?.scope === "app" ? shortcut.app?.split("/").pop()?.replace(/\.app$/i, "") : undefined;
   return <>
     <div ref={grid} className="keyboard-grid" style={{ "--empty-key-opacity": theme.keyBgOpacity } as CSSProperties}>
       {KEY_ROWS.map((row, index) => (
@@ -141,7 +144,11 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
         : current && !action ? <span>{t("单击绑定动作", "Click to bind")}</span>
         : <div className="keyboard-hints">
           <span>{t("单击执行", "Click to run")}</span>
-          <span><kbd>{modifier} + {current ?? t("按键", "Key")}</kbd>{t("后台执行", "Background actions")}</span>
+          {shortcut?.scope === "keyboard" || (!current && isMacPlatform())
+            ? <span><kbd>{current ?? t("按键", "Key")}</kbd>{t("键盘内执行", "Run in keyboard")}</span>
+            : <span><kbd>{modifier} + {current ?? t("按键", "Key")}</kbd>
+                {application ? <b className="keyboard-scope-app" title={shortcut?.app}>{application}</b> : t("后台执行", "Background actions")}
+              </span>}
           <span>{t("右键编辑", "Right-click to edit")}</span><span>{t("拖动换位", "Drag to swap")}</span>
         </div>}
     </footer>

@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// En0Check uses a separate control connection and cannot join a phone session.
-func En0Check(parent context.Context, b Bind, auth string) string {
-	if b.Interface != "en0" || b.IP.To4() == nil || !b.IP.IsGlobalUnicast() || b.Control == nil {
+// PhysicalCheck uses a separate control connection and cannot join a phone session.
+func PhysicalCheck(parent context.Context, b Bind, auth string) string {
+	if b.Interface == "" || b.IP.To4() == nil || !b.IP.IsGlobalUnicast() || b.Control == nil {
 		return noControl
 	}
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
@@ -27,6 +27,11 @@ func En0Check(parent context.Context, b Bind, auth string) string {
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
-	_, msg := mapping9(ctx, c, Link{Send: s.send, Receive: s.receive, Start: time.Now().Add(6 * time.Second)})
-	return msg
+	classification := "unknown"
+	_, msg := mapping9(ctx, c, Link{extended: true, detail: func(k, v string) {
+		if k == "mapping" {
+			classification = v
+		}
+	}, Send: s.send, Receive: s.receive, Start: time.Now().Add(6 * time.Second)})
+	return msg + " · STUN A/B/A " + classification
 }

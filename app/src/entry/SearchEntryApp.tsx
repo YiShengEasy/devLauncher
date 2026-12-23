@@ -72,7 +72,7 @@ export function SearchEntryApp() {
       void hub.search(text, recent).then(files => {
         if (!active) return;
         setAsyncResults({ query: asyncQuery, items: files.map(f => ({
-          id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
+          id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id, favorite: f.favorite, restrictedFile: f.sensitive || f.missing,
           title: f.name, subtitle: [
             recent ? tr("使用 ", "Use ") + activityTime(f.used) : undefined, f.project, f.source, f.kind,
             recent ? undefined : new Date(f.created).toLocaleDateString(),
@@ -206,6 +206,7 @@ export function SearchEntryApp() {
       }}
       quickActions={quickActions}
       query={query}
+      onRefresh={() => setRevision(current => current + 1)}
       onQueryChange={value => { setQuery(value); setError(""); }}
       filter={filter}
       recentResults={recentResults}

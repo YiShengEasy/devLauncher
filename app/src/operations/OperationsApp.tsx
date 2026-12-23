@@ -24,13 +24,13 @@ const TaskPanel = lazy(() => import("./ProjectTasks").then(m => ({ default: m.Ta
 const ProjectWorkflowEditor = lazy(() => import("./ProjectWorkflowEditor").then(m => ({ default: m.ProjectWorkflowEditor })));
 
 const preview = new URLSearchParams(location.search).get("preview") === "operations";
-interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows"; serial: number }
+interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows" | "mysql" | "postgres" | "files"; prefill?: string; serial: number }
 type Panel = { type: "import" }
   | { type: "history"; runId: string }
   | { type: "files"; file?: LocalConfigFile }
-  | { type: "tool"; tool: Tool; port?: number }
+  | { type: "tool"; tool: Tool; port?: number; initialSql?: string }
   | { type: "workflow"; workflowId?: string; adding?: boolean; saved?: string; environment?: OperationsProject["environment"] }
-  | { type: "editor"; workflowId?: string; project?: OperationsProject; environment?: OperationsProject["environment"]; checks?: boolean };
+  | { type: "editor"; directory?: string; workflowId?: string; project?: OperationsProject; environment?: OperationsProject["environment"]; checks?: boolean };
 
 export function OperationsApp() {
   const [panel, setPanel] = useState<Panel>();
@@ -75,6 +75,11 @@ export function OperationsApp() {
 
   useEffect(() => {
     if (!navigation || blocked) return;
+    if (navigation.section === "mysql" || navigation.section === "postgres") {
+      setPanel({ type: "tool", tool: navigation.section, initialSql: navigation.prefill });
+      setNavigation(undefined);
+      return;
+    }
     if (navigation.section === "tasks" && navigation.runId && !navigation.projectId) {
       setPanel({ type: "history", runId: navigation.runId });
       setNavigation(undefined);
@@ -90,8 +95,10 @@ export function OperationsApp() {
       }
       if (navigation.projectId) setSelected(navigation.projectId);
       if (navigation.section === "workflows") setPanel({ type: "workflow" });
+      if (navigation.section === "files" && destination) setPanel({ type: "files" });
+      if (navigation.prefill && !destination) setPanel({ type: "editor", directory: navigation.prefill });
       setView(navigation.section === "tasks" ? "tasks" : "services");
-      setTarget(navigation);
+      setTarget(navigation.prefill ? undefined : navigation);
       setListVersion(n => n + 1);
       setError("");
       setNotice("");
@@ -175,7 +182,7 @@ export function OperationsApp() {
         <Button variant="ghost" aria-label={tr("刷新项目状态", "Refresh status")} title={tr("刷新项目状态", "Refresh status")} onClick={() => void refresh(true)}><RefreshCw size={15}/></Button>
       </nav>}
     </header>
-    {navigation && blocked && <div className="ops-message" role="status">{tr("请先完成当前操作，关闭面板后将打开搜索结果。", "Finish the current action. Results will open when the panel closes.")}</div>}
+    {navigation && blocked && <div className="ops-message" role="status">{tr("请先完成当前操作，关闭面板后将打开所选内容。", "Finish the current action. Your selection will open when the panel closes.")}</div>}
     {stale && <div className="ops-message ops-error" role="alert">{tr("状态检查失败，当前数据可能已过期。", "Status check failed. Data may be stale.")}{stale}
       <Button density="compact" onClick={() => void refresh(true)}>{tr("重新检查", "Check again")}</Button></div>}
     {error && <div className="ops-message ops-error" role="alert">{error}<Button variant="ghost" density="compact" aria-label={tr("关闭错误", "Dismiss error")} onClick={() => setError("")}><X size={16}/></Button></div>}
@@ -199,7 +206,8 @@ export function OperationsApp() {
         locked={blocked}
         loading={loading || !!stale} selected={selected} onAdd={environment => setPanel({ type: "editor", environment })}
         onSelect={(id, planId) => {
-          setView("services");
+          // Keep the current task browser open when switching between projects.
+          if (planId) setView("services");
           setSelected(id);
           setTarget(planId ? { projectId: id, planId, serial: 0 } : undefined);
         }}/>
@@ -237,13 +245,13 @@ export function OperationsApp() {
         : { type: "prepare_environment", planId: plan.id })}/>
       }
     </div>}
-    {panel?.type === "tool" && <OperationsTools tool={panel.tool} port={panel.port} preview={preview}
+    {panel?.type === "tool" && <OperationsTools tool={panel.tool} port={panel.port} initialSql={panel.initialSql} preview={preview}
       onClose={() => { close(); void refresh(); }}/>}
     {panel?.type === "history" && <Suspense fallback={<p role="status">{tr("正在读取工作流记录…", "Loading history…")}</p>}>
       <TaskPanel panel="history" root="" targetRunId={panel.runId} onClose={close}/>
     </Suspense>}
     {panel?.type === "import" && <LocalLaunchImport projects={desktop.projects} onClose={close} onImport={saveProject}/>}
-    {panel?.type === "editor" && <ProjectEditor initial={panel.project} workflowId={panel.workflowId}
+    {panel?.type === "editor" && <ProjectEditor initial={panel.project} directory={panel.directory} workflowId={panel.workflowId}
       onSteps={() => setPanel({ type: "workflow", adding: true, environment: panel.environment })} projects={desktop.projects} workflows={workflows}
       environment={panel.environment} checks={!!panel.checks} canRemove={!unavailable && !busy.includes(selected) && !canStop(status)}
       preview={preview} onClose={close} onSave={saveProject} onRemove={removeProject} onImport={() => setPanel({ type: "import" })}/>}

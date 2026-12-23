@@ -1,4 +1,4 @@
-import { t as tr } from "./locale";
+import { itemCount, t as tr } from "./locale";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Alert, Button, Drawer, Dropdown, Input, Progress, Segmented, message } from "antd";
 import {
@@ -66,7 +66,7 @@ function Transfer({ label, percent, cancel }: { label: string; percent: number; 
       <strong className="truncate">{label}</strong>
       <Button type="text" onClick={cancel}>{tr("取消", "Cancel")}</Button>
     </div>
-    <Progress percent={Math.round(percent)} />
+    <Progress percent={Math.round(percent)} strokeColor={percent >= 100 ? "var(--success)" : "var(--info)"} railColor="var(--rail)" />
   </div>;
 }
 
@@ -95,7 +95,7 @@ function Preview({ identity, item, close, download }: {
     title={<div className="files-name">{item.name}</div>}
     footer={<div className="spread">
       <small className="truncate">{kindLabel(item.kind)} · {size(item.size)}</small>
-      <Button type="primary" icon={<Download size={17} />} disabled={item.size > 512 * mib} onClick={download}>{tr("下载原件", "Original")}</Button>
+      <Button type="primary" icon={<Download size={17} />} disabled={item.size > 512 * mib} onClick={download}>{tr("下载原件", "Download original")}</Button>
     </div>}>
     {hint ? <Empty>{hint}</Empty> : error ? <>
       <Notice text={error} /><Button onClick={() => setRetry(n => n + 1)}>{tr("重新加载", "Reload")}</Button>
@@ -218,7 +218,7 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
     {views.length > 1 && <Segmented<View> block value={view} onChange={key => browse(key)}
       options={views.map(key => ({ value: key, label: labels[key] }))} />}
     <div className="files-filter">
-      <Input type="search" allowClear prefix={<Search size={17} />} placeholder={placeholder}
+      <Input type="search" allowClear prefix={<Search size={17} />} placeholder={placeholder} aria-label={placeholder}
         value={query} maxLength={128} onChange={e => setQuery(e.target.value)} />
       <Dropdown trigger={["click"]} menu={{
         selectable: true, selectedKeys: [kind || tr("全部", "All")], onClick: ({ key }) => setKind(key === tr("全部", "All") ? "" : key),
@@ -237,7 +237,7 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
       </div>)}
     </div>}
     <div className="spread files-toolbar">
-      <small>{selected ? tr("已选 ", "Selected ") + selected.length + tr(" 项", " items") : items.length + (next ? "+" : "") + tr(" 项", " items")}</small>
+      <small>{selected ? tr(`已选 ${itemCount(selected.length)}`, `${itemCount(selected.length)} selected`) : itemCount(items.length, !!next)}</small>
       <Button type="text" disabled={!selected && !items.some(i => !i.folder && i.size <= 512 * mib)}
         onClick={() => setSelected(selected ? null : [])}>{selected ? tr("取消多选", "Cancel selection") : tr("多选", "Select")}</Button>
     </div>
@@ -249,7 +249,7 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
           <button type="button" className="files-item"
             disabled={!!selected && (!!item.folder || tooLarge)} aria-pressed={selected ? checked : undefined}
             onClick={() => item.folder ? browse("folders", [...trail, item]) : selected ? toggle(item) : setPreview(item)}>
-            {selected && !item.folder && (checked ? <CheckCircle2 color="var(--accent)" size={20} /> : <Circle size={20} />)}
+            {selected && !item.folder && (checked ? <CheckCircle2 color="var(--info)" size={20} /> : <Circle size={20} />)}
             <FileSymbol item={item} />
             <span className="rowbody">
               <strong className="truncate">{item.name}</strong>
@@ -272,7 +272,7 @@ export function Files({ identity, grant, refreshEpoch }: Props) {
       loading ? <Empty>{tr("正在读取文件…", "Loading files…")}</Empty> :
       !items.length && <Empty>{query || kind ? tr("没有匹配的文件", "No matches") : view === "folders" ? tr("此目录为空", "Empty folder") : tr("暂无文件", "No files")}</Empty>}
     {selected && <div className="spread files-selection">
-      <small>{selected.length} {tr("项 ·", "items ·")} {size(selected.reduce((sum, f) => sum + f.size, 0))}</small>
+      <small>{itemCount(selected.length)} · {size(selected.reduce((sum, f) => sum + f.size, 0))}</small>
       <Button type="primary" icon={<Download size={17} />} disabled={!selected.length} onClick={() => download(selected)}>
         {selected.length > 1 ? tr("打包下载", "ZIP") : tr("下载", "Download")}</Button>
     </div>}

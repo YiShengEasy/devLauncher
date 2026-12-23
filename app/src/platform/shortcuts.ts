@@ -53,3 +53,16 @@ export function keyIdToShortcut(keyId: string, platform = navigator.platform, ma
   }
   return `${bindingModifier(platform, macCtrlShortcuts)}+${keyPart}`;
 }
+
+type LauncherPress = Pick<KeyboardEvent, "key" | "code" | "defaultPrevented" | "repeat" | "isComposing" | "metaKey" | "ctrlKey" | "altKey">;
+
+// Keep the current layout's letter when available. During an input-source
+// switch WebKit can report a non-Latin character or an unidentified key.
+export function launcherKey(event: LauncherPress): string | undefined {
+  if (event.defaultPrevented || event.repeat || event.isComposing ||
+      event.metaKey || event.ctrlKey || event.altKey) return;
+  if (/^[a-z0-9]$/i.test(event.key)) return event.key.toUpperCase();
+  if (event.key !== "Unidentified" && !/^[^\x00-\x7f]$/.test(event.key)) return;
+  return /^Key([A-Z])$/.exec(event.code)?.[1] ??
+    /^Digit([0-9])$/.exec(event.code)?.[1];
+}

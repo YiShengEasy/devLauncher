@@ -21,7 +21,11 @@ type Route struct {
 	N  int     `json:"n"`
 	MS float64 `json:"ms"`
 }
+
+var routeNames = [...]string{"lan", "udp", "rtc", "tcp", "relay"}
+
 type Report struct {
+	Diagnostics
 	Channel   *ChannelReport `json:"link,omitempty"`
 	alive     map[string]bool
 	Stages    map[string]string `json:"stages,omitempty"`
@@ -110,7 +114,7 @@ func (m *metrics) result() Report {
 	}
 	r.Routes = map[string]Route{}
 	r.Best = ""
-	for _, k := range []string{"udp", "rtc", "tcp", "relay"} {
+	for _, k := range routeNames {
 		a := m.m[k]
 		var xs []time.Duration
 		for _, v := range a {
@@ -186,6 +190,7 @@ func connect9(ctx context.Context, b Bind, auth string, phone bool, self bool) (
 		return d.DialContext(ctx, "tcp4", "192.0.2.10:443")
 	}}
 	h := http.Header{}
+	h.Set("X-DL-Check", "31")
 	h.Set("Authorization", "Bearer "+auth)
 	if phone {
 		h.Set("X-DL-Role", "phone")
@@ -201,7 +206,7 @@ func connect9(ctx context.Context, b Bind, auth string, phone bool, self bool) (
 	}
 	c.SetReadLimit(16384)
 	s := &stream{Conn: c, ch: map[string]chan string{}}
-	for _, k := range []string{"begin", "wait", "paired", "offline", "clock", "nat", "udp", "relay", "rtc", "tcp", "report", "comparison"} {
+	for _, k := range []string{"begin", "wait", "paired", "offline", "clock", "nat", "udp", "relay", "rtc", "tcp", "report", "comparison", "gateway"} {
 		s.ch[k] = make(chan string, 16)
 	}
 	return s, false, nil
@@ -210,7 +215,7 @@ func connect9(ctx context.Context, b Bind, auth string, phone bool, self bool) (
 // Only log predefined labels, never arbitrary remote text.
 func safeStages(src map[string]string) map[string]string {
 	out := map[string]string{}
-	for _, k := range []string{"udp", "rtc", "tcp"} {
+	for _, k := range []string{"udp", "lan", "rtc", "tcp"} {
 		switch v := src[k]; v {
 		case "ICE 未连通",
 			"STUN 连接失败",
@@ -250,6 +255,7 @@ func safeNAT(v string) string {
 }
 func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Report)) Report {
 	r := Report{Status: "正在连接阿里云诊断服务"}
+	r.Network = b.Network
 	emit(r)
 	if b.Control == nil || b.IP.To4() == nil || !b.IP.IsGlobalUnicast() || b.Interface == "" {
 		r.Error = "物理 IPv4 不可用"
@@ -282,7 +288,7 @@ func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Re
 				return r
 			}
 		case <-s.ch["wait"]:
-			r.Status = "en0 已就绪，等待手机"
+			r.Status = b.Interface + " 已就绪，等待手机"
 			emit(r)
 		case token := <-s.ch["paired"]:
 			r.Token = token
@@ -295,7 +301,8 @@ func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Re
 		}
 	}
 	a := strings.Split(init, ",")
-	if len(a) != 3 {
+	extended := len(a) == 5 && a[3] == "60" && (a[4] == "same" || a[4] == "different")
+	if len(a) != 3 && !extended {
 		r.Error = "无效会话"
 		return r
 	}
@@ -309,6 +316,10 @@ func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Re
 	r.Status = "正在校准时钟并核对物理线路"
 	emit(r)
 	min := time.Duration(1 << 62)
+	maxWindow := int64(6500)
+	if extended {
+		maxWindow = 8500
+	}
 	var start time.Time
 	for i := 0; i < 3; i++ {
 		t := time.Now()
@@ -319,7 +330,7 @@ func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Re
 		case text := <-s.ch["clock"]:
 			n, e := strconv.ParseInt(text, 10, 64)
 			d := time.Since(t)
-			if e == nil && d < min && ts-n < 6500 && ts-n > 0 {
+			if e == nil && d < min && ts-n < maxWindow && ts-n > 0 {
 				min = d
 				start = t.Add(d/2 + time.Duration(ts-n)*time.Millisecond)
 			}
@@ -335,13 +346,18 @@ func Check(parent context.Context, b Bind, auth string, phone bool, emit func(Re
 		r.Error = "同步窗口不足，请重测"
 		return r
 	}
-	return run9(ctx, s, b, Link{Send: s.send, Receive: s.receive, PeerIP: ip, Key: key, Phone: phone, Start: start}, r, emit)
+	return run9(ctx, s, b, Link{extended: extended, sameExit: extended && a[4] == "same", Send: s.send, Receive: s.receive, PeerIP: ip, Key: key, Phone: phone, Start: start}, r, emit)
 }
 func run9(ctx context.Context, s *stream, b Bind, l Link, r Report, emit func(Report)) Report {
-	end := l.Start.Add(20 * time.Second)
+	duration := 20 * time.Second
+	if l.extended {
+		duration = 60 * time.Second
+	}
+	end := l.Start.Add(duration)
 	live, done := context.WithDeadline(ctx, end.Add(300*time.Millisecond))
 	defer done()
 	m := &metrics{m: map[string][]point{}, report: r}
+	m.configure(&l, b)
 	l.Sample = m.sample
 	l.channel = newChannel(l.Key, l.Phone)
 	peerSupportsChannel := l.Phone
@@ -366,13 +382,62 @@ func run9(ctx context.Context, s *stream, b Bind, l Link, r Report, emit func(Re
 		}, func(n, in int) {
 			m.Lock()
 			defer m.Unlock()
-			if n == 1 {
+			if n == 1 && m.report.Sent == 0 {
 				m.report.Skew = time.Since(l.Start).Milliseconds()
 			}
 			m.report.Sent = n
 			m.report.In = in
 		})
 	})
+	gotFinal := false
+	handleReport := func(raw string) {
+		if !l.Phone {
+			var phone Report
+			if json.Unmarshal([]byte(raw), &phone) == nil {
+				safe := Report{Side: "phone", Stages: safeStages(phone.Stages), Sent: phone.Sent, In: phone.In, Skew: phone.Skew, Remaining: phone.Remaining, Routes: map[string]Route{}}
+				for _, k := range routeNames {
+					if v, ok := phone.Routes[k]; ok {
+						safe.Routes[k] = v
+						if k == phone.Best {
+							safe.Best = k
+						}
+					}
+				}
+				if ch := phone.Channel; ch != nil {
+					switch ch.Path {
+					case "", "lan", "udp", "rtc", "tcp", "relay":
+						safe.Channel = ch
+						peerSupportsChannel = true
+					}
+				}
+				safe.Diagnostics = safePhone(phone.Diagnostics)
+				emit(safe)
+				if safe.Remaining == 0 {
+					gotFinal = true
+				}
+			}
+		}
+	}
+	finishPhone := func() {
+		if l.Phone || gotFinal {
+			return
+		}
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+		for !gotFinal {
+			select {
+			case raw := <-s.ch["report"]:
+				handleReport(raw)
+			case <-ctx.Done():
+				for len(s.ch["report"]) > 0 {
+					handleReport(<-s.ch["report"])
+				}
+				return
+			case <-timer.C:
+				return
+			}
+		}
+	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -380,30 +445,23 @@ func run9(ctx context.Context, s *stream, b Bind, l Link, r Report, emit func(Re
 		case <-ctx.Done():
 			if time.Until(end) > time.Second {
 				r.Error = "测量中断，请确认网络和 Mac 在线状态"
+			} else if !l.Phone {
+				finishPhone()
+				r.Remaining = 0
+				r.Status = "测试完成"
+				if r.LAN == "checking" {
+					r.LAN = "unverified"
+				}
+				emit(r)
 			}
 			return r
 		case raw := <-s.ch["report"]:
-			if !l.Phone {
-				var phone Report
-				if json.Unmarshal([]byte(raw), &phone) == nil {
-					safe := Report{Side: "phone", Stages: safeStages(phone.Stages), Sent: phone.Sent, In: phone.In, Skew: phone.Skew, Remaining: phone.Remaining, Routes: map[string]Route{}}
-					for _, k := range []string{"udp", "rtc", "tcp", "relay"} {
-						if v, ok := phone.Routes[k]; ok {
-							safe.Routes[k] = v
-							if k == phone.Best {
-								safe.Best = k
-							}
-						}
-					}
-					if ch := phone.Channel; ch != nil {
-						switch ch.Path {
-						case "", "udp", "rtc", "tcp", "relay":
-							safe.Channel = ch
-							peerSupportsChannel = true
-						}
-					}
-					emit(safe)
-				}
+			handleReport(raw)
+		case v := <-s.ch["gateway"]:
+			if l.Phone && l.extended && validGateway(v) {
+				m.Lock()
+				m.report.Gateway = v
+				m.Unlock()
 			}
 		case v := <-s.ch["nat"]:
 			m.Lock()
@@ -427,19 +485,17 @@ func run9(ctx context.Context, s *stream, b Bind, l Link, r Report, emit func(Re
 			if !time.Now().Before(end) {
 				r.Remaining = 0
 				r.Status = "测试完成"
+				if r.LAN == "checking" {
+					r.LAN = "unverified"
+				}
 			}
 			emit(r)
-			if l.Phone && r.Remaining%2 == 0 {
-				body, _ := json.Marshal(Report{Channel: r.Channel, Stages: r.Stages, Sent: r.Sent, In: r.In, Skew: r.Skew, Routes: r.Routes, Best: r.Best, Remaining: r.Remaining})
+			if l.Phone && (r.Remaining%2 == 0 || r.Remaining == 1) {
+				body := phoneReport(r, l.extended)
 				s.send("report", string(body))
 			}
 			if !time.Now().Before(end) {
-				if !l.Phone {
-					select {
-					case <-ctx.Done():
-					case <-time.After(time.Second):
-					}
-				}
+				finishPhone()
 				return r
 			}
 		}

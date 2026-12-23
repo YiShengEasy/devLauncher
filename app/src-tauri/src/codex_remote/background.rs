@@ -12,7 +12,7 @@ use tokio::{
 const PLIST: &str = "Library/LaunchAgents/com.yisheng.devlauncher.codex-remote.plist";
 const CONTROL: &str = "Library/Application Support/DevLauncher/codex-remote/control.sock";
 
-async fn configure(base: &Path, enable: bool) -> Result<(), String> {
+async fn configure(base: &Path, action: &str) -> Result<(), String> {
     let script = base.join("service.mjs");
     if !script.is_file() {
         return Err("缺少后台服务管理程序，请检查 DevLauncher 版本".into());
@@ -20,10 +20,10 @@ async fn configure(base: &Path, enable: bool) -> Result<(), String> {
     let mut node = program(executable("node")?);
     node.current_dir(base)
         .arg(script)
-        .arg(if enable { "enable" } else { "disable" })
+        .arg(action)
         .stderr(Stdio::piped());
     let output = timeout(
-        Duration::from_secs(if enable { 45 } else { 15 }),
+        Duration::from_secs(if action == "disable" { 15 } else { 45 }),
         node.output(),
     )
     .await
@@ -125,7 +125,7 @@ fn response(
     result: Result<Option<Value>, String>,
     request: &Request,
 ) -> Result<Option<Value>, String> {
-    let (state, error) = match result {
+    let (mut state, error) = match result {
         Ok(None) if !installed => return Ok(None),
         Ok(state) => (state, None),
         Err(error) if matches!(request, Request::Status) => (None, Some(error)),
@@ -137,10 +137,26 @@ fn response(
     if state.is_none() && request.message().is_some() && !matches!(request, Request::Status) {
         return Err("后台服务正在恢复，请稍后再试".into());
     }
+    if let Some(fields) = state.as_mut().and_then(Value::as_object_mut) {
+        fields.remove("anytimeClaim");
+    }
     Ok(Some(json!({
         "running":true, "stopping":false, "background":{"installed":installed},
         "state":state, "error":error,
     })))
+}
+
+// Claim tickets stay inside the Mac process and the private control socket.
+pub(super) async fn anytime_snapshot(home: &Path, ticket: Option<&str>) -> Result<Value, String> {
+    let request = match ticket {
+        Some(ticket) => json!({"action":"pairAnytime","ticket":ticket}),
+        None => json!({"action":"status"}),
+    };
+    let state = timeout(Duration::from_secs(3), request_state(&home.join(CONTROL), request))
+        .await
+        .map_err(|_| "后台服务未响应")??
+        .ok_or("请先开启后台服务")?;
+    Ok(json!({"running":true,"state":state}))
 }
 
 pub(super) async fn dispatch(
@@ -149,8 +165,9 @@ pub(super) async fn dispatch(
     request: &Request,
 ) -> Result<Option<Value>, String> {
     match request {
-        Request::EnableBackground => configure(base, true).await?,
-        Request::DisableBackground => configure(base, false).await?,
+        Request::UpdateBackground => configure(base, "update").await?,
+        Request::EnableBackground => configure(base, "enable").await?,
+        Request::DisableBackground => configure(base, "disable").await?,
         _ => {}
     }
     let installed = home.join(PLIST).is_file();
@@ -191,6 +208,14 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn private_claim_is_not_forwarded_to_webviews() {
+        let state = json!({"anytimeClaim":{"ticket":"private"},"anytimePairSupported":true});
+        let snapshot = response(true, Ok(Some(state)), &Request::Status).unwrap().unwrap();
+        assert!(snapshot["state"].get("anytimeClaim").is_none());
+        assert_eq!(snapshot["state"]["anytimePairSupported"], true);
     }
 
     #[test]

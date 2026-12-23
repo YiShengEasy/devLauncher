@@ -30,11 +30,18 @@ const absolute = path => process.platform === 'darwin' ? path.replace(/^\/(tmp|v
 // desktop indexer. Explicit folder grants cannot bypass these exclusions.
 const privateName = /(?:^|[/\\._-])(?:env|ssh|aws|gnupg|kube|netrc|npmrc|pypirc|secrets?|credentials?|passwords?|passwd|tokens?|auth|keystore|keychains?|config|settings|appsettings|application|id_rsa|id_ed25519|id_ecdsa|id_dsa|private[_-]?key|api[_-]?key)(?:[/\\._-]|$)|密码|私钥|密钥|令牌|登录凭证|证书|验证码/i
 const blockedExt = /\.(?:pem|p12|pfx|key|keychain-db|kdbx|jks|crt|cer|der|csr|gpg|asc|ovpn|conf|ini|env|toml|ya?ml|properties|plist|mobileprovision|config|part|download|crdownload|tmp|app|photoslibrary|sqlite(?:3)?(?:-wal|-shm)?|db)$/i
+const skippedDirectory = /^(?:node_modules|target|__pycache__|caches|deriveddata|vendor|library)$/
 export function isSensitiveFile(path) {
+  return excluded(path, false)
+}
+
+// An archive is a separate copy. Its original directory is never opened, but
+// sensitive names, hidden paths and blocked extensions still apply to both.
+function excluded(path, archivedSource) {
   if (typeof path !== 'string' || !path || /[\0-\x1f\x7f\\\u202a-\u202e\u2066-\u2069]/.test(path)) return true
   path = fold(path)
   return privateName.test(path) || path.split('/').some(p => p.startsWith('.') || p.startsWith('~$') ||
-    /^(?:node_modules|target|__pycache__|caches|deriveddata|vendor|library)$/.test(p) || blockedExt.test(p))
+    (!archivedSource && skippedDirectory.test(p)) || blockedExt.test(p))
 }
 
 function cleanPath(path) {
@@ -80,7 +87,7 @@ function visible(row) {
   let meta
   try { meta = JSON.parse(row.meta) } catch { return }
   if (meta?.path !== row.path || meta.id !== row.id || meta.missing || meta.sensitive !== false ||
-      (meta.original && isSensitiveFile(meta.original))) return
+      (meta.original && excluded(meta.original, meta.archived === true))) return
   return meta
 }
 
@@ -217,6 +224,20 @@ export class FileCatalog {
     state.refs.set(ref, item)
     if (state.refs.size > 4096) state.refs.delete(state.refs.keys().next().value)
     return ref
+  }
+
+  // This scope is held only by the local gateway. Never install it on the
+  // paired device or accept it as a listing/upload permission.
+  offer(path, id) {
+    check(cleanPath(path) === path && dirname(path) !== this.inbox &&
+      Number.isSafeInteger(id) && id > 0 && withIndex(this.db, db => lookup(db)(path)) === id, missing, 404)
+    const scope = { projects: [], files: { library: true, folders: [] } }
+    const state = this.#access(scope)
+    const [item] = select([{ path, id }], { terms: [], offset: 0 }, null,
+      entry => this.#remember(state, entry)).items
+    check(item, missing, 404)
+    check(item.size <= 512 * 1024 * 1024, '单个文件最多下载 512 MB', 413)
+    return { scope, item }
   }
 
   async list(device, { view = 'recent', folder = '', query = '', kind = '', offset = 0 } = {}) {

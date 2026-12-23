@@ -1,7 +1,7 @@
 import { nativeMessage } from "@/nativeMessage";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getPluginEntryContent } from "./api";
@@ -29,7 +29,7 @@ export function PluginHostApp() {
       return;
     }
 
-    getPluginEntryContent(pluginId, actionId)
+    getPluginEntryContent(pluginId, actionId, params.get("prefill") || undefined)
       .then((content) => {
         setEntryHtml(withBaseUrl(content.html, content.baseUrl));
         setError("");
@@ -38,9 +38,9 @@ export function PluginHostApp() {
         setError(nativeMessage(err));
         setEntryHtml("");
       });
-  }, [pluginId, actionId]);
+  }, [pluginId, actionId, params]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return installPluginCapabilityBridge(pluginId, iframeRef.current);
   }, [pluginId, entryHtml]);
 

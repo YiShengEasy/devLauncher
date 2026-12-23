@@ -6,12 +6,13 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 // Exercise the real listener, authentication, transport and frame pacing without ever
 // opening the user's display or instantiating a system input controller.
-fn simulated_workers(_: Bounds) -> session::Workers {
+fn simulated_workers(_: Bounds, lease: session::InputLease) -> session::Workers {
     let (input, mut events) = mpsc::channel(64);
     let (errors, input_error) = mpsc::channel(1);
     let (request, mut requests) = mpsc::channel(1);
     let (frame_tx, frames) = mpsc::channel(1);
     tokio::spawn(async move {
+        let _lease = lease;
         let _keep_open = errors;
         let mut first = true;
         let mut clicked = false;
@@ -23,8 +24,15 @@ fn simulated_workers(_: Bounds) -> session::Workers {
                     Some(_) => {},
                     None => break,
                 },
-                resolution = requests.recv() => {
-                    let Some((edge, _)) = resolution else { break };
+                request = requests.recv() => {
+                    let edge = match request {
+                        Some(session::CaptureRequest::Frame(edge, _, _)) => edge,
+                        Some(session::CaptureRequest::Pause) => {
+                            first = true;
+                            continue;
+                        }
+                        None => break,
+                    };
                     let (x, y, w, h, color) = if first {
                         (0, 0, 320, 180, [40u8, 67, 110])
                     } else {
@@ -61,9 +69,11 @@ async fn test_host() -> Host {
     };
     Host::serve(
         listener,
-        bounds,
+        ScreenSource::Fixed(bounds),
         vec!["127.0.0.1".into()],
         simulated_workers,
+        None,
+        None,
     )
     .unwrap()
 }
@@ -112,6 +122,8 @@ async fn only_serves_viewer_assets_without_credentials() {
         ("/", "200", "远程桌面"),
         ("/viewer.js", "200", "WebSocket"),
         ("/controls.js", "200", "onpointerdown"),
+        ("/picker.js", "200", "openPicker"),
+        ("/picker.css", "200", "picker-sheet"),
         ("/viewer.css", "200", "#stage"),
         ("/../Cargo.toml", "404", "Not found"),
     ] {
@@ -194,20 +206,71 @@ async fn pauses_after_two_frames_but_still_processes_input() {
         .is_err());
     for data in [
         json!({"type":"mousedown","x":0.5,"y":0.4}),
-        json!({"type":"ping","id":42}),
+        json!({"type":"ping","id":42,"stats":true}),
     ] {
         ws.send(Message::text(data.to_string())).await.unwrap();
     }
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&read(&mut ws).await).unwrap()["id"],
-        42
-    );
+    let pong: serde_json::Value = serde_json::from_slice(&read(&mut ws).await).unwrap();
+    assert_eq!(pong["id"], 42);
+    assert_eq!(pong["stats"]["outstanding"], 2);
+    assert_eq!(pong["stats"]["window"], 2);
+    assert!(pong["stats"]["captureMs"].is_number());
+    assert!(pong["stats"]["ackMs"].is_null());
     ws.send(Message::text(r#"{"type":"ack"}"#)).await.unwrap();
     let packet = read(&mut ws).await;
     assert_eq!(packet[7], 32);
     let patch = image::load_from_memory(&packet[8..]).unwrap().to_rgb8();
     assert!(patch.get_pixel(0, 0)[1] > 200);
     host.stop().await;
+}
+
+#[tokio::test]
+async fn trackpad_pauses_frames_without_blocking_input_and_resumes_with_a_full_image() {
+    let host = test_host().await;
+    let (mut ws, _) = login(&host, json!({"token":host.shared.token})).await;
+    // Leave two frames unacknowledged, as a viewer might during a mode change.
+    for _ in 0..2 {
+        assert!(matches!(read(&mut ws).await, Message::Binary(_)));
+    }
+    for event in [
+        json!({"type":"display","enabled":false}),
+        json!({"type":"mousedown","x":0.2,"y":0.4}),
+        json!({"type":"ping","id":9}),
+    ] {
+        ws.send(Message::text(event.to_string())).await.unwrap();
+    }
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&read(&mut ws).await.into_data()).unwrap(),
+        json!({"type":"pong","id":9})
+    );
+    assert!(timeout(Duration::from_millis(120), ws.next())
+        .await
+        .is_err());
+    ws.send(Message::text(r#"{"type":"display","enabled":true}"#))
+        .await
+        .unwrap();
+    let full = read(&mut ws).await.into_data();
+    assert_eq!(&full[..8], &[1, 64, 0, 180, 0, 0, 0, 0]);
+    let image = image::load_from_memory(&full[8..]).unwrap().to_rgb8();
+    assert_eq!(image.dimensions(), (320, 180));
+    let delta = read(&mut ws).await.into_data();
+    assert_eq!(delta[7], 32);
+    assert!(
+        image::load_from_memory(&delta[8..])
+            .unwrap()
+            .to_rgb8()
+            .get_pixel(0, 0)[1]
+            > 200
+    );
+    host.stop().await;
+
+    async fn read(ws: &mut Socket) -> Message {
+        timeout(Duration::from_secs(2), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+    }
 }
 
 #[tokio::test]
@@ -224,4 +287,101 @@ async fn browser_loopback() {
     let result = timeout(Duration::from_secs(45), child.status()).await;
     host.stop().await;
     assert!(result.unwrap().unwrap().success());
+}
+
+#[tokio::test]
+async fn independent_phone_grants_share_one_input_lease() {
+    async fn grant(pool: Arc<Semaphore>) -> Host {
+        Host::serve(
+            TcpListener::bind(("127.0.0.1", 0)).await.unwrap(),
+            ScreenSource::Fixed(Bounds {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            }),
+            vec!["127.0.0.1".into()],
+            simulated_workers,
+            Some((Duration::from_secs(900), pool)),
+            None,
+        )
+        .unwrap()
+    }
+    let pool = Arc::new(Semaphore::new(1));
+    let a = grant(pool.clone()).await;
+    let b = grant(pool.clone()).await;
+    let first = json!({"token": a.shared.token});
+    let second = json!({"token": b.shared.token});
+    assert_eq!(login(&b, first.clone()).await.1["error"], "expired");
+    let (left, right) = tokio::join!(login(&a, first.clone()), login(&b, second.clone()));
+    let (owner, next, credentials, welcome, denied) = if left.1["type"] == "hello" {
+        (a, b, second, &left.1, &right.1)
+    } else {
+        (b, a, first, &right.1, &left.1)
+    };
+    assert_eq!(welcome["type"], "hello");
+    assert_eq!(denied["error"], "busy");
+    assert_eq!(pool.available_permits(), 0);
+    owner.stop().await;
+    timeout(Duration::from_secs(2), async {
+        while pool.available_permits() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(login(&next, credentials).await.1["type"], "hello");
+    next.stop().await;
+}
+
+#[tokio::test]
+async fn phone_host_requires_invitation_and_expires_on_stop() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+    let host = Host::serve(
+        TcpListener::bind(("127.0.0.1", 0)).await.unwrap(),
+        ScreenSource::OnLogin(|| {
+            LOOKUPS.fetch_add(1, Ordering::SeqCst);
+            Ok(Bounds {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            })
+        }),
+        vec!["127.0.0.1".into()],
+        simulated_workers,
+        Some((Duration::from_secs(900), Arc::new(Semaphore::new(1)))),
+        None,
+    )
+    .unwrap();
+    let invite = host.invitation();
+    assert_ne!(invite["instance"], invite["token"]);
+    let (_, denied) = login(&host, json!({"pin":host.shared.pin})).await;
+    assert_eq!(denied["error"], "expired");
+    assert_eq!(LOOKUPS.load(Ordering::SeqCst), 0);
+    let (mut client, ready) = login(&host, json!({"token":invite["token"]})).await;
+    assert_eq!(ready["type"], "hello");
+    assert_eq!(LOOKUPS.load(Ordering::SeqCst), 1);
+    let (_, busy) = login(&host, json!({"token":invite["token"]})).await;
+    assert_eq!(busy["error"], "busy");
+    for _ in 0..3 {
+        drop(client);
+        timeout(Duration::from_secs(2), async {
+            while host.shared.controllers.available_permits() == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let (next, response) = login(&host, json!({"token":invite["token"]})).await;
+        assert_eq!(response["type"], "hello");
+        client = next;
+    }
+    host.stop().await;
+    timeout(Duration::from_secs(2), async {
+        while let Some(Ok(_)) = client.next().await {}
+    })
+    .await
+    .unwrap();
 }

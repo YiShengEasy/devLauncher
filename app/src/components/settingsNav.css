@@ -32,6 +32,15 @@
 }
 .dl-settings-nav .dl-button[aria-pressed="true"] svg { color: var(--dl-focus); }
 
+.ink-scene-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ink-scene-option .dl-switch-label {
+  flex: 1;
+  justify-content: space-between;
+}
 .keyboard-skin-picker {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
@@ -99,3 +108,25 @@
 }
 .dl-account-empty h2 { color: var(--dl-text); font-size: var(--dl-title); margin-bottom: 6px; }
 .dl-account-empty details { margin-top: 16px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--dl-border); }
+
+/* Preview the keycap finish even before a skin is selected. */
+.keyboard-skin-sample { position: relative; }
+.keyboard-skin-sample::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(140deg, #ffffff52, transparent 52%);
+  opacity: 0;
+}
+.keyboard-skin-sample[data-skin=silver]::after {
+  background: linear-gradient(140deg, white, transparent 50%, #0002);
+}
+.keyboard-skin-picker button:is(:hover,:focus-visible) .keyboard-skin-sample::after { opacity: 1; }
+.keyboard-skin-picker button:active .keyboard-skin-sample { box-shadow: inset 0 2px 3px #0003; }
+@media (prefers-reduced-motion: no-preference) {
+  .keyboard-skin-sample::after { transition: opacity 130ms ease; }
+  .keyboard-skin-picker button[aria-pressed=true] svg { animation: skin-check 170ms ease-out; }
+  @keyframes skin-check { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+}

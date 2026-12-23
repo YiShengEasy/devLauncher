@@ -31,8 +31,8 @@
 #notch button {border-radius:12px}
 .desktop #notch button:focus-visible {outline-color:var(--ink)}
 .desktop button:focus-visible {outline:2px solid #fff;outline-offset:-2px}
-#compact {position:absolute;inset:0;width:100%;display:flex;align-items:center;justify-content:center;gap:7px;font-size:20px}
-#compact::before,#compact::after {content:"";width:12px;height:2px;background:var(--gray)}
+#compact {position:absolute;inset:0;width:100%;display:flex;align-items:center;justify-content:center;gap:7px;font-size:13px;font-weight:600}
+#compact svg {color:var(--ok)}
 #notch [inert] {visibility:hidden}
 #island-panel {height:100%;display:flex;flex-direction:column;padding:1% 1.7% 1.6%;white-space:nowrap}
 .notch-top,.notch-top button,.destinations span,.success,.after-save,.after-save button {display:flex;align-items:center;justify-content:center;gap:6px}
@@ -47,6 +47,29 @@
 .shortcuts,.destinations {display:flex;flex:1;min-height:0}
 .shortcuts button,.destinations button {flex:1;display:grid;align-content:center;justify-items:center;gap:.5em}
 .shortcuts svg {width:1.86em;height:1.86em;stroke-width:1.7}
+#notch:not(.small):has(.island-task,.task-chat) {height:clamp(126px,22cqw,150px)}
+#island-panel:has(.island-task,.task-chat) .notch-top {height:24%}
+.island-task,.task-chat>div,.layout-step {display:flex;align-items:center;gap:clamp(4px,1.5cqw,10px)}
+.island-task {
+  padding-inline:2%;height:24%;font-size:.92em;font-variant-numeric:tabular-nums;
+  background:var(--pale);color:var(--gray)
+}
+.island-task strong {color:var(--ink);text-overflow:ellipsis;overflow:hidden}
+.island-task progress {flex:1;min-width:24px;width:auto;height:5px;accent-color:var(--ok)}
+.island-task span,.island-task svg:first-child,.layout-step[data-state=passed] {color:var(--ok)}
+#notch .island-task:hover {background:var(--selected)}
+.task-chat {display:grid;flex:1;align-items:center;justify-items:center}
+.task-chat button {color:var(--on-accent);background:var(--accent);padding:6px 16px}
+#notch .task-chat button:hover {background:var(--ink)}
+.task-chat button[aria-disabled=true] {cursor:progress}
+.layout-step {color:var(--gray);gap:3px;justify-content:center;font-size:.94em}
+.layout-step[data-state=busy] {color:var(--ink);font-weight:600}
+.desktop:has(.island-task) .drag-tip {top:52%;font-size:14px}
+.desktop:has(.island-task) .drag-tip svg {width:4cqw;height:4cqw}
+.desktop:has(.task-chat) .drag-tip {display:none}
+@container (max-width:560px) {
+  .desktop:has(.island-task,.task-chat) .drag-tip {display:none}
+}
 .destinations {gap:1%}
 .destinations button,.after-save button {background:var(--pale)}
 .destinations small {color:var(--gray);font-size:.86em}
@@ -78,7 +101,7 @@
 .flying {position:absolute;z-index:3;pointer-events:none;transform:translate(-50%,-60%) rotate(-9deg);opacity:.88}
 .flying svg {position:absolute;right:-10px;bottom:-6px;color:white;fill:var(--ink);font-size:23px}
 #island-output {
-  position:absolute;top:53%;left:50%;transform:translate(-50%,-50%);
+  position:absolute;z-index:3;top:58%;left:50%;transform:translate(-50%,-50%);
   display:flex;align-items:center;gap:12px;white-space:nowrap;font-size:14px;
   background:var(--panel);box-shadow:0 8px 24px #162a5552;padding:14px 42px 14px 18px;border-radius:12px
 }
@@ -129,8 +152,8 @@
   margin-left:auto;min-width:0;padding:6px 10px;flex:0 1 53%;font-size:13px;
   background:var(--pale);border-radius:8px;color:var(--gray);
 }
-.search-box:focus-within {box-shadow:0 0 0 2px var(--accent)}
-.search-box input {width:100%;outline:none;color:var(--ink)}
+.search-box:focus-within {box-shadow:inset 0 0 0 1px var(--search-focus)}
+.search-box input {width:100%;color:var(--ink)}
 #layout {justify-content:center;width:28px;height:30px;color:var(--gray);flex:none}
 .library-body {display:grid;grid-template-columns:24% minmax(0,1fr);height:clamp(330px,54cqw,366px)}
 #folders {background:var(--pale);border-right:1px solid var(--line);padding:15px 10px;display:flex;flex-direction:column;gap:5px}
@@ -251,7 +274,7 @@
   display:block;position:absolute;right:1%;bottom:47px;width:22%;aspect-ratio:.517;text-align:left;
   border-radius:34px;padding:7px;container-type:inline-size;color:var(--ink);
   background:#0a0c11;box-shadow:inset 0 0 0 1px #192031,inset 0 0 0 3px #939ea9,0 14px 23px -6px #101b3445,0 4px 8px -4px #13192f70;
-  transition:transform .26s var(--ease)
+  transition:box-shadow .2s var(--ease)
 }
 .pocket-screen {
   position:relative;display:flex;flex-direction:column;gap:6cqw;border-radius:28px;
@@ -278,7 +301,7 @@
 .pocket-file .photo {width:80cqw}
 .pocket-file small {font-size:5.7cqw}
 @media(hover:hover) {
-  .companion:hover {color:var(--ink);transform:translateY(-6px)}
+  .companion:hover {color:var(--ink);box-shadow:inset 0 0 0 1px #192031,inset 0 0 0 3px #ced4dc,0 14px 26px -6px #101b3460,0 4px 8px -4px #13192f70}
   .companion:hover .pocket-link {text-decoration:underline;text-underline-offset:3px}
 }
 @media(max-width:990px) {

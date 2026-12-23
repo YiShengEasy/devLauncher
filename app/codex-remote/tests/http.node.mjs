@@ -290,12 +290,12 @@ test('rescanning with the same scope preserves the session, changing scope repla
   assert.equal(gateway.pair.code, next.code)
 })
 
-test('a code works up to one hour, fails on the boundary, and expiry keeps existing sessions', async t => {
+test('a personal code works up to seven days, fails on the boundary, and expiry keeps existing sessions', async t => {
   const { gateway, send } = await fixture(t)
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const { code, expiresAt } = gateway.issue(true)
-  assert.equal(expiresAt - now, 60 * 60 * 1000)
+  assert.equal(expiresAt - now, 604800000)
   now = expiresAt - 1
   const accepted = await send('pair', { data: { code } })
   assert.equal(accepted.status, 200)
@@ -316,8 +316,9 @@ test('automatic renewal rotates codes while retaining scope, explicit cancellati
   gateway.expire()
   const next = gateway.pair
   assert.notEqual(next.code, old.code)
-  assert.equal(next.expiresAt, now + 3600000)
+  assert.equal(next.expiresAt, now + 604800000)
   assert.equal((await send('pair', { data: { code: old.code } })).status, 401)
+  now = next.expiresAt - 1
   const accepted = await send('pair', { data: { code: next.code } })
   const cookie = accepted.headers['set-cookie'][0].split(';')[0]
   const state = await send('state', { cookie })
@@ -353,9 +354,46 @@ test('expired and superseded codes are invalid and repeated bad codes are thrott
   const previous = gateway.issue(false)
   gateway.issue(true)
   assert.equal((await send('pair', { data: { code: previous.code } })).status, 401)
-  for (let i = 0; i < 9; i++) assert.equal((await send('pair', { data: { code: 'bad' } })).status, 401)
+  // Two earlier failures count even after a manual change of pairing code.
+  for (let i = 0; i < 8; i++) assert.equal((await send('pair', { data: { code: 'bad' } })).status, 401)
+  const fresh = gateway.issue(true)
+  assert.equal((await send('pair', { data: { code: fresh.code } })).status, 429)
   assert.equal((await send('pair', { data: { code: 'bad' } })).status, 429)
   assert.equal(gateway.devices.size, 0)
+})
+
+test('pair throttling survives auto renewal, covers guests and leaves paired devices usable', async t => {
+  const { gateway, send, pair } = await fixture(t, undefined, guestModel())
+  const existing = await pair(true)
+  const grant = gateway.issue(true, ['/two'], true)
+  const guest = gateway.issueGuest()
+  const alerts = []
+  gateway.audit = (...args) => alerts.push(args)
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  grant.expiresAt = now + 1000
+  assert.equal((await send('pair', { data: { code: [grant.code] } })).status, 401)
+  assert.equal((await send('pair', { data: [] })).status, 400)
+  const requests = Array.from({ length: 12 }, (_, i) => send('pair', {
+    data: { code: 'bad' }, headers: { 'x-forwarded-for': '192.0.2.' + i },
+  }))
+  const results = await Promise.all(requests)
+  assert.equal(results.filter(r => r.status === 401).length, 8)
+  assert.equal(results.filter(r => r.status === 429).length, 4)
+  now += 1000
+  gateway.expire()
+  assert.notEqual(gateway.pair.code, grant.code)
+  for (const code of [guest.code, gateway.pair.code]) {
+    const blocked = await send('pair', { data: { code } })
+    assert.equal(blocked.status, 429)
+    assert.equal(blocked.headers['retry-after'], '59')
+    assert.equal(blocked.headers['set-cookie'], undefined)
+  }
+  assert.deepEqual(alerts, [['pair-throttled', {}]])
+  assert.equal((await send('state', { cookie: existing })).status, 200)
+  now += 59_000
+  assert.equal((await send('pair', { data: { code: guest.code } })).status, 200)
+  assert.equal((await send('pair', { data: { code: gateway.pair.code } })).status, 200)
 })
 
 test('read-only project scope comes from the desktop and is enforced for all mutation routes', async t => {
@@ -838,12 +876,11 @@ test('guest QR rotation, cancellation, expiry and revocation leave personal gran
   assert.equal((await send('pair', { data: { code: expired.code } })).status, 401)
   gateway.expire()
   assert.equal(gateway.guestPair, undefined)
-  assert.notEqual(gateway.pair.code, personal.code)
-  const renewed = gateway.pair.code
+  assert.equal(gateway.pair.code, personal.code)
   const b = await scan(send, gateway.issueGuest().code)
   gateway.revoke(a.id)
   assert.equal(gateway.guestPair, undefined)
-  assert.equal(gateway.pair.code, renewed)
+  assert.equal(gateway.pair.code, personal.code)
   assert.equal((await send('state', a)).status, 401)
   assert.equal((await send('state', b)).data.guest, true)
   assert.equal((await send('state', owner)).data.readOnly, true)
@@ -1210,4 +1247,277 @@ test('chunked uploads are bound to their owner, cancellable, isolated and never 
   assert.deepEqual(readdirSync(inbox), [name])
   assert.equal((await post(end(pending.data.token))).status, 403)
   assert.equal((await post({ name: '空文件.txt', data: '', size: 0, offset: 0 }, other)).data.done, true)
+})
+
+test('temporary FileHub delivery grants a single version only to the selected personal phone', async t => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mobile-delivery-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'manifest.txt')
+  const index = join(dir, 'index.sqlite')
+  writeFileSync(path, 'hello')
+  const db = new DatabaseSync(index)
+  t.after(() => db.close())
+  db.exec('CREATE TABLE files(id INTEGER PRIMARY KEY, path TEXT UNIQUE, meta TEXT NOT NULL)')
+  db.prepare('INSERT INTO files VALUES (?,?,?)').run(1, path, JSON.stringify({ id: 1, path, sensitive: false }))
+  const { gateway, send } = await fixture(t, privateFile(t), guestModel())
+  gateway.files = new FileTransfers({ db: index, inbox: join(dir, 'inbox') })
+  const phone = await scan(send, gateway.issue(true, []).code)
+  const other = await scan(send, gateway.issue(false, []).code)
+  const guest = await scan(send, gateway.issueGuest().code)
+  const limited = await scan(send, gateway.issue(true, ['/one']).code)
+  const request = { ...phone, headers: { 'x-codex-identity': phone.id } }
+  const offer = { id: phone.id, fileId: 1, path }
+  for (const d of [guest, limited]) assert.throws(() => gateway.dropFile({ ...offer, id: d.id }), { status: 403 })
+  assert.throws(() => gateway.dropFile({ ...offer, fileId: 2 }))
+  gateway.dropFile(offer)
+  const { data } = await send('state', request)
+  assert.equal(data.drop.name, 'manifest.txt')
+  assert(!JSON.stringify(data.drop).includes(dir))
+  assert.equal(data.files, undefined)
+  assert.equal((await send('files', request)).status, 403)
+  const device = [...gateway.devices.values()].find(d => d.id === phone.id)
+  const delivery = () => gateway.phoneStatus(device).delivery
+  assert(gateway.phoneStatus(device).lastSeen > 0)
+  assert.equal(delivery().status, 'waiting')
+  assert.equal(delivery().fileId, 1)
+  const receipt = (ref, target = request) => send('drop/received', { ...target, data: { ref } })
+  assert.equal((await receipt(data.drop.ref)).status, 409)
+  const get = 'file?ref=' + data.drop.ref
+  const peer = { ...other, headers: { 'x-codex-identity': other.id } }
+  assert.equal((await send(get, peer)).status, 403)
+  const response = await send(get, { ...request, stream: true })
+  assert.equal((await buffer(response)).toString(), 'hello')
+  assert.equal(delivery().status, 'sent')
+  assert.equal(delivery().sent, 5)
+  assert.equal((await receipt(data.drop.ref, peer)).status, 409)
+  assert.equal((await receipt(data.drop.ref)).status, 200)
+  assert.equal(delivery().status, 'received')
+  assert.equal((await send(get, request)).status, 403)
+  gateway.dropFile(offer)
+  const pending = delivery().ref
+  assert.throws(() => gateway.cancelDrop({ id: phone.id, reference: data.drop.ref }))
+  gateway.cancelDrop({ id: phone.id, reference: pending })
+  assert.equal(delivery().status, 'revoked')
+  assert.equal((await send('file?ref=' + pending, request)).status, 403)
+  assert.equal((await receipt(pending)).status, 409)
+  gateway.dropFile(offer)
+  const current = 'file?ref=' + (await send('state', request)).data.drop.ref
+  db.exec("UPDATE files SET meta=json_set(meta,'$.sensitive',1)")
+  assert.equal((await send(current, request)).status, 404)
+  assert.throws(() => gateway.dropFile(offer))
+  gateway.revoke(phone.id)
+  assert.equal((await send(current, request)).status, 401)
+})
+
+test('Connect membership is bound to one local personal device, never an implicit remote grant', async t => {
+  const { Connect } = await import('../server/connect.mjs')
+  const { connectStore } = await import('../server/connect-store.mjs')
+  const { dirname } = await import('node:path')
+  const dir = dirname(privateFile(t))
+  const store = connectStore(dir, origin, () => Buffer.alloc(32, 12))
+  const { gateway:g, send } = await fixture(t, undefined, guestModel())
+  const personal = await scan(send, g.issue(false).code)
+  const second = await scan(send, g.issue(false).code)
+  const guest = await scan(send, g.issueGuest().code)
+  const opt = ({cookie,id},data) => ({cookie, headers:{'x-codex-identity':id},data})
+  const admin = {id:'a'.repeat(22),owner:true,name:'Mac',expiresAt:Date.now()+500000}
+  const member = {...admin,id:'b'.repeat(22),owner:false,pending:true,name:'phone'}
+  const token = 's'.repeat(43)
+  const members = [admin]
+  const cloud = async (path,key,q) => {
+    if (path === 'enroll') {
+      if (q.id) { assert.equal(q.id,admin.id);members.push(member) }
+      return {token,device:q.id ? member : admin}
+    }
+    assert.equal(key,token)
+    if (path === 'heartbeat') return { turnAvailable: true }
+    if (path === 'relay') {
+      assert.equal(q.id, member.id)
+      assert.equal(q.purpose, 'data')
+      const end = Math.floor(Date.now()/1000) + 240
+      const fixture = x => ({ username:end+':'+x.repeat(32), credential:x.repeat(27)+'=', expiresAt:end*1000 })
+      return { phone:fixture('a'), host:fixture('b') }
+    }
+    if (path === 'devices') return structuredClone(members)
+    if (path === 'approve') member.pending = false
+    if (path === 'revoke') members.pop()
+  }
+  const dropped = []
+  g.connect = new Connect(store,()=>g.devices.values(),()=>{},id=>dropped.push(id),cloud)
+  const join = {operation:'join',code:'C'.repeat(22),name:'phone'}
+  await g.connect.run(join)
+  assert.equal((await send('connect',opt(guest,join))).status,403)
+  assert.equal((await send('connect',opt(personal,{operation:'invite'}))).status,403)
+  const pending = await send('connect',opt(personal,join))
+  assert.equal(pending.data.pending,true)
+  assert.deepEqual(pending.data.devices,[])
+  assert.equal((await send('connect',opt(second))).data.id,undefined)
+  g.peers.available = ()=>true
+  g.peers.answer = async (d,offer,handler,publicMode) => ({publicMode})
+  const attempt = who => send('direct',opt(who,{p2p:true}))
+  assert.equal((await attempt(personal)).status,403)
+  await g.connect.run({operation:'approve',id:member.id})
+  assert.equal((await send('ping',opt(personal))).data.p2pAvailable,true)
+  assert.equal((await attempt(personal)).data.publicMode,true)
+  assert.equal((await send('turn',opt(second,{}))).status,403)
+  assert.equal((await send('turn',opt(personal,{purpose:'desktop'}))).status,403)
+  assert.equal((await send('turn',opt(personal,{purpose:'other'}))).status,403)
+  const relayOffer = () => send('direct',opt(personal,{p2p:true,turn:true,relayPorts:[49160]}))
+  assert.equal((await relayOffer()).status,403)
+  const managed = async () => (await send('turn',opt(personal,{managed:true}))).data.leaseId
+  const cancel = async releaseTurn => (await send('turn',opt(personal,{releaseTurn}))).data.released
+  const older = await managed()
+  assert.match(older,/^[\w-]{32}$/)
+  assert.equal((await relayOffer()).status,403)
+  assert.equal(await cancel(older),true)
+  const newer = await managed()
+  assert.notEqual(newer,older)
+  assert.equal(await cancel(older),false)
+  assert.equal(await cancel(newer),true)
+  const {data:lease}=await send('turn',opt(personal,{}))
+  assert.equal((await send('turn',opt(personal,{}))).status,429)
+  assert.equal(lease.ice.credential,'a'.repeat(27)+'=')
+  assert.ok(!JSON.stringify(lease).includes('b'.repeat(27)))
+  assert.equal((await relayOffer()).status,200)
+  assert.equal((await relayOffer()).status,403)
+  assert.equal((await send('turn',opt(personal,{}))).status,200)
+  assert.equal((await attempt(second)).status,403)
+  assert.equal((await send('desktop',opt(personal,{}))).status,403)
+  assert.equal(g.connect.status().devices[1].localId,personal.id)
+  assert.ok(!JSON.stringify((await send('connect',opt(personal))).data).includes(personal.id))
+  assert.ok(!JSON.stringify(g.connect.status()).includes(token))
+  assert.ok(!readFileSync(joinPath()).includes(token))
+  function joinPath(){return dir+'/'+readdirSync(dir).find(x=>x.endsWith('.bin'))}
+  assert.equal(store.load().phones.length,1)
+  await g.connect.run({operation:'revoke',id:member.id})
+  assert.ok(dropped.includes(personal.id))
+  assert.equal((await relayOffer()).status,403)
+  assert.equal((await attempt(personal)).status,403)
+  assert.equal((await send('direct',opt(personal,{}))).status,200)
+})
+
+test('owner can link a previously paired phone, restore it, and revoke without granting any other access', async t => {
+  const { Connect } = await import('../server/connect.mjs')
+  const host = { id:'a'.repeat(22), token:'s'.repeat(43), owner:true, expiresAt:Date.now()+600000 }
+  const phone = { name:'Android', id:'old-phone', readOnly:true, projects:[], createdAt:Date.now()-3600000 }
+  const phones = [phone, {...phone,id:'guest',guest:true}, {...phone,id:'limited',projects:['/one']},
+    {...phone,id:'expired',createdAt:0}]
+  let saved = { host, phones:[] }, links = 0, failSave = false
+  const store = { load:()=>structuredClone(saved), save:s=>{ if(failSave) throw Error(); saved=structuredClone(s) } }
+  const list = [host]
+  const cloud = async (path,key,q) => {
+    if (path === 'heartbeat') return {turnAvailable:true}
+    if (path === 'devices') return structuredClone(list)
+    if (path === 'link') {
+      links++
+      const device = { id:'b'.repeat(22), owner:false, pending:false, name:q.name, expiresAt:host.expiresAt }
+      list.push(device)
+      return {device,token:'p'.repeat(43)}
+    }
+    if (path === 'revoke') list.pop()
+  }
+  async function restore() {
+    const {promise,resolve} = Promise.withResolvers()
+    const group = new Connect(store,()=>phones,resolve,()=>{},cloud)
+    t.after(()=>group.close())
+    await promise
+    return group
+  }
+  const group = await restore()
+  const link = {operation:'link',id:phone.id}
+  for(const d of phones.slice(1)) await assert.rejects(group.run({...link,id:d.id}))
+  await assert.rejects(group.run(link,phone))
+  assert.equal(links,0)
+  failSave = true
+  await assert.rejects(group.run(link))
+  assert.equal(list.length,1)
+  assert.equal(group.allowed(phone),false)
+  failSave = false
+  await group.run(link)
+  await group.run(link)
+  assert.equal(links,2)
+  assert.equal(phone.readOnly,true)
+  assert.equal(group.canRelay(phone),true)
+  group.close()
+  const restored = await restore()
+  assert.equal(restored.allowed(phone),true)
+  await restored.run({operation:'revoke',id:list[1].id})
+  assert.equal(restored.allowed(phone),false)
+  assert.equal(saved.phones.length,0)
+})
+
+test('one-time desktop pairing consumes the code only once and keeps the claim off the wire and disk', async t => {
+  const file = privateFile(t)
+  const { gateway, send } = await fixture(t, file, guestModel())
+  gateway.files = new FileTransfers({ inbox: join(realpathSync(join(file, '..')), 'inbox') })
+  const ticket = 'a'.repeat(32)
+  assert.throws(() => gateway.issueAnytime('bad'))
+  const before = Date.now()
+  const pair = gateway.issueAnytime(ticket)
+  assert.equal(pair.anytime, true)
+  assert.ok(pair.expiresAt >= before + 120000 && pair.expiresAt <= Date.now() + 120000)
+  assert.ok(!JSON.stringify(pair).includes(ticket))
+  await scan(send, gateway.issueGuest().code)
+  assert.equal([...gateway.devices.values()][0].files, undefined)
+  assert.equal(gateway.anytimeClaim, undefined)
+  assert.equal(gateway.pair, pair)
+  const redeem = () => send('pair', { data:{code:pair.code} })
+  const both = await Promise.all([redeem(),redeem()])
+  assert.deepEqual(both.map(r => r.status).sort(), [200,401])
+  const success = both.find(r => r.status === 200)
+  const d = [...gateway.devices.values()].find(d => d.id === success.data.identity)
+  assert.deepEqual(gateway.anytimeClaim, {ticket,id:d.id,createdAt:d.createdAt})
+  const inboxOnly = { library:false, folders:[], upload:true }
+  const scope = ({ library, folders, upload }) => ({ library, folders, upload })
+  assert.deepEqual(scope(d.files), inboxOnly)
+  const restored = await fixture(t, file, guestModel())
+  assert.deepEqual(scope([...restored.gateway.devices.values()].find(x => x.id === d.id).files), inboxOnly)
+  assert.equal(gateway.pair, undefined)
+  assert.equal(gateway.desktop.allowed(d), false)
+  const cookie = success.headers['set-cookie'][0].split(';')[0]
+  const state = await send('state',{cookie})
+  assert.equal(state.status,200)
+  for (const s of [JSON.stringify(success),JSON.stringify(state),readFileSync(file,'utf8')]) {
+    assert.ok(!s.includes(ticket))
+    assert.ok(!s.includes('anytimeClaim'))
+  }
+  gateway.revoke(d.id)
+  assert.equal(gateway.anytimeClaim, undefined)
+})
+
+test('anytime code works on an existing personal pairing, never renews or transfers to regular codes', async t => {
+  const { gateway, send } = await fixture(t)
+  gateway.files = new FileTransfers({ inbox: join(realpathSync(join(privateFile(t), '..')), 'inbox') })
+  const ticket = 'b'.repeat(32)
+  const phone = await scan(send,gateway.issue(false,[],true).code)
+  const device = [...gateway.devices.values()][0]
+  assert.equal(device.files, undefined)
+  const same = await scan(send,gateway.issueAnytime(ticket).code,phone.cookie)
+  assert.deepEqual(same,phone)
+  assert.equal(device.files.upload, true)
+  gateway.setFiles(phone.id, { library:true, folders:[], upload:false })
+  const custom = device.files
+  await scan(send,gateway.issueAnytime(ticket).code,phone.cookie)
+  assert.equal(device.files, custom)
+  gateway.setFiles(phone.id, { library:false, folders:[], upload:false })
+  await scan(send,gateway.issue(false).code,phone.cookie)
+  assert.equal(device.files, undefined)
+  gateway.files.prepareInbox = () => { throw Error('unavailable') }
+  await scan(send,gateway.issueAnytime(ticket).code,phone.cookie)
+  assert.equal(device.files, undefined)
+  assert.equal(gateway.anytimeClaim.id,phone.id)
+  gateway.cancelPair()
+  assert.equal(gateway.anytimeClaim,undefined)
+  const expiring = gateway.issueAnytime(ticket)
+  expiring.expiresAt = Date.now()-1
+  gateway.expire()
+  assert.equal(gateway.pair,undefined)
+  assert.equal((await send('pair',{data:{code:expiring.code}})).status,401)
+  const prior = gateway.issueAnytime(ticket)
+  const normal = gateway.issue(false)
+  assert.equal((await send('pair',{data:{code:prior.code}})).status,401)
+  await scan(send,normal.code)
+  assert.equal(gateway.anytimeClaim,undefined)
+  assert.equal(gateway.pair,normal)
 })

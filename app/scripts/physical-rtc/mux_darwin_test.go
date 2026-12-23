@@ -25,7 +25,7 @@ func TestTurnQuota(t *testing.T) {
 	var q relayQuota
 	log := q.NewLogger("ice")
 	for _, code := range []int{401, 486, 508} {
-		err := &stun.TurnError{ErrorCodeAttr: stun.ErrorCodeAttribute{Code: stun.ErrorCode(code)}}
+		var err error = &stun.TurnError{ErrorCodeAttr: stun.ErrorCodeAttribute{Code: stun.ErrorCode(code)}}
 		log.Warnf("%s", fmt.Errorf("allocate: %w", err))
 		if code == 401 {
 			code = 0

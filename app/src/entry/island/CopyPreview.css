@@ -1,0 +1,64 @@
+.icopy { --copy-tint: var(--dl-focus); }
+.icopy[data-preview=tokens] { --copy-tint: var(--dl-success); }
+.icopy .ishelf-bar > svg, .icopy-heading > svg { color: var(--copy-tint); flex: none; }
+.icopy-clock, .icopy-heading, .icopy-action, .icopy-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.icopy-clock {
+  margin-right: 7px;
+  color: var(--copy-tint);
+  font-size: var(--dl-caption);
+  font-variant-numeric: tabular-nums;
+}
+.icopy-clock[data-expiring=true] { color: var(--dl-warning); }
+.icopy-clock span { width: 58px; height: 4px; background: var(--dl-border); border-radius: 4px; }
+.icopy-clock i { display: block; height: 100%; background: currentColor; border-radius: inherit; }
+.icopy-empty { height: 130px; justify-content: center; color: var(--dl-muted); }
+.icopy-list {
+  padding-top: 10px;
+}
+.icopy-list article {
+  position: relative;
+  height: 120px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dl-panel) 50%, var(--dl-surface));
+  box-shadow: inset 0 0 0 1px var(--dl-border);
+}
+.icopy-list article:is(:hover,:focus-within,:has([data-pointed])) {
+  background: var(--dl-highlight);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--copy-tint) 55%,transparent);
+}
+.icopy-take {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  padding: 12px;
+  border-radius: inherit;
+}
+.icopy-take :is(strong,small,.icopy-heading span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icopy-heading { font-size: var(--dl-caption); color: var(--dl-muted); }
+.icopy-heading svg:last-child { color: var(--dl-warning); }
+.icopy[data-preview=tokens] .icopy-heading { color: var(--dl-text); font-size: var(--dl-font-size); padding-right: 22px; }
+.icopy-take strong { font-size: var(--dl-font-size); font-weight: 600; }
+.icopy-take small { font-family: var(--dl-mono); }
+.icopy-take .icopy-code { font: 600 20px/26px var(--dl-mono); letter-spacing: 2px; }
+.icopy-action { color: var(--dl-focus); font-size: var(--dl-font-size-sm); }
+.icopy-action[data-copied=true] { color: var(--dl-success); }
+.icopy-show {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--dl-muted);
+  border-radius: 9px;
+}
+.icopy-show:is(:hover,[data-pointed],[aria-pressed=true]) { color: var(--dl-text); background: var(--dl-control-hover); }

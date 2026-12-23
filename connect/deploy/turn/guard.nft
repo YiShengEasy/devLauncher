@@ -1,0 +1,6 @@
+table inet devlauncher_turn {
+  chain outbound {
+    type filter hook output priority 5; policy accept;
+    oifname "eth0" meta skuid "coturn" counter limit rate over 180 kbytes/second burst 48 kbytes counter drop
+  }
+}

@@ -17,6 +17,7 @@ function setupPairing(onDevice, onCamera) {
 
   // Reuse the same inputs when switching devices so arrow keys keep their focus.
   function displayDevices() {
+    $('pair-route').hidden = devices.size > 0;
     $('devices').hidden = !devices.size;
     if (deviceList.childElementCount !== devices.size) {
       deviceList.innerHTML = [...devices.values()].map(device =>
@@ -48,7 +49,7 @@ function setupPairing(onDevice, onCamera) {
     $('to-camera').hidden = $('revoke').hidden = !current;
     $('grants').hidden = !current?.all;
     for (const key of grants) $('grant-' + key).setAttribute('aria-checked',!!current?.[key]);
-    $('pair-status').textContent = message || siteText('点击「模拟扫码」体验配对。演示码仅含示例文字，不会连接真实设备。', 'Click Simulate scan to try pairing. No real device will connect.');
+    $('pair-status').textContent = message || siteText('模拟扫码，不会连接真实设备。', 'Demo scan only. No real connection.');
     if (!current) onCamera({code,visitor,revoked,label:pairingLabel()});
   }
 
@@ -62,7 +63,13 @@ function setupPairing(onDevice, onCamera) {
     if (device) onDevice(device,channel);
   }
 
-  async function scan() {
+  function sweep(line,duration) {
+    const travel = line.parentElement.clientHeight * .44;
+    return line.animate([{transform:`translateY(-${travel}px)`},{transform:`translateY(${travel}px)`}],
+      {duration,easing:'ease-in-out'});
+  }
+
+  async function scan(automatic = false) {
     if (scanning || !code.enabled) return;
     const keyboardScan = document.activeElement.matches('#scan:focus-visible,#phone-scan:focus-visible');
     scanning = true;
@@ -77,20 +84,23 @@ function setupPairing(onDevice, onCamera) {
       files:all, buddy:all,
     };
     revoked = false;
-    $('pairing').inert = true;
-    focusPhone();
+    if (!automatic) {
+      $('pairing').inert = true;
+      focusPhone();
+    }
     try {
-      const beam = onCamera({code,visitor,scanning:true,label:device.label});
+      const beam = !automatic && onCamera({code,visitor,scanning:true,label:device.label});
       if (beam && !reducedMotion.matches) {
-        await beam.animate([{top:'6%'},{top:'94%'}],{duration:680,easing:'ease-in-out'}).finished;
+        await sweep(beam,680).finished;
       }
       devices.set(device.id,device);
-      activate(device,device.all ? siteText('已连接。可在手机上切换 Codex、WorkBuddy 和文件库。', 'Connected. Switch between Codex, WorkBuddy and files.')
+      activate(device,automatic ? siteText('已配对示例手机，未连接真实设备。', 'Demo paired. No real connection.')
+        : device.all ? siteText('已连接。可在手机上切换 Codex、WorkBuddy 和文件库。', 'Connected. Switch between Codex, WorkBuddy and files.')
         : visitor ? siteText('游客已连接，只能看到自己的文字对话。', 'Guest connected. Only their chats are visible.') : siteText('已连接。限定项目的设备只能访问该项目的 Codex 会话。', 'Connected. This phone can only access this project’s Codex sessions.'));
     } finally {
       scanning = false;
       $('pairing').inert = false;
-      if (keyboardScan && document.activeElement === document.body) {
+      if (!automatic && keyboardScan && document.activeElement === document.body) {
         $('paired').querySelector('input:checked')?.focus({preventScroll:true});
       }
     }
@@ -104,7 +114,7 @@ function setupPairing(onDevice, onCamera) {
   $('permissions').onchange = $('renew').onclick = renew;
   $('personal').onclick = () => { code = personal; render(siteText('个人配对码仅供本人使用，请勿转发。', 'Keep your personal pairing code private.')); };
   $('guest').onclick = () => { code = guest; render(siteText('用游客码模拟扫码，查看访客能使用的功能。', 'Scan the guest code to try guest mode.')); };
-  $('scan').onclick = scan;
+  $('scan').onclick = () => scan();
   $('disable-code').onclick = () => {
     code.enabled = false;
     render(siteText('已停止新设备配对，已授权设备仍可访问。', 'Pairing disabled. Existing devices keep access.'));
@@ -118,7 +128,8 @@ function setupPairing(onDevice, onCamera) {
   $('to-camera').onclick = () => {
     revoked = false;
     activate(undefined,siteText('已返回配对界面，已授权设备仍可使用。', 'Back to pairing. Existing devices keep access.'));
-    $(code.enabled ? 'scan' : 'renew').focus({preventScroll:true});
+    const target = $('scan').getClientRects().length && getComputedStyle($('scan')).visibility === 'visible' ? $('scan') : $('phone-scan');
+    (code.enabled ? target : $('renew')).focus({preventScroll:true});
     focusPhone();
   };
   for (const key of grants) {
@@ -141,7 +152,31 @@ function setupPairing(onDevice, onCamera) {
     focusPhone();
   };
   render();
+  // The pairing panel precedes the handset on narrow screens.
+  const route = $('pair-route');
+  const stopRoute = demoOnce($('remote'),route,({after,finish})=>{
+    route.classList.add('linking');
+    after(1050,finish);
+    return ()=>route.classList.remove('linking');
+  });
+  // Keep both scan controls live during playback. Only complete the offline
+  // pairing if the visitor stayed to see the phone scan without intervening.
+  const stopIntro = demoOnce($('remote'),document.querySelector('.handset'),({finish})=>{
+    const animation = sweep($('phone-body').querySelector('.scan-line'),1050);
+    animation.onfinish = ()=>{
+      scan(true);
+      finish();
+    };
+    return ()=>{
+      animation.onfinish = null;
+      animation.cancel();
+    };
+  });
   return {
+    stopIntro() {
+      stopRoute();
+      stopIntro();
+    },
     requestFiles() {
       const note = current?.all ? siteText('请为当前手机开启「文件访问」，查看刚才选择的资料。', 'Enable Files,  to preview this file.')
         : siteText('请用「我的设备」选择全部项目，模拟扫码后即可预览文件。', 'Choose My device and All projects, then scan to preview.');

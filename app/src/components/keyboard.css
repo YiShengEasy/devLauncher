@@ -1,9 +1,45 @@
+.keyboard-stage {
+  --keyboard-margin: 12px;
+  --keyboard-radius: 16px;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.keyboard-stage:not([data-skin="original"]) {
+  --keyboard-radius: clamp(18px, 2.5vw, 30px);
+}
+/* Keep the full window hit target, but paint only over the rounded keyboard. */
+.keyboard-stage .theme-modal-backdrop {
+  --modal-fill: transparent;
+}
+.keyboard-stage .binding-overlay {
+  background: transparent;
+}
+/* At 90vh the normal 30px dialog shadow spills past the panel edge. */
+.keyboard-stage :is(.theme-modal-backdrop, .binding-overlay) > .theme-dialog-surface {
+  box-shadow: none;
+}
+.keyboard-stage :is(.theme-modal-backdrop, .binding-overlay)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: var(--keyboard-margin);
+  border-radius: var(--keyboard-radius);
+  background: var(--dl-backdrop);
+}
+.keyboard-stage .dl-modal::backdrop {
+  inset: var(--keyboard-margin);
+  border-radius: var(--keyboard-radius);
+}
 .keyboard-shell {
   --inset: clamp(16px, 2vw, 24px);
   --key-gap: clamp(7px, 1vw, 12px);
-  width: calc(100vw - 24px);
-  height: calc(100vh - 24px);
-  border-radius: 16px;
+  width: calc(100vw - 2 * var(--keyboard-margin, 12px));
+  height: calc(100vh - 2 * var(--keyboard-margin, 12px));
+  border-radius: var(--keyboard-radius, 16px);
   color: var(--dl-text);
   font: 400 var(--dl-font-size)/1.4 var(--dl-font);
 }
@@ -30,7 +66,8 @@
   transform: none;
   -webkit-tap-highlight-color: transparent;
 }
-.keyboard-shell :is(button, .keyboard-page, .keyboard-pages input):focus-visible {
+.keyboard-pages input:focus { border-color: var(--dl-input-focus); }
+.keyboard-shell :is(button, .keyboard-page):focus-visible {
   outline-color: var(--dl-text);
 }
 :is(.keyboard-actions, .keyboard-pages) button > svg { pointer-events: none; }
@@ -220,6 +257,7 @@
 }
 .keyboard-readout span, .keyboard-hints { white-space: nowrap; }
 .keyboard-hints { gap: 20px; }
+.keyboard-scope-app { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .keyboard-status kbd {
   padding: 1px 6px;
   font: 500 var(--dl-font-size-sm)/1.45 var(--dl-font);

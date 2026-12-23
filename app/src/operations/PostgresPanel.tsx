@@ -13,7 +13,7 @@ interface Connected { sessionId: string; database: string; user: string; version
 interface QueryResult { columns: { name: string; data_type: string }[]; rows: (string | null)[][]; truncated: boolean; elapsedMs: number }
 interface Backup { id: string; size: number; sha256: string; createdAt: number }
 
-export function PostgresPanel({ preview, onClose }: { preview: boolean; onClose: () => void }) {
+export function PostgresPanel({ preview, onClose, initialSql }: { preview: boolean; initialSql?: string; onClose: () => void }) {
   const [host, setHost] = useState("127.0.0.1"), [port, setPort] = useState("5432");
   const [user, setUser] = useState(""), [database, setDatabase] = useState("postgres"), [password, setPassword] = useState("");
   const [tls, setTls] = useState(true), [caFile, setCaFile] = useState("");
@@ -21,7 +21,7 @@ export function PostgresPanel({ preview, onClose }: { preview: boolean; onClose:
   const [connection, setConnection] = useState<Connected | null>(null);
   const [kind, setKind] = useState<"tables" | "databases" | "backups">("tables"), [catalog, setCatalog] = useState<QueryResult | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]), [backupPassword, setBackupPassword] = useState("");
-  const [sql, setSql] = useState("SELECT current_database(), current_user, now();"), [result, setResult] = useState<QueryResult | null>(null);
+  const [sql, setSql] = useState(initialSql ?? "SELECT current_database(), current_user, now();"), [result, setResult] = useState<QueryResult | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const panel = useRef<HTMLDivElement>(null), id = useRef(""), lock = useRef(false), mounted = useRef(true);
   const { confirm, dialog } = useConfirmDialog();

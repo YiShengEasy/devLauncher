@@ -1,7 +1,7 @@
 import { t as tr, serviceMessage } from "./locale";
 import { useControls } from "./controls";
-import { memo, useState } from "react";
-import { ChevronRight, FileDiff, Terminal, Wrench } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Copy, FileDiff, Terminal, Wrench } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Notice } from "./common";
@@ -14,18 +14,63 @@ const toolStatus: Record<string, string> = {
   inProgress: tr("执行中", "Running"), completed: tr("已完成", "Done"), failed: tr("失败", "Failed"), declined: tr("已拒绝", "Denied"), interrupted: tr("已停止", "Stopped"),
 };
 
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Local HTTP connections may lack the asynchronous clipboard API.
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.value = text;
+    field.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    const previous = document.activeElement;
+    document.body.append(field);
+    try {
+      field.focus({ preventScroll: true });
+      field.select();
+      field.setSelectionRange(0, text.length);
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    }
+  }
+}
+
+function ReplyCopy({ text }: { text: string }) {
+  const { Action } = useControls();
+  const [status, setStatus] = useState<"ready" | "done" | "failed">("ready");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  async function copy() {
+    const copied = await copyText(text);
+    window.clearTimeout(timer.current);
+    setStatus(copied ? "done" : "failed");
+    timer.current = window.setTimeout(() => setStatus("ready"), 2400);
+  }
+  return <Action type="button" className="reply-copy" data-result={status} onClick={copy}>
+    {status === "done" ? <Check size={16} /> : <Copy size={16} />}
+    <span aria-live="polite">{status === "done" ? tr("已复制", "Copied") :
+      status === "failed" ? tr("复制失败，请长按文字复制", "Long press the text to copy") : tr("复制回复", "Copy reply")}</span>
+  </Action>;
+}
+
 const Message = memo(function Message({ item }: { item: Item }) {
-  const { Pictures } = useControls();
+  const { Pictures, mobileChat } = useControls();
   if (item.kind === "user") return <div className="question">{item.text}</div>;
   if (inQueue(item)) return <div className="question queued-question">{item.text.slice(queuePrefix.length)}</div>;
   if (item.kind === "assistant") return <div className="markdown" data-message-id={item.id}>
     <Markdown remarkPlugins={plugins} skipHtml allowedElements={allowed} unwrapDisallowed>{item.text}</Markdown>
     {Pictures && item.images?.length ? <Pictures images={item.images} /> : null}
+    {mobileChat && item.text.trim() && <ReplyCopy text={item.text} />}
   </div>;
   if (item.kind === "error" || item.incomplete) return <Notice text={[serviceMessage(item.text), item.detail].filter(Boolean).join(" ")} />;
   const Icon = item.kind === "file" ? FileDiff : item.kind === "command" ? Terminal : Wrench;
-  const label = <><Icon size={16} /><span>{item.text}</span>
-    {item.status && <small className={item.status === "failed" ? "danger" : undefined}>{toolStatus[item.status] ?? item.status}</small>}</>;
+  const label = <><Icon size={16} /><span>{item.kind === "tool" ? serviceMessage(item.text) : item.text}</span>
+    {item.status && <small data-status={item.status}>{toolStatus[item.status] ?? item.status}</small>}</>;
   const longCommand = item.kind === "command" && (item.text.includes("\n") || item.text.length > 48);
   return item.detail || longCommand ? <details className="tool">
     <summary>{label}</summary>{item.detail && <pre>{item.detail}</pre>}
@@ -62,7 +107,7 @@ export const MessageList = memo(function MessageList({ items }: { items: Item[] 
     const failed = row.filter(item => item.status === "failed").length;
     const running = row.some(item => item.status === "inProgress");
     const Icon = commands ? Terminal : Wrench;
-    const label = [commands && tr(`${commands} 条命令`, `${commands} commands`), tools && tr(`${tools} 次工具调用`, `${tools} tool calls`)].filter(Boolean).join(" · ");
+    const label = [commands && tr(`${commands} 条命令`, commands === 1 ? "1 command" : `${commands} commands`), tools && tr(`${tools} 次工具调用`, tools === 1 ? "1 tool call" : `${tools} tool calls`)].filter(Boolean).join(" · ");
     return <div className="activity" key={"activity-" + (anchor ?? row[0]).id}>
       <Action className="activity-toggle" aria-expanded={!!anchor} onClick={() => {
         const next = new Set(expanded);

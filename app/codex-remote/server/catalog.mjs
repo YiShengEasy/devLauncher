@@ -84,7 +84,10 @@ function latestTurnQuery(db) {
   const offset = hasTable(db, "thread_history_projection_state")
     ? "(SELECT next_rollout_byte_offset FROM thread_history_projection_state WHERE thread_id=t.thread_id)"
     : "NULL";
-  return db.prepare(`SELECT turn_id, status, ${offset} AS projected FROM thread_turns t
+  const fields = new Set(db.prepare("PRAGMA table_info(thread_turns)").all().map(c => c.name));
+  const time = ["completed_at", "started_at"].filter(name => fields.has(name));
+  const latest = time.length ? `COALESCE(${time.join(",")}, NULL)` : "NULL";
+  return db.prepare(`SELECT turn_id, status, ${latest} AS indexedAt, ${offset} AS projected FROM thread_turns t
     WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1`);
 }
 
@@ -132,14 +135,20 @@ function recentEvent(home, path, turn) {
       try { event = JSON.parse(lines[i]); } catch { continue; }
       if (event?.type !== "event_msg") continue;
       const data = event.payload;
+      // A compacted rollout can start again at byte zero while SQLite still
+      // points into the old file. Compare timestamps before trusting its tail.
+      const reset = turn?.projected > size;
+      const time = Date.parse(event.timestamp);
+      if (reset && turn.indexedAt != null && time < turn.indexedAt * 1000) continue;
       const status = eventStatuses.get(data?.type);
-      if (status) return { status, turnId: data.turn_id, time: Date.parse(event.timestamp) };
+      if (status) return { status, turnId: data.turn_id, time };
       // A terminal can exit hours after its turn ended. Its completion
       // cannot start a turn or replace the current turn's ID and status.
       if (data?.type === "item_completed" && data.turn_id) {
         if (data.item?.type === "CommandExecution") continue;
-        if (turn?.turn_id === data.turn_id || turn?.projected > size) return;
-        return { status: "active", turnId: data.turn_id, time: Date.parse(event.timestamp) };
+        if (turn?.turn_id === data.turn_id) return;
+        if (reset && !(turn.indexedAt != null && time > turn.indexedAt * 1000)) return;
+        return { status: "active", turnId: data.turn_id, time };
       }
     }
   } catch {

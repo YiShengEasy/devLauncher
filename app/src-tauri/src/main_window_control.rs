@@ -167,6 +167,30 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn keyboard_presented(
+    visible: bool,
+    minimized: bool,
+    key: bool,
+    active_space: bool,
+    exposed: bool,
+) -> bool {
+    // Occlusion changes can lag a rapid order-in/out. A key window already
+    // accepts input, while an ordered-out window must always be restored.
+    visible && !minimized && (key || (active_space && exposed))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn keyboard_toggle_uses_current_visibility_during_transitions() {
+    assert!(!keyboard_presented(false, false, true, true, true));
+    assert!(keyboard_presented(true, false, true, true, false));
+    assert!(!keyboard_presented(true, true, false, true, true));
+    assert!(!keyboard_presented(true, false, false, true, false));
+    assert!(!keyboard_presented(true, false, false, false, true));
+    assert!(keyboard_presented(true, false, false, true, true));
+}
+
 #[cfg(not(target_os = "windows"))]
 fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), String> {
     if matches!(action, MainWindowAction::Toggle) {
@@ -176,19 +200,65 @@ fn execute(app: &tauri::AppHandle, action: MainWindowAction) -> Result<(), Strin
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "window not found: main".to_string())?;
-    let visible = win.is_visible().map_err(|error| error.to_string())?;
-    let minimized = win.is_minimized().map_err(|error| error.to_string())?;
-    match action {
-        MainWindowAction::Toggle if visible && !minimized => {
-            win.hide().map_err(|error| error.to_string())
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSWindowAnimationBehavior, NSWindowOcclusionState};
+        let window = ns_window(&win)?;
+        let action = match action {
+            MainWindowAction::Toggle => {
+                let presented = keyboard_presented(
+                    window.isVisible(),
+                    window.isMiniaturized(),
+                    window.isKeyWindow(),
+                    window.isOnActiveSpace(),
+                    window
+                        .occlusionState()
+                        .contains(NSWindowOcclusionState::Visible),
+                );
+                if presented {
+                    MainWindowAction::Hide
+                } else {
+                    MainWindowAction::Show
+                }
+            }
+            other => other,
+        };
+        return match action {
+            MainWindowAction::Show => crate::entries::restore_main_window(app),
+            MainWindowAction::Hide => {
+                window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+                window.orderOut(None);
+                Ok(())
+            }
+            MainWindowAction::Minimize => win.minimize().map_err(|e| e.to_string()),
+            MainWindowAction::Toggle => unreachable!(),
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let visible = win.is_visible().map_err(|error| error.to_string())?;
+        let minimized = win.is_minimized().map_err(|error| error.to_string())?;
+        match action {
+            MainWindowAction::Toggle if visible && !minimized => {
+                win.hide().map_err(|error| error.to_string())
+            }
+            MainWindowAction::Toggle => crate::entries::show_keyboard_window(app.clone(), None),
+            MainWindowAction::Show => crate::entries::restore_main_window(app),
+            MainWindowAction::Hide => win.hide().map_err(|error| error.to_string()),
+            MainWindowAction::Minimize => win.minimize().map_err(|error| error.to_string()),
         }
-        MainWindowAction::Toggle => crate::entries::show_keyboard_window(app.clone(), None),
-        MainWindowAction::Show => crate::entries::restore_main_window(app),
-        MainWindowAction::Hide => win.hide().map_err(|error| error.to_string()),
-        MainWindowAction::Minimize => win.minimize().map_err(|error| error.to_string()),
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn control_main_window(app: tauri::AppHandle, action: String) -> Result<(), String> {
+    let action = MainWindowAction::from_command(&action)?;
+    let handle = app.clone();
+    run_serialized(&app, move || execute(&handle, action)).await
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn control_main_window(app: tauri::AppHandle, action: String) -> Result<(), String> {
     dispatch(&app, MainWindowAction::from_command(&action)?)

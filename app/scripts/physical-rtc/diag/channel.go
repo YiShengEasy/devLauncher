@@ -124,7 +124,7 @@ func (c *channel) tick(now time.Time, r Report, alive map[string]bool) ChannelRe
 		status.Path = ""
 	}
 	best := ""
-	for _, path := range []string{"udp", "rtc", "tcp", "relay"} {
+	for _, path := range routeNames {
 		if c.write[path] == nil || !alive[path] || now.Before(c.avoid[path]) {
 			continue
 		}

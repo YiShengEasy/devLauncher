@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import type {
-  Action, ActionType,
+  Action, ActionType, BindingShortcut,
   FolderAction, UrlAction, SshAction, ScriptAction, SystemAction, BuiltinAction, BuiltinFeature, SshTerminal, FolderOpenWith, SystemCommand, PluginAction, WorkflowAction, WorkflowDefinition, WorkflowCapabilityAction, WorkflowCapabilityDescriptor, CapabilityValue
 } from "@/types/actions";
 import { ACTION_TYPE_META, SYSTEM_PRESETS, BUILTIN_FEATURES } from "@/types/actions";
@@ -16,7 +16,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CloseIcon } from "@/icons";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { SystemCommandIcon } from "@/icons/SystemCommandIcon";
-import { ChevronDown } from "lucide-react";
+import { AppWindow, ChevronDown, FolderOpen, Globe, Keyboard } from "lucide-react";
 import { animateDialogEnter, animateListEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
@@ -31,11 +31,13 @@ interface BindingModalProps {
   keyId: string;
   bindingLabel?: string;
   initialAction?: Action | null;
+  initialShortcut?: BindingShortcut;
+  macCtrlShortcuts?: boolean;
   workflows?: WorkflowDefinition[];
   capabilities?: WorkflowCapabilityDescriptor[];
   capabilityReferences?: Array<{ label: string; value: string }>;
   onClose: () => void;
-  onSave: (action: Action) => void;
+  onSave: (action: Action, shortcut?: BindingShortcut) => void;
   onClear?: () => void;
 }
 
@@ -84,10 +86,66 @@ interface ConfirmRequest {
   onConfirm: () => void | Promise<void>;
 }
 
+function ShortcutOptions({ shortcut, update, report }: {
+  shortcut: BindingShortcut;
+  update: (next: BindingShortcut) => void;
+  report: (message: string) => void;
+}) {
+  const scopes = [
+    ["keyboard", Keyboard, t("键盘内", "Keyboard only")],
+    ["global", Globe, t("全局", "Global")],
+    ["app", AppWindow, t("指定应用", "Specific app")],
+  ] as const;
+  const modifiers = [
+    [undefined, t("跟随设置", "Default")],
+    ["ctrl", "Ctrl"],
+    ["cmdOption", "⌘ ⌥"],
+  ] as const;
+  async function browse() {
+    try {
+      const app = await dialogOpen({
+        multiple: false, directory: false,
+        filters: [{ name: t("应用程序", "Application"), extensions: ["app"] }],
+      });
+      if (typeof app === "string") update({ ...shortcut, app });
+    } catch (error) {
+      report(nativeMessage(error));
+    }
+  }
+  return <section className="binding-shortcuts">
+    <div role="group" aria-label={t("快捷键范围", "Shortcut scope")}>
+      {scopes.map(([scope, Icon, label]) => <Button variant="plain" key={scope}
+        aria-pressed={scope === shortcut.scope} onClick={() => update({ ...shortcut, scope })}>
+        <Icon size={14} aria-hidden />{label}
+      </Button>)}
+    </div>
+    {shortcut.scope === "app" && <div>
+      <span>{t("前台应用 *", "Active app *")}</span>
+      <Button className="binding-foreground-app" variant="ghost" density="compact" title={shortcut.app}
+        aria-label={t("选择前台应用", "Choose foreground app") + (shortcut.app ? " · " + shortcut.app : "")}
+        onClick={browse}>
+        <FolderOpen size={14} aria-hidden />
+        <span>{shortcut.app?.split("/").pop() || t("选择应用…", "Choose app…")}</span>
+      </Button>
+    </div>}
+    {shortcut.scope !== "keyboard" && <div>
+      <span>{t("组合键", "Modifier")}</span>
+      <div role="group" aria-label={t("修饰键", "Modifier keys")}>
+        {modifiers.map(([modifier, label]) => <Button variant="plain" key={modifier ?? "default"}
+          aria-pressed={modifier === shortcut.modifier} onClick={() => update({ ...shortcut, modifier })}>
+          {label}
+        </Button>)}
+      </div>
+    </div>}
+  </section>;
+}
+
 export function BindingModal({
   keyId,
   bindingLabel,
   initialAction,
+  initialShortcut,
+  macCtrlShortcuts = true,
   workflows,
   capabilities,
   capabilityReferences = [],
@@ -98,6 +156,12 @@ export function BindingModal({
   const displayLabel = bindingLabel ?? keyId;
   const title = bindingLabel ? t("绑定", "Bind") : t("绑定按键", "Bind key");
   const isMac = isMacPlatform();
+  const supportsShortcut = isMac && !bindingLabel && /^[a-z0-9]$/i.test(keyId);
+  const [shortcut, setShortcut] = useState<BindingShortcut>(() =>
+    initialShortcut ?? { scope: initialAction ? "global" : "keyboard" });
+  const useCtrl = shortcut.modifier ? shortcut.modifier === "ctrl" : macCtrlShortcuts;
+  const preview = supportsShortcut && shortcut.scope !== "keyboard"
+    ? (useCtrl ? "Ctrl + " : "⌘ ⌥ ") + keyId.toUpperCase() : displayLabel;
   const [activeType, setActiveType] = useState<ActionType>(initialAction?.type ?? "app");
   const [saveError, setSaveError] = useState("");
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
@@ -290,6 +354,11 @@ export function BindingModal({
 
   const handleSave = async () => {
     setSaveError("");
+    if (supportsShortcut && shortcut.scope === "app" && !/^\/(?:[^/]+\/)*[^/]+\.app$/i.test(shortcut.app ?? "")) {
+      setSaveError(t("请选择快捷键生效的前台应用。", "Choose the app where this shortcut will work."));
+      listRef.current?.querySelector<HTMLButtonElement>(".binding-foreground-app")?.focus();
+      return;
+    }
     let action: Action | null = null;
     switch (activeType) {
       case "app":
@@ -505,7 +574,12 @@ export function BindingModal({
           return;
         }
       }
-      onSave(action);
+      if (!supportsShortcut) onSave(action);
+      else onSave(action, {
+        scope: shortcut.scope,
+        ...(shortcut.scope === "app" && { app: shortcut.app }),
+        ...(shortcut.scope !== "keyboard" && shortcut.modifier && { modifier: shortcut.modifier }),
+      });
     }
   };
 
@@ -541,7 +615,7 @@ export function BindingModal({
       <div ref={rootRef} className="binding-dialog motion-dialog theme-dialog-surface"
         role="dialog" aria-modal="true" aria-label={`${title} ${displayLabel}`}>
         <header>
-          <h2>{title} {bindingLabel ? displayLabel : <kbd>{displayLabel}</kbd>}</h2>
+          <h2>{title} {bindingLabel ? displayLabel : <kbd aria-live="polite">{preview}</kbd>}</h2>
           <Button variant="ghost" density="compact" aria-label={t("关闭绑定弹框", "Close binding dialog")} onClick={onClose}>
             <CloseIcon size={14} decorative />
           </Button>
@@ -561,6 +635,8 @@ export function BindingModal({
         </nav>
 
         <div key={activeType} ref={listRef} className="binding-form motion-scroll-area">
+          {supportsShortcut && <ShortcutOptions shortcut={shortcut} report={setSaveError}
+            update={next => { setSaveError(""); setShortcut(next); }} />}
           {["ssh", "script", "plugin", "capability"].includes(activeType) && nameField}
 
           {/* App */}
@@ -604,6 +680,11 @@ export function BindingModal({
                   onClick={activeType === "folder" ? handleBrowseFolder : handleBrowseFile}
                 >{t("浏览", "Browse")}</Button>
               </div>
+              {!bindingLabel && activeType === "file" && /\.sh$/i.test(target.trim()) && (
+                <p className="binding-hint">
+                  {t("按下此键会在内置终端执行脚本，请仅绑定可信文件。", "This key runs the script in the built-in terminal. Only bind files you trust.")}
+                </p>
+              )}
             </Field>
           )}
 

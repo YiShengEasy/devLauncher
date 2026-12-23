@@ -8,7 +8,7 @@ const dist = resolve(process.argv[2] ?? "app/dist");
 const origin = "https://launcher.invalid";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 try {
-  const page = await browser.newPage({ viewport: { width: 860, height: 520 }, serviceWorkers: "block" });
+  const page = await browser.newPage({ locale:"zh-CN", viewport: { width: 860, height: 520 }, serviceWorkers: "block" });
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -67,6 +67,9 @@ try {
             "https://docs.invalid": "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#97eecc"/></svg>'),
           };
           case "get_window_pin_state": return { label, supported: true, pinned: false };
+          case "plugin:event|emit":
+            if (args.event === "interface-language") return;
+            break;
           case "plugin:event|listen":
             if (args.event === "theme-config-changed") {
               window.switchSkin = iconSkin => callbacks.get(args.handler)({ event: args.event, payload: { iconSkin } });
@@ -96,6 +99,11 @@ try {
               tags: ["变更"], value: "git diff --stat", detail: "本地改动" },
           ] };
           case "list_installed_plugins": return [];
+          case "operations_search_project": {
+            const project = projects.find(p => p.id === args.projectId);
+            if (!project) throw Error("Unknown project");
+            return [project, {projectId:project.id,ports:[],activeSessions:0}, 1];
+          }
           case "operations_load": return { revision: 1, projects: structuredClone(projects) };
           case "operations_recent_projects": return [
             { projectId: "atlas-prod", startedAt: Date.now() - 6000 },
@@ -110,7 +118,7 @@ try {
             if (label === "main") return config = structuredClone(args.config);
             break;
         }
-        // Capture even rejected calls caught by the UI. Search must never start or probe a service.
+        // Capture even rejected calls caught by the UI. Only scoped status reads are allowed here. Never launch a service from a search query.
         window.unexpected.push(cmd);
         throw new Error("Unexpected command " + cmd);
       },

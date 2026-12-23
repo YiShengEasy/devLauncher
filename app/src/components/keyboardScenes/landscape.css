@@ -1,0 +1,46 @@
+.keyboard-shell:has(> .keyboard-landscape) {
+  isolation: isolate;
+  --dl-muted: #e1eaf5;
+}
+.keyboard-landscape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+.keyboard-shell[data-keycap="silver"]:has(> .keyboard-landscape) {
+  --cap-face: #ffffffa1;
+  --cap-empty: #ffffff42;
+  --cap-hit: #a7b6b945;
+  --cap-rim: #66737b6b;
+  --cap-base: #d2d8d9a3;
+  --cap-edge: #ffffffbd;
+  --cap-light: #ffffff82;
+  --dl-muted: #394753;
+}
+.keyboard-shell[data-keycap="graphite"]:has(> .keyboard-landscape) {
+  --cap-face: #222a36ad;
+  --cap-empty: #2327303b;
+  --cap-hit: #18202d55;
+  --cap-rim: #10182287;
+  --cap-base: #1f2731a6;
+  --cap-edge: #e2eaff40;
+  --cap-light: #ffffff11;
+}
+.keyboard-landscape ~ .keyboard-content .keyboard-status {
+  background: linear-gradient(transparent, #192532db);
+}
+[data-keycap="silver"] .keyboard-landscape ~ .keyboard-content .keyboard-status {
+  background: linear-gradient(transparent, #f2f5f5cc);
+}
+.keyboard-shell:not([data-keycap]) .keyboard-landscape ~ .keyboard-content .keyboard-key {
+  background-color: #0f192855;
+}
+.keyboard-shell:not([data-keycap]) .keyboard-landscape ~ .keyboard-content .keyboard-key[data-hover=true]:hover {
+  background-color: #ffffff22;
+}
+.keyboard-shell:not([data-keycap]) .keyboard-landscape ~ .keyboard-content .key-legend {
+  color: #d6e2f0;
+}

@@ -4,7 +4,8 @@ mod server;
 mod session;
 
 use serde::{Deserialize, Serialize};
-use server::{Host, HostStatus};
+pub(crate) use server::Host;
+use server::HostStatus;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -113,6 +114,14 @@ fn remotedesk_profiles_path(app: &tauri::AppHandle) -> PathBuf {
 // -----------------------------------------------
 // Remote Desktop Commands
 // -----------------------------------------------
+
+#[cfg(target_os = "macos")]
+pub(crate) fn show_share_settings(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    super::open_tool(app, "remotedesk", false)?;
+    let _ = app.emit_to("remotedesk", "desktop-quick-settings", ());
+    Ok(())
+}
 
 #[tauri::command(async)]
 pub fn toggle_remotedesk_window(app: tauri::AppHandle) -> Result<(), String> {

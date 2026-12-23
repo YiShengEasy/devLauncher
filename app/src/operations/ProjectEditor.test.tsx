@@ -11,6 +11,15 @@ function renderEditor(workflows = PREVIEW_WORKFLOWS) {
 }
 
 describe("project form controls", () => {
+  it("prefills a dropped folder as a new unsaved project", () => {
+    const html = renderToStaticMarkup(<ProjectEditor directory="/tmp/Shop UI" projects={[]}
+      workflows={[]} preview checks={false} canRemove={false} onRemove={vi.fn()}
+      onSave={vi.fn()} onClose={vi.fn()} onImport={vi.fn()} onSteps={vi.fn()} />);
+    expect(html).toContain('value="/tmp/Shop UI"');
+    expect(html).toContain('value="Shop UI"');
+    expect(html).not.toContain("移除项目");
+  });
+
   it("labels the environment selectors separately and only submits with Save", () => {
     const html = renderEditor();
     expect(html).toContain('aria-label="运行工作流 · 本地"');

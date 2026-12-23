@@ -48,25 +48,34 @@ function period(minutes: number) {
 }
 
 const resetTime = new Intl.DateTimeFormat(tr("zh-CN", "en-US"), {
-  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+
+function resetLabel(ms: number) {
+  const time = resetTime.format(ms);
+  return tr(`${time} 重置`, `Resets ${time}`);
+}
+
+function quotaLevel(remaining: number) {
+  return remaining <= 10 ? "low" : remaining <= 25 ? "warning" : "normal";
+}
 
 export function Quota({ windows, compact }: { windows?: QuotaWindow[]; compact?: boolean }) {
   if (!windows?.length) return null;
   if (compact) {
     const lowest = windows.reduce((a, b) => a.remaining <= b.remaining ? a : b);
-    return <span className="quota-summary" data-low={lowest.remaining <= 10}>
+    return <span className="quota-summary" data-level={quotaLevel(lowest.remaining)}>
       {period(lowest.minutes)}{tr("剩余", " left")} {lowest.remaining}%
     </span>;
   }
   return <section className="quota" aria-label={tr("Codex 剩余额度", "Codex quota")}>
-    {windows.map(({ minutes, remaining, resetAt }, index) => <div key={index} data-low={remaining <= 10}>
+    {windows.map(({ minutes, remaining, resetAt }, index) => <div key={index} data-level={quotaLevel(remaining)}>
       <div className="spread">
         <span>{period(minutes)}{tr("剩余", " left")} <strong>{remaining}%</strong></span>
-        {resetAt && <time dateTime={new Date(resetAt).toISOString()}>{resetTime.format(resetAt)} {tr("重置", "Resets")}</time>}
+        {resetAt && <time dateTime={new Date(resetAt).toISOString()}>{resetLabel(resetAt)}</time>}
       </div>
       <Progress percent={remaining} status="normal" showInfo={false} size={["100%", 4]}
-        strokeColor="var(--quota-color)" railColor="#dfe6f0" />
+        strokeColor="var(--quota-color)" railColor="var(--rail)" />
     </div>)}
   </section>;
 }

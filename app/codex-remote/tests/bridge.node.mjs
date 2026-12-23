@@ -85,12 +85,15 @@ test('history reads one current scope, starts independent RPCs together and keep
   const page = b.history(device, 'idle')
   await Promise.resolve()
   assert.deepEqual([...waiting.keys()].sort(), ['thread/items/list', 'thread/queue/list', 'thread/read'])
-  waiting.get('thread/queue/list').resolve({ data: [{ id: 'q1', input: [{ type: 'text', text: 'next' }] }] })
+  waiting.get('thread/queue/list').resolve({ data: [
+    { id: 'q1', input: [{ type: 'text', text: 'next' }] },
+    { id: 'q2', input: [{ type: 'image', url: 'data:image/png;base64,AAAA' }] },
+  ] })
   waiting.get('thread/read').resolve({ thread: { model: 'm', reasoningEffort: 'high' } })
   waiting.get('thread/items/list').resolve({ data: [{ item: { id: 'a', type: 'agentMessage', text: 'yes' } }], nextCursor: 'prev' })
   const result = await page
   assert.deepEqual([result.model, result.effort, result.nextCursor], ['m', 'high', 'prev'])
-  assert.deepEqual(result.items.map(i => i.text), ['yes', '排队中 · next'])
+  assert.deepEqual(result.items.map(i => i.text), ['yes', '排队中 · next', '排队中 · [图片]'])
   waiting.clear()
   const earlier = b.history(device, 'idle', 'prev')
   await Promise.resolve()
@@ -149,7 +152,7 @@ test('an idle foreign writer takes text via the existing queue, without exposing
   await assert.rejects(b.act({ ...device, readOnly: true }, 'send', message), { status: 403 })
   await assert.rejects(b.act({ ...device, guest: true }, 'send', message), { status: 403 })
   await assert.rejects(b.act(device, 'send', { ...message, threadId: 'outside' }), { status: 404 })
-  await assert.rejects(b.act(device, 'send', { ...message, files: [{}] }), { status: 409 })
+  await assert.rejects(b.act(device, 'send', { ...message, files: [{}] }), { status: 400 })
   await assert.rejects(b.act(device, 'interrupt', { threadId: 'idle', turnId: 'fake' }), { status: 409 })
   const result = await b.act(device, 'send', message)
   assert.deepEqual(result, { threadId: 'idle', queued: true, queueId: 'q', userMessageId: b.rpc.sent[0].p.clientUserMessageId })
@@ -177,7 +180,25 @@ test('identical direct and follow-up sends acknowledge distinct client ids from 
   }
 })
 
-test('only opt-in plain text can fall back on a known writer conflict before turn/start', async () => {
+test('queue accepts inline images alone or with text but never temporary file references', async () => {
+  const b = new Bridge(new Fake(), () => ({ ...catalog(), locked: new Set(['idle']) }))
+  const image = { name: 'shot.png', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }
+  const post = { threadId: 'idle', queue: true, files: [image] }
+  for (const restricted of [{ readOnly: true }, { guest: true }]) {
+    await assert.rejects(b.act({ ...device, ...restricted }, 'send', post), { status: 403 })
+  }
+  await assert.rejects(b.act(device, 'send', { ...post, files: [image, { name: 'x', data: 'data:text/plain;base64,eA==' }] }), { status: 409 })
+  await assert.rejects(b.act(device, 'send', { ...post, files: Array(11).fill(image) }), { status: 400 })
+  await assert.rejects(b.act(device, 'send', { ...post, files: [{ ...image, data: 'file:///tmp/shot.png' }] }), { status: 400 })
+  assert.equal(b.rpc.sent.length, 0)
+  assert.equal((await b.act(device, 'send', post)).queueId, 'q')
+  const input = { type: 'image', url: image.data }
+  assert.deepEqual(b.rpc.sent[0].p.input, [input])
+  await b.act(device, 'send', { threadId: 'idle', text: 'look', queueIfLocked: true, files: [image] })
+  assert.deepEqual(b.rpc.sent[1].p.input, [{ type: 'text', text: 'look', text_elements: [] }, input])
+})
+
+test('only opt-in sends can fall back on a known writer conflict before turn/start', async () => {
   for (const scenario of ['race', 'revoked', 'uncertain', 'database', 'model', 'effort', 'no opt-in', 'no ack']) {
     const b = await setup()
     const d = { ...device }
@@ -214,6 +235,50 @@ test('a local mobile writer and a shared app server keep direct control despite 
   shared.rpc.mode = 'shared'
   await shared.act(device, 'send', { threadId: 'idle', text: 'start', queueIfLocked: true })
   assert.equal(shared.rpc.sent.at(-1).method, 'turn/start')
+})
+
+test('plan counts follow only the authorized live turn, without step text', async () => {
+  const b = await setup()
+  b.rpc.mode = 'shared'
+  await b.state(device, true)
+  const count = async () => (await b.history({ ...device, readOnly: true }, 'desktop')).thread.progress
+  const update = (turnId, plan) => b.onEvent({ method: 'turn/plan/updated', params: { threadId: 'desktop', turnId, plan } })
+  const plan = [{ step: 'private', status: 'completed' }, { status: 'inProgress' }]
+  update('live', plan)
+  update('old', [])
+  assert.deepEqual(await count(), { done: 1, total: 2 })
+  assert.equal((await b.history(device, 'idle')).thread.progress, undefined)
+  await assert.rejects(b.history({ ...device, guest: true }, 'desktop'), { status: 403 })
+  await assert.rejects(b.history({ ...device, projects: ['/other'] }, 'desktop'), { status: 404 })
+  update('live', [])
+  assert.equal(await count(), undefined)
+  update('live', plan)
+  b.onEvent({ method: 'turn/completed', params: { threadId: 'desktop', turn: { id: 'live', status: 'completed' } } })
+  update('live', plan)
+  assert.equal(await count(), undefined)
+})
+
+test('joining a waiting turn preserves its ID and blocks queued replies until resumed', async () => {
+  const b = await setup()
+  b.rpc.mode = 'shared'
+  const call = b.rpc.call.bind(b.rpc)
+  b.rpc.call = async (method, params) => {
+    const result = await call(method, params)
+    if (method === 'thread/resume') {
+      result.thread.status.activeFlags = ['waitingOnUserInput']
+      result.thread.canAcceptDirectInput = false
+    }
+    return result
+  }
+  const thread = (await b.state(device, true)).threads.find(t => t.id === 'desktop')
+  assert.deepEqual([thread.status, thread.turnId], ['waiting', 'live'])
+  const body = { threadId: 'desktop', text: 'reply', queue: true }
+  await assert.rejects(b.act(device, 'send', body), { status: 409 })
+  assert.ok(!b.rpc.sent.some(m => m.method === 'thread/queue/add'))
+  b.rpc.emit('notification', { method: 'thread/status/changed', params: {
+    threadId: 'desktop', status: { type: 'active', activeFlags: [] }
+  } })
+  assert.equal((await b.act(device, 'send', body)).queued, true)
 })
 
 test('shared server joins loaded thread and enforces turn preconditions', async () => {

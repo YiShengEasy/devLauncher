@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import vm from "node:vm";
 
 const root = new URL(".", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
@@ -44,4 +45,23 @@ for (const token of [
   assert(html.includes(token), `missing ${token}`);
 }
 
+const elements = {};
+const node = () => ({ classList: { toggle() {}, add() {} }, addEventListener() {} });
+const draft = { method: "POST", url: "https://example.org/demo", bodyMode: "text", body: "draft body" };
+const document = {
+  documentElement: { ...node(), dataset: { prefill: JSON.stringify(draft) } },
+  getElementById: id => elements[id] ??= node(),
+  querySelector: node, querySelectorAll: () => [], addEventListener() {},
+};
+let writes = 0, sends = 0, reads = 0;
+const sandbox = vm.createContext({
+  document, URL, Headers, fetch() { sends++; },
+  localStorage: { setItem() { writes++; }, getItem() { reads++; } },
+});
+vm.runInContext(html.split("<script>")[1].split("</script>")[0], sandbox);
+assert(elements.method.value === "POST" && elements.url.value === draft.url, "missing draft");
+assert(elements.requestPanel.innerHTML.includes(draft.body), "missing body");
+vm.runInContext("saveState()", sandbox);
+assert(!writes && !sends && !reads, "temporary mode accessed storage or network");
+assert(!document.documentElement.dataset.prefill, "draft attribute retained");
 console.log(`API Lab smoke test passed at ${path.basename(new URL(".", root).pathname)}`);

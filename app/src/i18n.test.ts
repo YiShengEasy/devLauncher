@@ -28,6 +28,10 @@ it("loads English for a new window without translating stored identifiers", asyn
     expect(locale).toBe("en");
     expect(t("设置", "Settings")).toBe("Settings");
     vi.unstubAllGlobals();
+    const { ACTION_TYPE_META, SYSTEM_PRESETS } = await import("./types/actions");
+    expect(ACTION_TYPE_META.app.label).toBe("App");
+    expect(Object.values(ACTION_TYPE_META).map(meta => meta.label).join(" ")).not.toMatch(/[一-龥]/);
+    expect(SYSTEM_PRESETS.map(item => item.name).join(" ")).not.toMatch(/[一-龥]/);
     const { filterLabel } = await import("./launcher/actionIndex");
     expect(filterLabel("最近项目")).toBe("Recent projects");
     const { islandShortcuts } = await import("./entry/IslandEntryApp");

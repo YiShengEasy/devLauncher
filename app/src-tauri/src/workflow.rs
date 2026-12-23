@@ -1368,6 +1368,9 @@ fn execute_action(app: &AppHandle, action: &Action) -> Result<(), String> {
 }
 
 pub(crate) fn execute_bound_action(app: &AppHandle, action: &Action) -> Result<(), String> {
+    if let Action::File { target, .. } = action {
+        return actions::execute_keyboard_file(app.clone(), target.clone());
+    }
     if let Action::Workflow { workflow_id, .. } = action {
         let config = config::load_config(app.clone())?;
         let workflow = config
@@ -2457,7 +2460,7 @@ fn selected_workflow_config(
     Ok(Some(selected))
 }
 
-fn shell_quote(value: &str, shell: &str) -> String {
+pub(crate) fn shell_quote(value: &str, shell: &str) -> String {
     match shell {
         "powershell" => format!("'{}'", value.replace('\'', "''")),
         "cmd" | "bat" => format!("\"{}\"", value.replace('"', "\"\"")),

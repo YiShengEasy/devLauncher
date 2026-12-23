@@ -14,21 +14,22 @@
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="./src/styles.css?v=10">
-  <link rel="stylesheet" href="./src/desktop.css?v=9">
-  <link rel="stylesheet" href="./src/remote.css?v=9">
-  <link rel="stylesheet" href="./src/launcher.css?v=15">
-  <script defer src="./src/locale.js"></script>
-  <script defer src="./src/key-icons.js?v=9"></script>
-  <script defer src="./src/keyboard.js?v=9"></script>
-  <script defer src="./src/main.js?v=9"></script>
-  <script defer src="./src/files.js?v=9"></script>
-  <script defer src="./src/island.js?v=9"></script>
-  <script defer src="./src/pairing.js?v=10"></script>
-  <script defer src="./src/remote.js?v=10"></script>
-  <script defer src="./src/workbench.js?v=5"></script>
-  <script defer src="./src/launcher.js?v=11"></script>
-  <script defer src="./src/guide.js?v=9"></script>
+  <link rel="stylesheet" href="./src/styles.css?v=12">
+  <link rel="stylesheet" href="./src/desktop.css?v=12">
+  <link rel="stylesheet" href="./src/remote.css?v=12">
+  <link rel="stylesheet" href="./src/launcher.css?v=20">
+  <link rel="stylesheet" href="./src/keys.css?v=1">
+  <script defer src="./src/locale.js?v=4"></script>
+  <script defer src="./src/key-icons.js?v=10"></script>
+  <script defer src="./src/keyboard.js?v=10"></script>
+  <script defer src="./src/main.js?v=11"></script>
+  <script defer src="./src/files.js?v=11"></script>
+  <script defer src="./src/island.js?v=11"></script>
+  <script defer src="./src/pairing.js?v=13"></script>
+  <script defer src="./src/remote.js?v=12"></script>
+  <script defer src="./src/workbench.js?v=8"></script>
+  <script defer src="./src/launcher.js?v=13"></script>
+  <script defer src="./src/guide.js?v=10"></script>
 </head>
 <body id="top">
   <header class="site-header">
@@ -57,12 +58,12 @@
     <section class="hero">
       <div class="intro wrap">
         <h1>开发者的<span>桌面启动器<svg viewBox="0 0 194 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 11Q74 -1 190 6M32 12Q119 4 172 10"/></svg></span></h1>
-        <p>用 DevLauncher 一键启动应用和项目，把文件拖到 Mac 灵动岛归档。<br>手机扫码配对后，随时取文件、继续 Codex 或 WorkBuddy 会话。</p>
+        <p>用 DevLauncher 一键启动应用和项目，把文件拖到 Mac 灵动岛归档。<br>在手机上继续对话、取文件，或用触控板操作 Mac。</p>
         <div class="hero-actions">
           <a class="primary" href="#downloads"><i data-icon="download"></i>下载 DevLauncher</a>
           <button id="play"><i data-icon="play"></i>看灵动岛演示</button>
         </div>
-        <small>适用于 Apple Silicon Mac<a class="mobile-remote" href="#remote">体验手机远程 <i data-icon="arrow"></i></a></small>
+        <small>Apple Silicon Mac · 以下为开发版演示<a class="mobile-remote" href="#remote">体验手机远程 <i data-icon="arrow"></i></a></small>
       </div>
       <div id="island" class="showcase">
         <div class="mac-demo">
@@ -113,7 +114,7 @@
         <div>
           <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
           <h2>常用工具，一键直达</h2>
-          <p>把应用、文件夹和命令放上虚拟键盘。偶尔用到的项目、剪贴记录和工具，随时用全局搜索找回来。</p>
+          <p>把常用动作绑到键位，键盘隐藏时也能用组合键启动。临时找项目、文件和剪贴记录，直接搜。</p>
         </div>
         <div id="platform" role="group" aria-label="查看不同系统的快捷键">
           <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
@@ -152,14 +153,14 @@
     <section class="wrap" id="remote">
       <div class="connect-stage">
         <div class="remote-info">
-          <div class="feature"><i data-icon="phone"></i>手机远程会话 · macOS</div>
-          <h2>离开电脑，继续原来的对话</h2>
-          <p>手机扫码连接 Mac，在浏览器里继续 Codex 会话、查看命令输出、访问已授权的文件。</p>
+          <div class="feature"><i data-icon="phone"></i>手机远程 · 开发版</div>
+          <h2>手机也能操作 Mac</h2>
+          <p>扫码后可继续 Codex 和 WorkBuddy 对话。试试「桌面」，授权后用手机移动指针、滚动和打字。</p>
           <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
             <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
           </div>
           <div class="pair-window" id="pairing" role="group" aria-label="Mac 端扫码配对与安全管理">
-            <div class="titlebar"><span class="traffic"></span><strong>Codex 远程访问</strong><small>离线演示</small></div>
+            <div class="titlebar"><span class="traffic"></span><strong>手机远程访问</strong><small>离线演示</small></div>
             <div class="pair-tabs">
               <button id="personal" aria-pressed="true">我的设备</button>
               <button id="guest" aria-pressed="false">游客模式</button>
@@ -197,6 +198,10 @@
                 <button id="to-camera" hidden>返回扫码</button>
                 <button id="revoke" hidden>撤销授权</button>
               </div>
+              <div id="pair-route" aria-hidden="true">
+                <svg viewBox="0 0 32 24"><path d="M4 18V5q0-2 2-2h20q2 0 2 2v13M1 19h30l-2 2H3z"/></svg>
+                <span></span><i data-icon="phone"></i>
+              </div>
               <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
               <div id="grants" hidden>
                 <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
@@ -206,8 +211,8 @@
             <div id="pair-status" role="status"></div>
           </div>
           <div class="pair-guide">
-            <p>演示中选择「全部项目」时，默认开启 WorkBuddy 续聊和文件访问。可为每台手机单独调整，撤销授权即断开连接。</p>
-            <p>Mac 需保持唤醒、联网并登录。配对码 1 小时内有效，设备授权 7 天。</p>
+            <p>演示为个人设备预选了文件和 WorkBuddy。使用原生模式时，请在 Mac 上单独授权文件访问。</p>
+            <p>远控需 Mac 保持唤醒，仅限有全部项目操作权限的个人设备，每次授权 15 分钟。</p>
           </div>
         </div>
         <div id="phone-stage">
@@ -272,20 +277,21 @@
       <div class="file-stage">
         <div>
           <div class="feature"><i data-icon="work"></i>项目工作台</div>
-          <h2>选好环境，一键启动项目</h2>
-          <p>把项目目录、配置文件和启动命令存成方案。下次开发或联调，选好方案就能开工。</p>
-          <div id="work-plans" role="group" aria-label="切换演示方案">
-            <button data-plan="local" aria-pressed="true">本地开发</button>
-            <button data-plan="test" aria-pressed="false">测试联调</button>
-            <button data-plan="lite" aria-pressed="false">仅前端</button>
-          </div>
-          <div id="work-effect" aria-live="polite"></div>
+          <h2>切换环境，一键开工</h2>
+          <p>不用翻 README 找启动命令，也不用来回改 .env。选好项目和环境，工作台就会按顺序启动所需服务。</p>
+          <ul class="work-benefits">
+            <li><i data-icon="terminal"></i>准备环境，检查数据库并启动前后端</li>
+            <li><i data-icon="grid"></i>切到测试环境，本机只跑前端</li>
+            <li><i data-icon="activity"></i>在运行记录中查看故障和复验结果</li>
+          </ul>
+          <button id="work-fail" aria-controls="services log retry"></button>
         </div>
         <div class="library-scene">
           <div class="library work-stage" role="group" aria-label="项目启动演示">
             <div class="titlebar">
               <span class="traffic" aria-hidden="true"></span>
-              <strong>项目工作台</strong><small>离线演示</small>
+              <strong>项目工作台</strong>
+              <button id="run-history" aria-expanded="false" aria-controls="run-list"><i data-icon="activity"></i>运行记录</button>
             </div>
             <aside class="work-side">
               <small>我的项目</small>
@@ -295,34 +301,38 @@
               <div class="work-location"><strong id="project"></strong><code id="work-path"></code></div>
               <div class="work-picker">
                 <button id="work-config" aria-haspopup="listbox" aria-expanded="false" aria-controls="config-options">
-                  <span id="work-file"></span><span>启动配置<b id="work-filename"></b></span><i data-icon="down"></i>
+                  <span id="work-file"></span><span><strong id="work-environment"></strong><b id="work-filename"></b></span><i data-icon="down"></i>
                 </button>
-                <div hidden role="listbox" aria-label="选择启动配置" id="config-options"></div>
+                <div hidden role="listbox" aria-label="选择启动环境" id="config-options"></div>
               </div>
             </div>
+            <ol id="run-list" tabindex="0" aria-label="运行记录" hidden></ol>
             <ol id="services" aria-label="服务状态"></ol>
             <div class="work-run">
-              <span id="log" role="status"></span>
+              <span id="log" role="status" aria-atomic="true"><strong></strong><small></small></span>
               <button class="primary" id="retry"></button>
             </div>
-          </div>
-          <div class="caption">
-            <span id="work-note"></span>
-            <button id="work-fail"><i data-icon="activity"></i>模拟启动失败</button>
           </div>
         </div>
       </div>
     </section>
+    <div class="wrap native-note">
+      <i data-icon="terminal"></i>
+      <div><strong>键盘、搜索和剪贴板开箱即用。</strong>
+        <p><b>开发版预览</b> 原生文件互传无需安装 Node.js 或 npm。需要其他工具时，可在环境设置中检查依赖和权限。</p>
+      </div>
+    </div>
     <section class="closing" id="downloads">
       <img src="./public/devlauncher-icon.png" alt="" width="58" height="58">
-      <h2>下载 DevLauncher v0.3.0</h2>
+      <h2>下载 DevLauncher v0.4.0</h2>
+      <p class="release-note">上方演示包含开发中的功能，下载版功能请以版本说明为准。</p>
       <div class="installers">
-        <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/DevLauncher_0.3.0_aarch64.dmg"><i data-icon="download"></i>macOS · Apple Silicon (DMG)</a>
+        <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.4.0/DevLauncher_0.4.0_aarch64.dmg"><i data-icon="download"></i>macOS · Apple Silicon (DMG)</a>
       </div>
       <div class="release-links">
-        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/DevLauncher_0.3.0_aarch64-mac.zip">macOS 压缩包 (ZIP)</a>
-        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.3.0/SHA256SUMS.txt">SHA256 校验值</a>
-        <a href="https://github.com/YiShengEasy/devLauncher/releases/tag/v0.3.0">版本说明 ↗</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.4.0/DevLauncher_0.4.0_aarch64-mac.zip">macOS 压缩包 (ZIP)</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/v0.4.0/SHA256SUMS.txt">SHA256 校验值</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/tag/v0.4.0">版本说明 ↗</a>
       </div>
     </section>
   </main>

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
     net::{IpAddr, Ipv4Addr, UdpSocket},
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -32,6 +32,9 @@ use tokio_tungstenite::{
 };
 
 const MAX_CONTROLLERS: usize = 3;
+// All gateway listeners on this Mac contend for the same controller. Each
+// listener still has its own secret, expiry and shutdown handle.
+static PHONE_INPUT: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(1)));
 const DEFAULT_PORT: u16 = 19090;
 
 #[derive(Serialize, Default)]
@@ -46,17 +49,30 @@ pub struct HostStatus {
     error: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
+mod indicator;
+
+#[derive(Clone, Copy)]
+enum ScreenSource {
+    Fixed(Bounds),
+    #[cfg(any(target_os = "macos", test))]
+    OnLogin(fn() -> Result<Bounds, String>),
+}
+
 struct Shared {
+    #[cfg(target_os = "macos")]
+    app: Option<tauri::AppHandle>,
+    instance: Option<String>,
     pin: String,
     token: String,
     failures: Mutex<VecDeque<Instant>>,
-    controllers: Semaphore,
+    controllers: Arc<Semaphore>,
     error: Mutex<Option<String>>,
-    bounds: Bounds,
-    start_workers: fn(Bounds) -> session::Workers,
+    bounds: ScreenSource,
+    start_workers: fn(Bounds, session::InputLease) -> session::Workers,
 }
 
-pub(super) struct Host {
+pub(crate) struct Host {
     shared: Arc<Shared>,
     addresses: Vec<String>,
     pub(super) port: u16,
@@ -75,36 +91,86 @@ impl Host {
             }
             .map_err(|e| format!("无法监听远程桌面端口，请检查端口占用和网络权限。{e}"))?;
 
-        let (bounds, addresses) = tokio::task::spawn_blocking(|| {
+        Self::prepare(listener, None, None).await
+    }
+
+    // The phone gateway is the only public entry point. This listener is
+    // never advertised on the LAN and accepts only the short-lived token.
+    pub(crate) async fn phone(app: tauri::AppHandle, ttl: Duration) -> Result<Self, String> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .map_err(|e| e.to_string())?;
+        Self::prepare(listener, Some(ttl), Some(app)).await
+    }
+
+    pub(crate) fn invitation(&self) -> serde_json::Value {
+        serde_json::json!({"port":self.port,"token":self.shared.token,"instance":self.shared.instance})
+    }
+
+    async fn prepare(
+        listener: TcpListener,
+        ttl: Option<Duration>,
+        app: Option<tauri::AppHandle>,
+    ) -> Result<Self, String> {
+        let phone = ttl.is_some();
+        let (bounds, addresses) = tokio::task::spawn_blocking(move || {
+            #[cfg(target_os = "macos")]
+            if phone {
+                capture::check_screen_access()?;
+                input::check_access()?;
+                return Ok((
+                    ScreenSource::OnLogin(capture::phone_bounds),
+                    vec![Ipv4Addr::LOCALHOST.to_string()],
+                ));
+            }
             let display = capture::primary_screen()?.display_info;
             input::check_access()?;
             Ok::<_, String>((
-                Bounds {
+                ScreenSource::Fixed(Bounds {
                     x: display.x,
                     y: display.y,
                     width: display.width,
                     height: display.height,
+                }),
+                if phone {
+                    vec![Ipv4Addr::LOCALHOST.to_string()]
+                } else {
+                    local_addresses()
                 },
-                local_addresses(),
             ))
         })
         .await
         .map_err(|_| "初始化屏幕失败")??;
-        Self::serve(listener, bounds, addresses, session::Workers::start)
+        Self::serve(
+            listener,
+            bounds,
+            addresses,
+            session::Workers::start,
+            ttl.map(|ttl| (ttl, PHONE_INPUT.clone())),
+            app,
+        )
     }
 
     fn serve(
         listener: TcpListener,
-        bounds: Bounds,
+        bounds: ScreenSource,
         addresses: Vec<String>,
-        start_workers: fn(Bounds) -> session::Workers,
+        start_workers: fn(Bounds, session::InputLease) -> session::Workers,
+        grant: Option<(Duration, Arc<Semaphore>)>,
+        _app: Option<tauri::AppHandle>,
     ) -> Result<Self, String> {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let phone = grant.is_some();
+        let (ttl, controllers) =
+            grant.unwrap_or_else(|| (Duration::ZERO, Arc::new(Semaphore::new(MAX_CONTROLLERS))));
         let shared = Arc::new(Shared {
+            #[cfg(target_os = "macos")]
+            app: _app,
+            instance: phone.then(|| URL_SAFE_NO_PAD.encode(rand::random::<[u8; 24]>())),
             pin: format!("{:06}", rand::thread_rng().gen_range(0..1_000_000)),
             token: URL_SAFE_NO_PAD.encode(rand::random::<[u8; 24]>()),
             failures: Mutex::default(),
-            controllers: Semaphore::new(MAX_CONTROLLERS),
+            controllers,
             error: Mutex::default(),
             bounds,
             start_workers,
@@ -113,10 +179,13 @@ impl Host {
         let state = shared.clone();
         let task = tokio::spawn(async move {
             let mut clients = JoinSet::new();
+            let expiry = tokio::time::sleep(ttl);
+            tokio::pin!(expiry);
             loop {
                 tokio::select! {
                     biased;
                     _ = &mut stopped => break,
+                    _ = &mut expiry, if phone => break,
                     _ = clients.join_next(), if !clients.is_empty() => {},
                     result = listener.accept(), if clients.len() < 32 => match result {
                         Ok((stream, addr)) if allowed_peer(addr.ip()) => {
@@ -144,7 +213,7 @@ impl Host {
         })
     }
 
-    pub(super) fn running(&self) -> bool {
+    pub(crate) fn running(&self) -> bool {
         !self.task.is_finished()
     }
 
@@ -162,7 +231,7 @@ impl Host {
         }
     }
 
-    pub(super) async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.shutdown.send(());
         let _ = self.task.await;
     }
@@ -233,6 +302,9 @@ impl Shared {
                 Err("expired")
             };
         }
+        if self.instance.is_some() {
+            return Err("expired");
+        }
         let mut attempts = self.failures.lock().unwrap();
         let now = Instant::now();
         while attempts
@@ -256,7 +328,12 @@ type Socket = WebSocketStream<TcpStream>;
 
 async fn handle(stream: TcpStream, shared: Arc<Shared>) {
     let _ = stream.set_nodelay(true);
-    let Ok(Some(mut ws)) = timeout(Duration::from_secs(5), route(stream)).await else {
+    let Ok(Some(mut ws)) = timeout(
+        Duration::from_secs(5),
+        route(stream, shared.instance.as_deref()),
+    )
+    .await
+    else {
         return;
     };
     let Ok(Some(Ok(Message::Text(raw)))) = timeout(Duration::from_secs(8), ws.next()).await else {
@@ -267,20 +344,51 @@ async fn handle(stream: TcpStream, shared: Arc<Shared>) {
         reject(&mut ws, error).await;
         return;
     }
-    let Ok(_permit) = shared.controllers.try_acquire() else {
+    let Ok(permit) = shared.controllers.clone().try_acquire_owned() else {
         reject(&mut ws, "busy").await;
         return;
     };
     *shared.error.lock().unwrap() = None;
-    let bounds = shared.bounds;
+    let bounds = match shared.bounds {
+        ScreenSource::Fixed(bounds) => bounds,
+        #[cfg(any(target_os = "macos", test))]
+        ScreenSource::OnLogin(resolve) => match tokio::task::spawn_blocking(resolve).await {
+            Ok(Ok(bounds)) => bounds,
+            result => {
+                *shared.error.lock().unwrap() = Some(match result {
+                    Ok(Err(message)) => message,
+                    _ => "初始化屏幕失败".to_owned(),
+                });
+                reject(&mut ws, "desktop").await;
+                return;
+            }
+        },
+    };
     let hello = serde_json::json!({
         "type": "hello", "screen_w": bounds.width, "screen_h": bounds.height,
         "mac": cfg!(target_os = "macos"),
+        "video": cfg!(target_os = "macos"),
+        "videoOptions": cfg!(target_os = "macos"),
+        "keyframe": cfg!(target_os = "macos"),
     });
     if ws.send(Message::text(hello.to_string())).await.is_err() {
         return;
     }
-    let workers = (shared.start_workers)(bounds);
+    // Keep the indicator alive only for this authenticated phone connection.
+    #[cfg(target_os = "macos")]
+    let _indicator = if let Some(app) = &shared.app {
+        match indicator::DesktopIndicator::show(app).await {
+            Some(guard) => Some(guard),
+            None => {
+                reject(&mut ws, "desktop").await;
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    let lease = Arc::new(permit);
+    let workers = (shared.start_workers)(bounds, lease.clone());
     if let Err(message) = session::stream(&mut ws, workers).await {
         *shared.error.lock().unwrap() = Some(message);
         reject(&mut ws, "desktop").await;
@@ -297,7 +405,7 @@ async fn reject(ws: &mut Socket, error: &str) {
 }
 
 // Reuse tungstenite's HTTP parser and upgrade validation. No filesystem access or templated secrets.
-async fn route(mut stream: TcpStream) -> Option<Socket> {
+async fn route(mut stream: TcpStream, instance: Option<&str>) -> Option<Socket> {
     let mut buf = vec![0; 16 * 1024];
     let mut len = 0;
     let (used, request) = loop {
@@ -321,7 +429,12 @@ async fn route(mut stream: TcpStream) -> Option<Socket> {
                 .ok()?;
             return None;
         }
-        let response = create_response(&request).ok()?;
+        let mut response = create_response(&request).ok()?;
+        if let Some(instance) = instance {
+            response
+                .headers_mut()
+                .insert("X-DevLauncher-Desktop", instance.parse().ok()?);
+        }
         let mut bytes = Vec::new();
         write_response(&mut bytes, &response).ok()?;
         stream.write_all(&bytes).await.ok()?;
@@ -340,6 +453,9 @@ async fn route(mut stream: TcpStream) -> Option<Socket> {
             .await,
         );
     }
+    if instance.is_some() {
+        return None;
+    }
     let (status, mime, body) = match path {
         "/" => (
             "200 OK",
@@ -351,6 +467,16 @@ async fn route(mut stream: TcpStream) -> Option<Socket> {
             "text/css",
             include_str!("../../../../src/builtins/remotedesk/viewer/viewer.css"),
         ),
+        "/picker.js" => (
+            "200 OK",
+            "text/javascript",
+            include_str!("../../../../src/builtins/remotedesk/viewer/picker.js"),
+        ),
+        "/picker.css" => (
+            "200 OK",
+            "text/css",
+            include_str!("../../../../src/builtins/remotedesk/viewer/picker.css"),
+        ),
         "/viewer.js" => (
             "200 OK",
             "text/javascript",
@@ -360,6 +486,11 @@ async fn route(mut stream: TcpStream) -> Option<Socket> {
             "200 OK",
             "text/javascript",
             include_str!("../../../../src/builtins/remotedesk/viewer/controls.js"),
+        ),
+        "/gestures.js" => (
+            "200 OK",
+            "text/javascript",
+            include_str!("../../../../src/builtins/remotedesk/viewer/gestures.js"),
         ),
         _ => ("404 Not Found", "text/plain", "Not found"),
     };

@@ -4,12 +4,12 @@
   --dl-border: var(--line);
   --dl-surface: white;
   --dl-control-bg: white;
-  --dl-control-hover: var(--mint);
+  --dl-control-hover: var(--soft);
   --dl-input-bg: var(--paper);
-  --dl-focus: var(--green);
-  --dl-accent: var(--green);
+  --dl-focus: var(--accent);
+  --dl-accent: var(--accent);
   --dl-danger: var(--red);
-  --dl-highlight: var(--mint);
+  --dl-highlight: var(--soft);
   font-family: var(--dl-font);
 }
 .shared-window .toolbar .dl-select { max-width: 42%; flex-shrink: 1; }
@@ -32,14 +32,14 @@
 .shared-window aside nav button {
   display: block; width: 100%; text-align: left; padding: 9px 10px; margin-bottom: 3px;
 }
-.shared-window aside nav button:hover, .shared-window aside .icon:hover { background: #e3e9e5; }
-.shared-window aside nav [aria-current="true"] { background: white; color: var(--green); box-shadow: 0 1px 3px #18322212; }
+.shared-window aside nav button:hover, .shared-window aside .icon:hover { background: #dedede; }
+.shared-window aside nav [aria-current="true"] { background: white; color: var(--accent); box-shadow: 0 1px 3px #00000012; }
 .shared-window aside .meta { margin-top: 4px; font-size: 12px; justify-content: space-between; }
 .shared-window aside .meta > :last-child { flex-shrink: 0; }
 .shared-window aside .queued { color: var(--orange); }
 .shared-window aside p, .shared-window footer { font-size: 12px; color: var(--muted); padding: 7px; }
 .shared-start { width: min(400px, 90%); margin: auto; text-align: center; font-size: 15px; }
-.shared-start > svg { color: var(--green); }
+.shared-start > svg { color: var(--accent); }
 .shared-start .dl-select { max-width: 100%; margin-top: 10px; }
 .shared-window .messages { padding-inline: max(26px, (100% - 820px)/2); }
 .shared-window .chat { min-width: 0; }

@@ -1,14 +1,15 @@
 {
   "name": "app",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "npm run build:remote && vite",
     "build": "npm run build:remote && tsc && vite build",
     "pretest:remote": "npm run build:remote",
-    "test:remote": "node --test codex-remote/tests/acceleration.node.mjs codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
-    "build:remote": "tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts && node scripts/build-remote-runtime.mjs",
+    "test:remote": "node --test codex-remote/tests/gestures.node.mjs codex-remote/tests/desktop.node.mjs codex-remote/tests/acceleration.node.mjs codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/lan-channel.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
+    "check:selects": "node scripts/check-selects.mjs",
+    "build:remote": "npm run check:selects && tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts && node scripts/build-remote-runtime.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "build:widget": "bash scripts/build-mac-widget.sh",
@@ -16,7 +17,7 @@
     "sign:mac:app": "bash scripts/sign-mac-app.sh",
     "tauri:dev:mac": "scripts/dev-mac-signed.sh",
     "release:mac": "scripts/build-mac-release.sh",
-    "test": "vitest run"
+    "test": "vitest run --exclude \"src-tauri/target/**\""
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

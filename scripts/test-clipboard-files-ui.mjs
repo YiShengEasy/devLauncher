@@ -8,7 +8,7 @@ const dist = resolve(process.argv[2] ?? "app/dist");
 const origin = "https://desktop.invalid";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 try {
-  const page = await browser.newPage({ viewport: { width: 1430, height: 620 }, reducedMotion: "reduce", serviceWorkers: "block" });
+  const page = await browser.newPage({ locale:"zh-CN", viewport: { width: 1430, height: 620 }, reducedMotion: "reduce", serviceWorkers: "block" });
   page.setDefaultTimeout(4500);
   const errors = [];
   page.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
@@ -49,6 +49,7 @@ try {
             return { ids: [11], undo: "undo", message: "已归档 1 个文件", errors: ["missing.txt · 文件不存在"] };
           case "hub_undo":
           case "show_filehub_window":
+          case "copy_clipboard_image_text":
           case "copy_clipboard_files":
           case "set_clipboard_text":
           case "set_clipboard_image":
@@ -76,6 +77,8 @@ try {
   await button("存入文件库", cards.nth(1)).click();
   await cards.nth(1).getByText("文件已移动").waitFor();
   await button("收藏 1").click();
+  await button("复制图片文字").click();
+  await first.locator(".clipboard-tools [role=status]").waitFor();
   await button("存入文件库").click();
   await page.getByText("已归档 1 个文件").waitFor();
   assert.equal(await button("撤销").count(), 0);
@@ -85,6 +88,7 @@ try {
     ["hub_undo", { token: "undo" }],
     ["copy_clipboard_files", { id: "native" }],
     ["hub_import_clipboard", { id: "path" }],
+    ["copy_clipboard_image_text", { id: "img" }],
     ["hub_import_clipboard", { id: "img" }],
   ]);
   assert.deepEqual(errors, []);
@@ -117,7 +121,7 @@ try {
   await note.press("Escape");
   await note.waitFor({ state: "hidden" });
   await text.getByText("每周同步模板").waitFor();
-  assert.equal(await page.evaluate(() => window.calls.length), 6);
+  assert.equal(await page.evaluate(() => window.calls.length), 7);
   await text.getByText("plain text").click();
   assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), ["set_clipboard_text", { text: "plain text", suppressHistory: true }]);
   await search.fill("");

@@ -23,6 +23,8 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     {
+        build_video_encoder();
+        build_macos_helper("src/file_media.swift", "devlauncher_file_media");
         build_macos_helper("src/macos_translate.swift", "devlauncher_translate_helper");
         build_macos_helper(
             "src/filehub/analysis/extract.swift",
@@ -55,5 +57,52 @@ fn build_macos_helper(source: &str, name: &str) {
 
     if !status.success() {
         panic!("failed to compile macOS helper {name}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn build_video_encoder() {
+    let source = "src/builtins/remotedesk/h264.m";
+    println!("cargo:rerun-if-changed={source}");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        other => panic!("unsupported macOS architecture: {other}"),
+    };
+    let obj = out.join("h264.o");
+    assert!(
+        Command::new("xcrun")
+            .args([
+                "clang",
+                "-arch",
+                arch,
+                "-O2",
+                "-fobjc-arc",
+                "-c",
+                source,
+                "-o"
+            ])
+            .arg(&obj)
+            .status()
+            .unwrap()
+            .success(),
+        "compile VideoToolbox encoder"
+    );
+    assert!(
+        Command::new("xcrun")
+            .args(["libtool", "-static", "-o"])
+            .arg(out.join("libdlvideo.a"))
+            .arg(obj)
+            .status()
+            .unwrap()
+            .success(),
+        "archive VideoToolbox encoder"
+    );
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=dlvideo");
+    println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+    for framework in ["VideoToolbox", "CoreMedia", "CoreVideo", "Foundation"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

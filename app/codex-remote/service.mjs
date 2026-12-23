@@ -109,6 +109,11 @@ export function prepareRuntime(source, parent) {
     }
     const wrapper = existsSync(join(source, 'wrtc.cjs')) ? 'wrtc.cjs' : 'runtime/wrtc.cjs'
     cpSync(join(source, wrapper), join(stage, 'wrtc.cjs'))
+    if (process.platform === 'darwin') {
+      const helper = existsSync(join(source, 'physical-rtc')) ? 'physical-rtc' : 'runtime/physical-rtc'
+      cpSync(join(source, helper), join(stage, 'physical-rtc'))
+      accessSync(join(stage, 'physical-rtc'), constants.X_OK)
+    }
     const require = createRequire(join(source, 'console.mjs'))
     for (const pkg of dependencies) {
       const packagePath = require.resolve.paths(pkg).map(p => join(p, pkg))

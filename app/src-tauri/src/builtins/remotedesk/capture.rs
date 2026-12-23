@@ -9,13 +9,33 @@ pub(super) struct Screen {
     pub(super) display_info: super::input::Bounds,
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn check_screen_access() -> Result<(), String> {
+    let access = core_graphics::access::ScreenCaptureAccess;
+    if !access.preflight() && (cfg!(test) || !access.request()) {
+        return Err(
+            "请在系统设置 → 隐私与安全性 → 屏幕与系统录音中允许 DevLauncher 录屏，然后重启应用。"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn phone_bounds() -> Result<super::input::Bounds, String> {
+    // A sleeping Mac may report zero active displays. Wake only after login.
+    if core_graphics::display::CGDisplay::active_displays().is_ok_and(|ids| ids.is_empty()) {
+        let _ = std::process::Command::new("/usr/bin/caffeinate")
+            .args(["-u", "-t", "1"])
+            .status();
+    }
+    Ok(primary_screen()?.display_info)
+}
+
 pub(super) fn primary_screen() -> Result<Screen, String> {
     #[cfg(target_os = "macos")]
     {
-        let access = core_graphics::access::ScreenCaptureAccess;
-        if !access.preflight() && (cfg!(test) || !access.request()) {
-            return Err("请在系统设置 → 隐私与安全性 → 屏幕与系统录音中允许 DevLauncher 录屏，然后重启应用。".into());
-        }
+        check_screen_access()?;
         use core_graphics::display::CGDisplay;
         // The controller uses logical points, independent of Retina capture resolution.
         CGDisplay::active_displays()
@@ -57,6 +77,8 @@ pub(super) struct Capture {
     screen: Screen,
     previous: Option<Frame>,
     spare: Option<Frame>,
+    #[cfg(target_os = "macos")]
+    encoder: macos::Encoder,
 }
 
 impl Capture {
@@ -65,7 +87,49 @@ impl Capture {
             screen,
             previous: None,
             spare: None,
+            #[cfg(target_os = "macos")]
+            encoder: macos::Encoder::default(),
         }
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.previous = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.encoder = macos::Encoder::default();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn video(
+        &mut self,
+        max_edge: u32,
+        bps: u32,
+        fps: u32,
+        force_key: bool,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let info = self.screen.display_info;
+        let max_edge = video_edge(info.width, info.height, max_edge);
+        objc2::rc::autoreleasepool(|_| {
+            if let Some(frame) = self
+                .encoder
+                .screen(self.screen.id, max_edge, bps, fps, force_key)
+            {
+                return Ok((!frame.is_empty()).then_some(frame));
+            }
+            let mut current = Frame::capture(&self.screen, max_edge, self.spare.take())?;
+            if !force_key
+                && self.previous.as_mut().is_some_and(|last| {
+                    last.size() == current.size() && last.pixels() == current.pixels()
+                })
+            {
+                self.spare = Some(current);
+                return Ok(None);
+            }
+            let packet = self.encoder.encode(&mut current, bps, fps, force_key)?;
+            self.spare = self.previous.replace(current);
+            Ok(Some(packet))
+        })
     }
 
     pub(super) fn next(&mut self, max_edge: u32, quality: u8) -> Result<Option<Vec<u8>>, String> {
@@ -81,6 +145,21 @@ impl Capture {
         self.spare = self.previous.replace(current);
         Ok(packet)
     }
+}
+
+// H.264 Level 5.2 supports up to 36,864 macroblocks including padding.
+// Bound native mode on high-density displays without stretching the image.
+#[cfg(any(target_os = "macos", test))]
+fn video_edge(w: u32, h: u32, limit: u32) -> u32 {
+    let mut edge = limit.min(4096);
+    while edge > 16 {
+        let short = (edge as u64 * w.min(h) as u64).div_ceil(w.max(h).max(1) as u64);
+        if edge.div_ceil(16) as u64 * short.div_ceil(16) <= 36864 {
+            break;
+        }
+        edge -= 16;
+    }
+    edge
 }
 
 fn fit(width: usize, height: usize, max_edge: u32) -> (usize, usize) {
@@ -257,6 +336,135 @@ mod macos {
     };
     use std::ptr;
 
+    use core_foundation::data::CFDataRef;
+    use std::ffi::c_void;
+
+    extern "C" {
+        fn dl_screen_destroy(reader: *const c_void);
+        fn dl_screen_encode(
+            reader: *mut *const c_void,
+            slot: *mut *mut c_void,
+            display: u32,
+            width: usize,
+            height: usize,
+            bps: u32,
+            fps: u32,
+            force_key: u8,
+        ) -> CFDataRef;
+        fn dl_video_destroy(encoder: *mut c_void);
+        fn dl_video_encode(
+            slot: *mut *mut c_void,
+            pixels: *const u8,
+            stride: usize,
+            width: usize,
+            height: usize,
+            bps: u32,
+            fps: u32,
+            force_key: u8,
+        ) -> CFDataRef;
+    }
+
+    #[derive(Default)]
+    pub(super) struct Encoder {
+        session: *mut c_void,
+        reader: *const c_void,
+        native: Option<(usize, usize)>,
+        legacy: bool,
+    }
+
+    impl Drop for Encoder {
+        fn drop(&mut self) {
+            // The capture worker exclusively owns this nullable session.
+            objc2::rc::autoreleasepool(|_| unsafe {
+                dl_screen_destroy(self.reader);
+                dl_video_destroy(self.session);
+            })
+        }
+    }
+
+    impl Encoder {
+        // Some(empty) is an idle stream. None selects CoreGraphics for the
+        // rest of this session, including on older macOS or an encoder error.
+        pub(super) fn screen(
+            &mut self,
+            display: u32,
+            edge: u32,
+            bps: u32,
+            fps: u32,
+            force_key: bool,
+        ) -> Option<Vec<u8>> {
+            if self.legacy {
+                return None;
+            }
+            if self.native.is_none() {
+                let mode = CGDisplay::new(display).display_mode()?;
+                self.native = Some((mode.pixel_width() as usize, mode.pixel_height() as usize));
+            }
+            let (w, h) = self.native?;
+            let (w, h) = fit(w, h, video_edge(w as u32, h as u32, edge));
+            let (w, h) = (w & !1, h & !1);
+            if w == 0 || h == 0 {
+                return None;
+            }
+            // The owned reader keeps only the newest IOSurface. VT consumes
+            // that pixel buffer directly, without a Rust pixel copy.
+            unsafe {
+                let data = dl_screen_encode(
+                    &mut self.reader,
+                    &mut self.session,
+                    display,
+                    w,
+                    h,
+                    bps,
+                    fps,
+                    force_key.into(),
+                );
+                if data.is_null() {
+                    *self = Self::default();
+                    self.legacy = true;
+                    return None;
+                }
+                let data = CFData::wrap_under_create_rule(data);
+                Some(if data.len() == 0 {
+                    Vec::new()
+                } else {
+                    data.bytes().to_vec()
+                })
+            }
+        }
+
+        pub(super) fn encode(
+            &mut self,
+            frame: &mut Frame,
+            bps: u32,
+            fps: u32,
+            force_key: bool,
+        ) -> Result<Vec<u8>, String> {
+            let (w, h) = frame.size();
+            let pixels = frame.pixels();
+            assert_eq!(pixels.len(), w * h * 4);
+            // The native side copies BGRA before returning. It returns a retained
+            // immutable CFData or null if hardware compression is unavailable.
+            unsafe {
+                let raw = dl_video_encode(
+                    &mut self.session,
+                    pixels.as_ptr(),
+                    w * 4,
+                    w,
+                    h,
+                    bps,
+                    fps,
+                    force_key.into(),
+                );
+                if raw.is_null() {
+                    *self = Self::default();
+                    return Err("VideoToolbox H.264 unavailable".into());
+                }
+                Ok(CFData::wrap_under_create_rule(raw).bytes().to_vec())
+            }
+        }
+    }
+
     #[link(name = "ImageIO", kind = "framework")]
     extern "C" {
         static kCGImageDestinationLossyCompressionQuality: CFStringRef;
@@ -395,6 +603,63 @@ mod tests {
         let mut frame = Frame(image::RgbaImage::new(w as u32, h as u32));
         frame.pixels().fill(level);
         frame
+    }
+
+    #[test]
+    fn level_52_budget_respects_mac_aspect_ratio() {
+        assert_eq!(video_edge(3840, 2160, 1920), 1920);
+        assert_eq!(video_edge(1080, 1920, 1280), 1280);
+        assert_eq!(video_edge(1512, 982, 2560), 2560);
+        assert_eq!(video_edge(3840, 2160, 4096), 4096);
+        assert_eq!(video_edge(4096, 4096, 4096), 3072);
+        assert_eq!(fit(1920, 1080, 2560), (1920, 1080));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a Mac with hardware video encoder access"]
+    fn hardware_annex_b_reconfigures_and_resizes() {
+        objc2::rc::autoreleasepool(|_| {
+            let mut encoder = macos::Encoder::default();
+            for (w, h, bps, fps, first) in [
+                (1920, 1080, 10_000_000, 60, true),
+                (1920, 1080, 4_600_000, 30, false),
+                (1281, 721, 1_000_000, 20, true),
+                (2560, 1440, 20_000_000, 60, true),
+                (2560, 1664, 15_000_000, 30, true),
+                (3840, 2160, 25_000_000, 60, true),
+            ] {
+                let packet = encoder
+                    .encode(&mut solid(w, h, 20), bps, fps, false)
+                    .unwrap();
+                assert_eq!(packet[..2], ((w & !1) as u16).to_be_bytes());
+                assert_eq!(packet[2..4], ((h & !1) as u16).to_be_bytes());
+                assert_eq!(&packet[4..7], &[255, 255, 0]);
+                let types: Vec<_> = packet[8..]
+                    .windows(5)
+                    .filter(|p| p[..4] == [0, 0, 0, 1])
+                    .map(|p| p[4] & 31)
+                    .collect();
+                assert_eq!(packet[7] == 1, types.contains(&5));
+                if first {
+                    assert_eq!(packet[7], 1);
+                    assert!(types.starts_with(&[7, 8]));
+                }
+                if !first {
+                    // Same pixels and settings. Recovery must include SPS/PPS and an IDR.
+                    let idr = encoder
+                        .encode(&mut solid(w, h, 20), bps, fps, true)
+                        .unwrap();
+                    assert_eq!(idr[7], 1);
+                    let units: Vec<_> = idr[8..]
+                        .windows(5)
+                        .filter(|p| p[..4] == [0, 0, 0, 1])
+                        .map(|p| p[4] & 31)
+                        .collect();
+                    assert!(units.starts_with(&[7, 8]) && units.contains(&5));
+                }
+            }
+        });
     }
 
     #[test]

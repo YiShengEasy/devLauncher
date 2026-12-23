@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultIslandPreferences } from "./islandPreferences";
+import { IslandDock } from "./IslandDock";
 import IslandEntryApp, { createIslandControls, islandShortcuts } from "./IslandEntryApp";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -21,6 +23,17 @@ describe("Mac island entry", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.clearAllMocks();
+  });
+
+  it("places recent and saved after the eight applications and marks just the active shelf", () => {
+    const html = renderToStaticMarkup(<IslandDock preferences={defaultIslandPreferences} edit={vi.fn()} remove={vi.fn()} view="saved"
+      change={vi.fn()} activate={vi.fn()} pinned={false} />);
+    expect(Array.from(html.matchAll(/data-kind="(.*?)"/g), m => m[1])).toEqual([
+      "search", "clipboard", "filehub", "screenshot", "screenrecord", "totp",
+      "quickmemory", "operations", "recent", "saved",
+    ]);
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-kind="saved"[^>]*aria-expanded="true"/);
   });
 
   it("opens the keyboard immediately and cancels a pending hover", async () => {
@@ -49,6 +62,51 @@ describe("Mac island entry", () => {
     controls.hover(false);
     await vi.advanceTimersByTimeAsync(160);
     expect(invoke).toHaveBeenLastCalledWith("set_island_expanded", { expanded: false });
+    expect(setExpanded.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("honors a custom hover delay while keeping the top edge instant", async () => {
+    controls.setHoverDelay(500);
+    controls.hover(true, "native");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(setExpanded).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(setExpanded).toHaveBeenCalledWith(true);
+    await controls.resize(false);
+    controls.hover(true, "edge");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setExpanded.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
+  it("dispatches new shortcuts through the existing native actions", async () => {
+    await controls.activate({ id: "one", kind: "calculator" });
+    expect(invoke).toHaveBeenLastCalledWith("execute_action", { action: expect.objectContaining({ command: "calculator" }) });
+    await controls.activate({ id: "two", kind: "workflow", action: { type: "workflow", name: "Test", workflowId: "build" } });
+    expect(invoke).toHaveBeenLastCalledWith("run_workflow", { workflowId: "build" });
+    await controls.activate({ id: "three", kind: "terminal" });
+    expect(invoke).toHaveBeenLastCalledWith("toggle_terminal_window");
+  });
+
+  it("opens immediately at the edge and allows travel from a corner to the dock", async () => {
+    controls.hover(true, "native");
+    controls.hover(true, "edge");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setExpanded.mock.calls).toEqual([[true]]);
+    controls.hover(false, "native");
+    await vi.advanceTimersByTimeAsync(600);
+    controls.hover(true, "native");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(setExpanded.mock.calls).toEqual([[true]]);
+    controls.hover(false, "native");
+    await vi.advanceTimersByTimeAsync(160);
+    expect(setExpanded.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("collapses after leaving the edge without entering the dock", async () => {
+    controls.hover(true, "edge");
+    await vi.advanceTimersByTimeAsync(0);
+    controls.hover(false, "native");
+    await vi.advanceTimersByTimeAsync(750);
     expect(setExpanded.mock.calls).toEqual([[true], [false]]);
   });
 
@@ -132,6 +190,30 @@ describe("Mac island entry", () => {
     expect(setError).toHaveBeenLastCalledWith("键盘打开失败");
     await vi.advanceTimersByTimeAsync(2200);
     expect(setError).toHaveBeenLastCalledWith("");
+  });
+
+  it("resizes the live shelf and keeps it open when pinned", async () => {
+    controls.hover(true, "native");
+    await vi.advanceTimersByTimeAsync(180);
+    await controls.resize(true, 303);
+    expect(invoke).toHaveBeenLastCalledWith("set_island_expanded", { expanded: true, height: 303 });
+    await controls.pin(true, 303);
+    controls.hover(false, "native");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await controls.resize(true, 334);
+    expect(invoke).toHaveBeenLastCalledWith("set_island_expanded", { expanded: true, height: 334 });
+    await controls.pin(false);
+    expect(invoke).toHaveBeenLastCalledWith("set_island_expanded", { expanded: false });
+  });
+
+  it("supersedes queued shelf changes when the user closes the island", async () => {
+    await controls.resize(true);
+    void controls.resize(true, 303);
+    void controls.resize(true, 334);
+    await controls.resize(false);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(setExpanded.mock.calls).toEqual([[true], [false]]);
   });
 
   it("discards delayed events after window teardown", async () => {

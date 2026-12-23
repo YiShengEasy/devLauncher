@@ -14,12 +14,15 @@ process.env.CODEX_HOME = home
 const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: home, TMPDIR: home, NO_PROXY: '127.0.0.1,localhost', no_proxy: '*' }
 const clients = []
 let replies = 0
+let lastInputs
 let hold = false
 let streaming = 0
 let deferred
 const server = createServer(async (req, res) => {
-  req.resume()
   if (!req.url.endsWith('/responses')) { res.writeHead(404); res.end(); return }
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  lastInputs = JSON.parse(Buffer.concat(chunks).toString()).input
   const id = 'reply' + ++replies
   const item = { type: 'message', id, role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -199,14 +202,20 @@ try {
   const active = await owner.call('turn/start', { threadId, input: [{ type: 'text', text: 'desktop is busy', text_elements: [] }] })
   await until(() => replies === before + 2, 'desktop did not start its next turn')
   Object.assign(threads[0], { status: 'active', turnId: active.turn.id })
-  const next = await bridge.act(device, 'send', { threadId, text: 'phone during desktop task', queue: true })
-  assert((await bridge.history(device, threadId)).items.some(item => item.id === next.queueId))
+  const data = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const next = await bridge.act(device, 'send', { threadId, text: 'phone during desktop task', queue: true,
+    files: [{ name: 'shot.png', data }] })
+  assert.equal((await bridge.history(device, threadId)).items.find(item => item.id === next.queueId)?.text,
+    '排队中 · phone during desktop task\n[图片]')
+  const pending = (await owner.call('thread/queue/list', { threadId })).data.find(q => q.id === next.queueId)
+  assert.equal(pending.input[1].url, data)
   assert.equal(replies, before + 2)
   deferred.resolve()
   deferred = undefined
   await ownerDone(threadId)
   await ownerDone(threadId)
   assert.equal(replies, before + 3)
+  assert(lastInputs.findLast(item => item.role === 'user').content.some(c => c.type === 'input_image' && c.image_url === data))
 
   // A stale snapshot shows an idle unlocked conversation. Resume now fails
   // with Codex's actual writer conflict, before any turn has been submitted.
@@ -221,7 +230,7 @@ try {
   const history = await bridge.history(device, threadId)
   assert.ok(queued.userMessageId)
   assert.equal(history.items.find(item => item.text === 'phone while desktop open')?.userMessageId, queued.userMessageId)
-  for (const text of ['phone while desktop open', 'phone during desktop task', 'phone after race']) {
+  for (const text of ['phone while desktop open', 'phone during desktop task\n[图片]', 'phone after race']) {
     assert.equal(history.items.filter(item => item.kind === 'user' && item.text === text).length, 1)
   }
   detectLocks = true

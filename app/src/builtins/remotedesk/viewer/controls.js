@@ -1,29 +1,159 @@
+import { trackpad } from "./gestures.js";
 const $ = id => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function controls(send, t) {
+export function controls(send, t, display) {
   const stage = $("stage"), canvas = $("screen"), text = $("text");
   let ready = false, mac = false, dragging = false;
   let zoom = 1, left = 0, top = 0, width = 0, height = 0;
   let move, raf, pressTimer, cursorTimer, touch, pinch;
   let remainderX = 0, remainderY = 0;
   const touches = new Map();
-  const fingers = new Map();
+  let pure = false, ratio = 16 / 10, pendingPad, padFrame, feedbackTimer;
+  const mods = new Set();
+  const speed = $("sensitivity"), vibrate = $("vibrate");
+  try {
+    speed.value = localStorage.getItem("pad.speed") || "100";
+    vibrate.checked = localStorage.getItem("pad.vibrate") !== "off";
+  } catch { /* Private browsing */ }
+  $("haptics").hidden = !navigator.vibrate;
+  const feedback = value => {
+    $("feedback").textContent = value;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { $("feedback").textContent = ""; }, 800);
+  };
+  speed.oninput = () => { $("speed").value = speed.value + "%"; };
+  speed.oninput();
+  speed.onchange = vibrate.onchange = () => {
+    try {
+      localStorage.setItem("pad.speed", speed.value);
+      localStorage.setItem("pad.vibrate", vibrate.checked ? "on" : "off");
+    } catch { /* Preferences remain active for this tab. */ }
+  };
+  $("preferences").onclick = () => {
+    release();
+    togglePanel(false);
+    $("options").showModal();
+  };
   const pointer = $("pointer");
-  let padPosition = { x: .5, y: .5 }, padTap = false, padButton = null;
+  let padPosition = { x: .5, y: .5 }, padButton = null;
 
   function explain() {
     $("tip").textContent = dragging ? t("单指拖拽远程对象 · 再点拖拽退出", "Drag with one finger. Tap Drag again to stop.")
       : zoom > 1 ? t("滑动平移 · 双指缩放 · 长按右键", "Pan · Pinch to zoom · Hold to right-click")
       : t("轻点单击 · 长按右键 · 滑动滚屏 · 双指缩放", "Tap to click · Hold to right-click · Swipe to scroll · Pinch to zoom");
     $("scale").querySelector("span").textContent = zoom > 1 ? t("适应", "Fit") : t("放大", "Zoom");
+    $("scale").setAttribute("aria-pressed", String(zoom > 1));
     $("drag").setAttribute("aria-pressed", String(dragging));
+    for (const button of document.querySelectorAll("[data-control]")) {
+      button.setAttribute("aria-pressed", $(button.dataset.control).getAttribute("aria-pressed") || "false");
+    }
   }
+
+  const desk = $("desk"), area = $("workarea"), splitter = $("splitter");
+  const portrait = matchMedia("(pointer: coarse) and (orientation: portrait) and (min-height: 430px)");
+  const landscape = matchMedia("(pointer: coarse) and (orientation: landscape) and (min-width: 480px) and (min-height: 250px)");
+  const shares = { portrait: null, landscape: null };
+  const splitKey = "devlauncher.viewer.split.v1";
+  try {
+    const saved = JSON.parse(localStorage.getItem(splitKey));
+    for (const key of Object.keys(shares)) {
+      if (Number.isFinite(saved?.[key])) shares[key] = saved[key];
+    }
+  } catch { /* Private browsing */ }
+  let resizing, lastTap = 0, autoFill = true, previousWidth = 0, previousHeight = 0;
+  function saveSplit() {
+    try { localStorage.setItem(splitKey, JSON.stringify(shares)); } catch { /* Tab only */ }
+  }
+  function updateSplit() {
+    const side = landscape.matches;
+    const enabled = (portrait.matches || side) && !pure &&
+      !desk.classList.contains("typing") && !desk.classList.contains("immersive");
+    desk.classList.toggle("split", enabled);
+    desk.classList.toggle("side", side);
+    const key = side ? "landscape" : "portrait";
+    const size = side ? area.clientWidth : area.clientHeight;
+    const min = side ? 42 : 20;
+    const max = size ? clamp(100 * (1 - (side ? 185 : 164) / size), min, side ? 78 : 72) : 72;
+    // Fit the entire monitor first. A manual split can enlarge it around the pointer.
+    const fit = side ? area.clientHeight * ratio : area.clientWidth / ratio;
+    const natural = size ? Math.ceil(fit) * 100 / size : side ? 67 : 43;
+    const naturalShare = side ? clamp(natural, 61, 72) : natural;
+    const share = clamp(shares[key] ?? naturalShare, min, max);
+    area.style.setProperty("--screen-share", share + "%");
+    splitter.setAttribute("aria-orientation", side ? "vertical" : "horizontal");
+    splitter.setAttribute("aria-valuemin", min);
+    splitter.setAttribute("aria-valuemax", Math.round(max));
+    splitter.setAttribute("aria-valuenow", Math.round(share));
+  }
+  function resizeTo(value) {
+    const side = landscape.matches;
+    const key = side ? "landscape" : "portrait";
+    shares[key] = clamp(Math.round(value), Number(splitter.getAttribute("aria-valuemin")),
+      Number(splitter.getAttribute("aria-valuemax")));
+    autoFill = true;
+    updateSplit();
+  }
+  function resetSplit() {
+    shares[landscape.matches ? "landscape" : "portrait"] = null;
+    autoFill = true;
+    updateSplit();
+    layout();
+    saveSplit();
+  }
+  for (const query of [portrait, landscape]) query.addEventListener("change", updateSplit);
+  new ResizeObserver(updateSplit).observe(area);
+  updateSplit();
+  splitter.onpointerdown = e => {
+    if (resizing || e.button !== 0) return;
+    e.preventDefault();
+    release();
+    splitter.setPointerCapture(e.pointerId);
+    const side = landscape.matches;
+    resizing = { id: e.pointerId, side, origin: side ? e.clientX : e.clientY,
+      start: side ? stage.clientWidth : stage.clientHeight };
+  };
+  splitter.onpointermove = e => {
+    if (resizing?.id !== e.pointerId || resizing.side !== landscape.matches) return;
+    const { side, origin, start } = resizing;
+    const delta = (side ? e.clientX : e.clientY) - origin;
+    if (!resizing.moved && Math.abs(delta) < 3) return;
+    resizing.moved = true;
+    resizeTo(100 * (start + delta) / (side ? area.clientWidth : area.clientHeight));
+  };
+  splitter.onpointerup = e => {
+    if (resizing?.id !== e.pointerId) return;
+    if (resizing.moved) { lastTap = 0; saveSplit(); }
+    else if (lastTap && e.timeStamp - lastTap < 360) { lastTap = 0; resetSplit(); }
+    else lastTap = e.timeStamp;
+  };
+  splitter.onlostpointercapture = () => { resizing = null; };
+  splitter.onkeydown = e => {
+    if (e.key === "Home" || e.key === "Enter") { e.preventDefault(); resetSplit(); return; }
+    const step = { ArrowUp: -4, ArrowLeft: -4, ArrowDown: 4, ArrowRight: 4 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    resizeTo(Number(splitter.getAttribute("aria-valuenow")) + step);
+    saveSplit();
+  };
 
   function layout() {
     const sw = stage.clientWidth, sh = stage.clientHeight;
+    if (!sw || !sh) return;
     const fit = Math.min(sw / canvas.width, sh / canvas.height);
+    // A user-adjusted portrait divider can zoom in. Leave auto-fit uncropped.
+    if (autoFill) {
+      const next = shares.portrait !== null && portrait.matches && desk.classList.contains("split")
+        ? clamp(sh / (canvas.height * fit), 1, 2.5) : 1;
+      if (next !== zoom || previousWidth !== sw || previousHeight !== sh) {
+        left = sw / 2 - padPosition.x * canvas.width * fit * next;
+        top = sh / 2 - padPosition.y * canvas.height * fit * next;
+      }
+      zoom = next;
+    }
+    previousWidth = sw;
+    previousHeight = sh;
     width = canvas.width * fit * zoom;
     height = canvas.height * fit * zoom;
     left = width > sw ? clamp(left, sw - width, 0) : (sw - width) / 2;
@@ -39,15 +169,35 @@ export function controls(send, t) {
   function togglePanel(open) {
     $("desk").classList.toggle("typing", open);
     $("panel").hidden = !open;
+    updateSplit();
     $("keyboard").setAttribute("aria-pressed", String(open));
+    explain();
     if (open) text.focus();
-    else if (ready) canvas.focus({ preventScroll: true });
+    else {
+      text.blur();
+      clearModifiers();
+      $("desk").style.height = "";
+      if (ready && !pure) canvas.focus({ preventScroll: true });
+    }
   }
   $("keyboard").onclick = () => togglePanel($("panel").hidden);
   $("scale").onclick = () => {
+    if (zoom > 1 && desk.classList.contains("split")) {
+      resetSplit();
+      canvas.focus({ preventScroll: true });
+      return;
+    }
+    autoFill = false;
     zoom = zoom > 1 ? 1 : 2;
-    left = (stage.clientWidth - width * zoom) / 2;
-    top = (stage.clientHeight - height * zoom) / 2;
+    if (zoom > 1 && portrait.matches && desk.classList.contains("split")) {
+      // Make room vertically too, without overwriting the saved divider.
+      const size = Math.min(Number(splitter.getAttribute("aria-valuemax")), 100 * height * zoom / area.clientHeight);
+      area.style.setProperty("--screen-share", size + "%");
+      splitter.setAttribute("aria-valuenow", Math.round(size));
+    }
+    const fit = Math.min(stage.clientWidth / canvas.width, stage.clientHeight / canvas.height);
+    left = stage.clientWidth / 2 - padPosition.x * canvas.width * fit * zoom;
+    top = stage.clientHeight / 2 - padPosition.y * canvas.height * fit * zoom;
     layout();
     canvas.focus();
   };
@@ -89,7 +239,10 @@ export function controls(send, t) {
     const dx = Math.trunc(remainderX), dy = Math.trunc(remainderY);
     remainderX -= dx;
     remainderY -= dy;
-    if (dx || dy) send({ type: "wheel", ...normalized(p), dx, dy });
+    if (dx || dy) {
+      if (p) send({ type: "wheel", ...normalized(p), dx, dy });
+      else pad("wheel", 0, dx, dy);
+    }
   }
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
@@ -110,62 +263,117 @@ export function controls(send, t) {
     return p;
   }
   const surface = $("surface");
+  function flushPad() {
+    cancelAnimationFrame(padFrame);
+    padFrame = 0;
+    if (pendingPad && ready) send(pendingPad);
+    pendingPad = null;
+  }
+  function pad(action, button = 0, dx = 0, dy = 0) {
+    if (!ready) return;
+    if (action === "move") {
+      pendingPad ||= { type:"pad", action, button, dx:0, dy:0 };
+      pendingPad.dx += dx;
+      pendingPad.dy += dy;
+      if (!padFrame) padFrame = requestAnimationFrame(flushPad);
+    } else {
+      flushPad();
+      send({ type:"pad", action, button, dx, dy });
+    }
+  }
+  function padMouse(held, button = 0) {
+    if (pure) pad(held ? "down" : "up", button);
+    else mouse(held ? "mousedown" : "mouseup", showPointer(), button);
+  }
+  const names = {
+    back:t("后退","Back"), forward:t("前进","Forward"),
+    zoomIn:t("放大","Zoom in"), zoomOut:t("缩小","Zoom out"),
+    mission:t("调度中心","Mission Control"), windows:t("应用窗口","App windows"),
+    left:t("左侧桌面","Desktop left"), right:t("右侧桌面","Desktop right"),
+    desktop:t("显示桌面","Show desktop"),
+  };
+  const gestures = trackpad({
+    move(dx, dy) {
+      const speedFactor = Math.min(1.8, .35 + Math.hypot(dx, dy) * .09) * speed.valueAsNumber / 100;
+      const unit = speedFactor / Math.max(1, surface.clientWidth);
+      if (pure) return pad("move", 0, dx * unit, dy * unit * ratio);
+      padPosition.x = clamp(padPosition.x + dx * unit, 0, 1);
+      padPosition.y = clamp(padPosition.y + dy * unit * ratio, 0, 1);
+      if (zoom > 1) {
+        const point = padPoint();
+        left += clamp(point.x, 12, stage.clientWidth - 12) - point.x;
+        top += clamp(point.y, 12, stage.clientHeight - 12) - point.y;
+        layout();
+      }
+      mouse("mousemove", showPointer());
+    },
+    click(button) {
+      if (padButton !== null) return;
+      padMouse(true, button);
+      padMouse(false, button);
+    },
+    drag(held) {
+      if (padButton !== null) return;
+      padMouse(held);
+      if (held) feedback(t("拖拽中","Dragging"));
+      else $("feedback").textContent = "";
+    },
+    scroll(dx, dy) {
+      if (padButton !== null) return;
+      wheel(pure ? null : padPoint(), -dx / 24, -dy / 24);
+    },
+    gesture(name) {
+      if (!mac || padButton !== null) return;
+      flushPad();
+      send({ type:"gesture", name });
+      feedback(names[name]);
+    },
+    haptic() { if (vibrate.checked) navigator.vibrate?.(8); },
+  });
   $("pad").oncontextmenu = e => e.preventDefault();
   surface.onpointerdown = e => {
     if (!ready) return;
     e.preventDefault();
-    canvas.focus({ preventScroll: true });
+    if (!$("panel").hidden) togglePanel(false);
+    if (!pure) canvas.focus({ preventScroll:true });
     surface.setPointerCapture(e.pointerId);
-    fingers.set(e.pointerId, position(e));
-    padTap = fingers.size === 1 && padButton === null;
-    showPointer();
+    gestures.down(e.pointerId, e.clientX, e.clientY);
   };
-  surface.onpointermove = e => {
-    const last = fingers.get(e.pointerId);
-    if (!last) return;
-    const p = position(e);
-    if (padTap && distance(p, last) < 3) return;
-    padTap = false;
-    fingers.set(e.pointerId, p);
-    const dx = p.x - last.x, dy = p.y - last.y;
-    if (fingers.size > 1) {
-      wheel(padPoint(), -dx / 48, -dy / 48);
-      return;
-    }
-    // Slow strokes allow precise selection. A flick traverses the whole screen.
-    const speed = Math.min(1.8, .35 + distance(p, last) * .09);
-    padPosition.x = clamp(padPosition.x + dx * speed / stage.clientWidth, 0, 1);
-    padPosition.y = clamp(padPosition.y + dy * speed / stage.clientWidth * width / height, 0, 1);
-    if (zoom > 1) {
-      const point = padPoint();
-      left += clamp(point.x, 12, stage.clientWidth - 12) - point.x;
-      top += clamp(point.y, 12, stage.clientHeight - 12) - point.y;
-      layout();
-    }
-    mouse("mousemove", showPointer());
-  };
-  surface.onpointerup = e => {
-    if (fingers.delete(e.pointerId) && padTap) {
-      mouse("mousedown", showPointer());
-      mouse("mouseup", padPoint());
-    }
-    padTap = false;
-  };
+  surface.onpointermove = e => gestures.move(e.pointerId, e.clientX, e.clientY);
+  surface.onpointerup = e => gestures.up(e.pointerId);
   for (const button of document.querySelectorAll("[data-button]")) {
     button.onpointerdown = e => {
       if (!ready || padButton !== null) return;
       e.preventDefault();
+      gestures.cancel();
       button.setPointerCapture(e.pointerId);
-      padTap = false;
       padButton = e.pointerId;
-      mouse("mousedown", showPointer(), Number(button.dataset.button));
+      padMouse(true, Number(button.dataset.button));
     };
     button.onpointerup = e => {
       if (padButton !== e.pointerId) return;
       padButton = null;
-      mouse("mouseup", padPoint(), Number(button.dataset.button));
+      padMouse(false, Number(button.dataset.button));
     };
   }
+
+  function setPad(active) {
+    release();
+    pure = active;
+    dragging = false;
+    togglePanel(false);
+    $("desk").classList.toggle("pad-only", active);
+    const mode = $("pad-mode");
+    mode.setAttribute("aria-pressed", String(active));
+    mode.querySelector("span").textContent = active ? t("桌面","Desktop") : t("纯触控板","Pad only");
+    mode.querySelector("use").setAttribute("href", active ? "#monitor" : "#track");
+    $("pad-label").textContent = active ? t("纯触控板 · 已暂停传图","Trackpad · Video paused") : t("触控板","Trackpad");
+    $("feedback").textContent = "";
+    explain();
+    layout();
+    if (ready) display(!active);
+  }
+  $("pad-mode").onclick = () => { if (ready) setPad(!pure); };
 
   function pair() {
     const [a, b] = touches.values();
@@ -220,6 +428,7 @@ export function controls(send, t) {
     touches.set(e.pointerId, p);
     if (pinch && touches.size >= 2) {
       const center = pair();
+      autoFill = false;
       const next = clamp(pinch.zoom * center.d / pinch.d, 1, 5);
       left = center.x - pinch.anchor.x * width * next / zoom;
       top = center.y - pinch.anchor.y * height * next / zoom;
@@ -267,9 +476,11 @@ export function controls(send, t) {
     clearTimeout(pressTimer);
     move = touch = pinch = null;
     touches.clear();
-    fingers.clear();
+    gestures.cancel();
+    flushPad();
+    clearModifiers();
     padButton = null;
-    padTap = false;
+
     remainderX = remainderY = 0;
     if (ready) send({ type: "release" });
   }
@@ -284,44 +495,122 @@ export function controls(send, t) {
       send({ type, key: e.key, code: e.code });
     });
   }
-  function keyPress(key, combo = false) {
-    const modifier = mac ? "Meta" : "Control";
-    if (combo) send({ type: "keydown", key: modifier });
-    send({ type: "keydown", key });
-    send({ type: "keyup", key });
-    if (combo) send({ type: "keyup", key: modifier });
+  let composing = false, live = false;
+  const modButtons = $("modifiers").querySelectorAll("[data-mod]");
+  const strip = $("shortcut-strip");
+  new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (!width) return;
+    const gap = parseFloat(getComputedStyle(strip).columnGap);
+    const min = parseFloat(getComputedStyle(strip.firstElementChild).minWidth);
+    const count = Math.max(1, Math.floor((width + gap) / (min + gap)));
+    strip.style.setProperty("--key-pitch", (width + gap) / count + "px");
+  }).observe(strip);
+  function clearModifiers() {
+    mods.clear();
+    for (const b of modButtons) b.setAttribute("aria-pressed", "false");
   }
-  $("shortcuts").onpointerdown = e => e.preventDefault();
+  function keyPress(key, combo = false) {
+    if (!ready) return;
+    const held = new Set(mods);
+    if (combo) held.add(mac ? "Meta" : "Control");
+    for (const key of held) send({ type:"keydown", key });
+    send({ type:"keydown", key });
+    send({ type:"keyup", key });
+    for (const key of [...held].reverse()) send({ type:"keyup", key });
+    clearModifiers();
+  }
+  $("modifiers").onpointerdown = $("shortcuts").onpointerdown = e => e.preventDefault();
+  for (const button of modButtons) {
+    button.onclick = () => {
+      const key = button.dataset.mod;
+      if (mods.has(key)) mods.delete(key); else mods.add(key);
+      button.setAttribute("aria-pressed", String(mods.has(key)));
+      text.focus();
+    };
+  }
   $("shortcuts").onclick = e => {
-    const { key, combo } = e.target.dataset;
+    const button = e.target.closest("button");
+    if (!button) return;
+    const { key, combo } = button.dataset;
     if (key || combo) keyPress(key || combo, !!combo);
+  };
+  function commit() {
+    if (!ready || composing || !text.value) return;
+    const chars = Array.from(text.value);
+    text.value = "";
+    if (mods.size && chars.length === 1) return keyPress(chars[0]);
+    clearModifiers();
+    for (let i = 0; i < chars.length; i += 1000) {
+      send({ type:"text", text:chars.slice(i, i + 1000).join("") });
+    }
+  }
+  function setLive(value) {
+    live = value;
+    $("live").setAttribute("aria-pressed", String(live));
+    text.placeholder = live ? t("输入即发送","Type to send") : t("输入文字或粘贴后发送","Type or paste");
+    $("typing").querySelector("button").textContent = live ? t("回车","Enter") : t("发送","Send");
+  }
+  $("live").onclick = () => {
+    if (composing || text.value) {
+      text.focus();
+      return;
+    }
+    setLive(!live);
+    text.focus();
+  };
+  text.oncompositionstart = () => { composing = true; };
+  text.oncompositionend = () => {
+    composing = false;
+    if (live) requestAnimationFrame(commit);
+  };
+  text.onbeforeinput = e => {
+    if (!live || composing || e.isComposing || text.value) return;
+    if (e.inputType !== "deleteContentBackward" && e.inputType !== "deleteContentForward") return;
+    e.preventDefault();
+    keyPress(e.inputType === "deleteContentBackward" ? "Backspace" : "Delete");
+  };
+  text.oninput = e => {
+    if (!e.isComposing && !composing && (live || (mods.size && Array.from(text.value).length === 1))) commit();
   };
   $("typing").onsubmit = e => {
     e.preventDefault();
-    const chars = Array.from(text.value);
-    if (!chars.length) keyPress("Enter");
-    for (let i = 0; i < chars.length; i += 1000) {
-      send({ type: "text", text: chars.slice(i, i + 1000).join("") });
-    }
-    text.value = "";
+    if (composing) return;
+    if (!text.value) keyPress("Enter"); else commit();
     text.focus();
   };
   return {
+    get pure() { return pure; },
+    home() { setPad(false); },
+    prepare(aspect) {
+      ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 10;
+      updateSplit();
+    },
     start(isMac) {
       ready = true;
       mac = isMac;
+      updateSplit();
       layout();
-      canvas.focus({ preventScroll: true });
+      if (!pure) canvas.focus({ preventScroll: true });
     },
     layout,
-    reset() {
+    updateSplit,
+    pause() {
       release();
       ready = dragging = false;
-      zoom = 1;
-      padPosition = { x: .5, y: .5 };
-      text.value = "";
+      $("options").close();
+      clearTimeout(feedbackTimer);
+      composing = false;
       togglePanel(false);
       $("cursor").hidden = true;
+    },
+    reset() {
+      this.pause();
+      zoom = 1;
+      autoFill = true;
+      padPosition = { x: .5, y: .5 };
+      text.value = "";
+      setLive(false);
     },
   };
 }

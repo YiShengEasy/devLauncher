@@ -115,9 +115,10 @@ export class FileTransfers {
       else check(!stagedScreenshot.test(name), '请重命名文件，或使用暂存区上传截图')
       check(this.#uploads.size < 12 && [...this.#uploads.values()].filter(x => x.device === device).length < 2, busy, 429)
     }
-    check(typeof encoded === 'string' && encoded.length <= Math.ceil(chunk / 3) * 4, '文件分段过大', 413)
-    const bytes = Buffer.from(encoded, 'base64')
-    check(bytes.length === Math.min(chunk, size - offset) && bytes.toString('base64') === encoded, '文件分段无效')
+    const binary = Buffer.isBuffer(encoded)
+    check(binary || (typeof encoded === 'string' && encoded.length <= Math.ceil(chunk / 3) * 4), '文件分段过大', 413)
+    const bytes = binary ? encoded : Buffer.from(encoded, 'base64')
+    check(bytes.length === Math.min(chunk, size - offset) && (binary || bytes.toString('base64') === encoded), '文件分段无效')
     try {
       const dir = checkInbox(this.inbox)
       if (!job) {

@@ -19,11 +19,16 @@ export function StatusLabel({ status }: { status: Status }) {
 }
 
 export function relativeTime(ms: number) {
-  const mins = Math.floor((Date.now() - ms) / 60000);
+  const now = Date.now();
+  const mins = Math.floor((now - ms) / 60000);
   if (mins < 1) return tr("刚刚", "Now");
-  if (mins < 60) return mins + tr(" 分钟前", "min ago");
+  if (mins < 60) return mins + tr(" 分钟前", "m ago");
   if (mins < 1440) return Math.floor(mins / 60) + tr(" 小时前", "h ago");
-  return new Date(ms).toLocaleDateString(tr("zh-CN", "en-US"), { month: "short", day: "numeric" });
+  const date = new Date(ms);
+  return date.toLocaleDateString(tr("zh-CN", "en-US"), {
+    year: date.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric",
+    month: "short", day: "numeric",
+  });
 }
 
 export function Notice({ text, dismiss }: { text: string; dismiss?: () => void }) {

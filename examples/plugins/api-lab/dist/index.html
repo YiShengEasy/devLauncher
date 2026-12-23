@@ -374,6 +374,8 @@
         margin-bottom: 8px;
       }
 
+      .temporary .layout, .temporary .topbar, .temporary .request-name-line { grid-template-columns: 1fr; }
+      .temporary aside, .temporary #envSelect, .temporary .request-name-line button { display: none; }
       @media (max-width: 820px) {
         .app { padding: 10px; }
         .topbar, .request-name-line { grid-template-columns: 1fr; }
@@ -513,7 +515,21 @@
         response: null
       });
 
-      let state = loadState();
+      // Search drafts use a separate in-memory workspace, including after edits or sending.
+      const prefill = document.documentElement.dataset.prefill;
+      delete document.documentElement.dataset.prefill;
+      let state = prefill ? defaultState() : loadState();
+      if (prefill) {
+        const input = JSON.parse(prefill);
+        if (!METHODS.includes(input.method) || !/^https?:\/\//i.test(input.url)) throw new Error("Invalid draft");
+        state.draft = normalizeRequest({
+          id: "draft", name: input.name, method: input.method, url: input.url,
+          headers: input.headers, query: [blankPair()], bodyMode: input.bodyMode, body: input.body
+        });
+        state.activeRequestTab = state.draft.bodyMode === "none" ? "headers" : "body";
+        document.documentElement.classList.add("temporary");
+        document.querySelector("h1").textContent = "API Lab · " + state.draft.name;
+      }
       let activeAbort = null;
 
       function uid(prefix) {
@@ -601,6 +617,7 @@
       }
 
       function saveState() {
+        if (prefill) return;
         try {
           const { response, runnerResults, ...persisted } = state;
           localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
@@ -1519,7 +1536,7 @@
       els.cancel.addEventListener("click", cancelRequest);
 
       render();
-      setStatus("Ready");
+      setStatus(prefill ? state.draft.method + " · " + new URL(state.draft.url).host : "Ready");
     </script>
   </body>
 </html>

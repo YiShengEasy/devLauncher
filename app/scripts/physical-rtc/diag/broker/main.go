@@ -20,6 +20,7 @@ import (
 
 type packet struct{ Kind, Data string }
 type endpoint struct {
+	extended bool
 	*websocket.Conn
 	lock sync.Mutex
 	ip   net.IP
@@ -102,7 +103,7 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	defer c.Close()
 	c.SetReadLimit(16384)
-	p := &endpoint{Conn: c, ip: ip, role: role}
+	p := &endpoint{Conn: c, ip: ip, role: role, extended: r.Header.Get("X-DL-Check") == "31"}
 	if role == "mac" && r.Header.Get("X-DL-Mode") == "en0-check" {
 		// Allow one authenticated Mac-only check without displacing the
 		// desktop agent, using a dedicated short-lived control connection.
@@ -151,16 +152,32 @@ func (b *broker) serve(w http.ResponseWriter, r *http.Request) {
 	b.mu.Unlock()
 	defer func() { b.mu.Lock(); b.host = nil; b.running = false; b.mu.Unlock(); m.Close() }()
 	key := random()
-	start := time.Now().Add(5600 * time.Millisecond).UnixMilli()
-	deadline := time.AfterFunc(34*time.Second, func() { m.Close(); p.Close() })
+	suffix, timeout := testParameters(m, p)
+	delay := 5600 * time.Millisecond
+	if suffix != "" {
+		delay = 7600 * time.Millisecond
+	}
+	start := time.Now().Add(delay).UnixMilli()
+	deadline := time.AfterFunc(timeout, func() { m.Close(); p.Close() })
 	defer deadline.Stop()
 	// mac read loop forwards only during this exact pairing.
 	links.Store(m, p)
 	defer links.Delete(m)
-	if m.send("begin", fmt.Sprintf("%s,%s,%d", ip, key, start)) != nil || p.send("begin", fmt.Sprintf("%s,%s,%d", m.ip, key, start)) != nil {
+	if m.send("begin", fmt.Sprintf("%s,%s,%d", ip, key, start)+suffix) != nil || p.send("begin", fmt.Sprintf("%s,%s,%d", m.ip, key, start)+suffix) != nil {
 		return
 	}
 	b.read(p, m)
+}
+
+// Older apps require exactly three fields and have a 45 second deadline.
+func testParameters(m, p *endpoint) (string, time.Duration) {
+	if !m.extended || !p.extended {
+		return "", 34 * time.Second
+	}
+	if m.ip.Equal(p.ip) {
+		return ",60,same", 76 * time.Second
+	}
+	return ",60,different", 76 * time.Second
 }
 
 var links sync.Map
@@ -200,7 +217,8 @@ func (b *broker) read(p, other *endpoint) {
 			return
 		}
 		limit++
-		if limit > 550 {
+		extended := p.extended && dst.extended
+		if limit > 900 || !extended && limit > 550 {
 			return
 		}
 		switch f.Kind {
@@ -209,7 +227,7 @@ func (b *broker) read(p, other *endpoint) {
 				return
 			}
 		case "compare":
-			if limit <= 24 && len(f.Data) <= 64 {
+			if (limit <= 24 || extended && limit <= 50) && len(f.Data) <= 64 {
 				if _, used := filtered.LoadOrStore(p, true); !used {
 					defer filtered.Delete(p)
 					go comparison(p, f.Data)
@@ -232,8 +250,22 @@ func (b *broker) read(p, other *endpoint) {
 				defer filtered.Delete(p)
 				go alternate(p.ip, port, nonce)
 			}
-		case "rtc", "udp", "tcp", "relay", "report", "nat":
-			if len(f.Data) > 12000 || f.Kind != "rtc" && len(f.Data) > 900 {
+		case "rtc", "udp", "tcp", "relay", "report", "nat", "gateway":
+			maxSize := 900
+			switch f.Kind {
+			case "rtc":
+				maxSize = 12000
+			case "report":
+				if extended {
+					maxSize = 2048
+				}
+			case "gateway":
+				if !extended || p.role != "mac" {
+					return
+				}
+				maxSize = 24
+			}
+			if len(f.Data) > maxSize {
 				return
 			}
 			if dst.send(f.Kind, f.Data) != nil {

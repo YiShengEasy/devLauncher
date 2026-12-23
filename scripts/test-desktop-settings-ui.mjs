@@ -8,7 +8,7 @@ const dist = resolve(process.argv[2] ?? "app/dist");
 const origin = "https://desktop.invalid";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 try {
-  const page = await browser.newPage({ viewport: { width: 1160, height: 648 }, reducedMotion: "no-preference", serviceWorkers: "block" });
+  const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1160, height: 648 }, reducedMotion: "no-preference", serviceWorkers: "block" });
   page.setDefaultTimeout(4500);
   const errors = [];
   page.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
@@ -428,6 +428,7 @@ try {
   await page.waitForFunction(() => document.querySelector(".keyboard-shell").style.opacity === "1");
   await shot("welcome");
   await button("检查环境与权限").click();
+  await page.getByText("可选 · AI 会话与兼容服务",{exact:true}).click();
   await page.locator('[data-check="node"][data-state="outdated"]').waitFor();
   assert.equal(await page.locator("[data-check]").count(), 14);
   await page.waitForTimeout(300);
@@ -445,6 +446,9 @@ try {
   await button("公网 HTTPS").click();
   assert.ok(await page.locator(".cr-start button").isDisabled());
   await page.locator("#cr-origin").fill("https://demo.invalid");
+  assert.equal(await page.evaluate(()=>window.accelerationCalls), undefined);
+  await button("兼容模式").click();
+  await page.locator(".cr-optional summary").click();
   await button("安装直连组件").waitFor();
   assert.deepEqual(await page.evaluate(() => window.accelerationCalls), [false]);
   await button("安装直连组件").click();
@@ -488,6 +492,7 @@ try {
   await button("Codex 远程访问").click();
   await page.locator(".cr-background").waitFor();
   assert.equal(await page.locator("#cr-origin").inputValue(), "https://custom.invalid");
+  await page.locator(".cr-optional summary").click();
   await button("复用已有组件").click();
   await page.locator(".cr-acceleration .cr-ok").waitFor();
   assert.deepEqual(await page.evaluate(() => window.accelerationCalls), [false, true]);

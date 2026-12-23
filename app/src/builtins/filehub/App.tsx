@@ -2,6 +2,8 @@ import { nativeMessage } from "@/nativeMessage";
 import { kindLabel } from "./model";
 import { t as trUi } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { isMacPlatform } from "@/platform/shortcuts";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -9,7 +11,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   Archive, BookmarkPlus, CalendarDays, CircleAlert, Clock, Copy, Files, Folder, FolderOpen,
   GalleryHorizontalEnd, History, Inbox, Layers, LayoutGrid, List, ListFilter, Plus, RefreshCw, Search,
-  PanelRight, Settings, Star, Upload, X, type LucideIcon,
+  MonitorSmartphone, PanelRight, Settings, Star, Upload, X, type LucideIcon,
 } from "lucide-react";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { ThemedIcon } from "@/icons/ThemedIcon";
@@ -215,7 +217,7 @@ export default function App() {
     finally { refresh(); }
   }
   function shortcuts(e: KeyboardEvent) {
-    if (dialog || menu || e.nativeEvent.isComposing || e.defaultPrevented || isSelectPopupTarget(e.target)) return;
+    if (dialog || menu || document.querySelector("dialog[open]") || e.nativeEvent.isComposing || e.defaultPrevented || isSelectPopupTarget(e.target)) return;
     const cmd = e.metaKey || e.ctrlKey;
     const key = e.key.toLowerCase();
     const target = e.target as HTMLElement;
@@ -266,6 +268,10 @@ export default function App() {
       </header>
       <nav>
         {nav("recent")}{nav("used")}{nav("favorite")}{nav("temporary")}{nav("all")}
+        {isMacPlatform() && <Button variant="ghost" onClick={() => void invoke("show_codexremote_window").catch(error)}
+          title={trUi("管理文件、远程桌面和 Codex 权限", "Manage files, desktop and Codex access")}>
+          <MonitorSmartphone size={16} aria-hidden/><span>{trUi("设备与权限", "Device access")}</span>
+        </Button>}
         {!!settings?.collections.length && <h3>{trUi("智能集合", "Smart collections")}</h3>}
         {settings?.collections.map(item => <div key={item.name} className="fh-line">
           <Button variant="ghost" title={item.name} aria-pressed={currentCollection === item} onClick={() => {
@@ -340,7 +346,10 @@ export default function App() {
         </div>
         : <Empty filtered={!!query || !!filterCount || !["all", "recent"].includes(section)}
             reset={() => view("all")} settings={() => setDialog("settings")} add={pick}/>}
-      {ids.length > 0 && <FileActions selected={selected} menu={menu} setMenu={setMenu} act={act} toggle={toggle}
+      {ids.length > 0 && <FileActions selected={selected} runOption={option => {
+        inform({ text: trUi("处理中…", "Working…") });
+        void option.run().then(result => inform({ text: result || trUi("已完成", "Done") })).catch(error);
+      }} menu={menu} setMenu={setMenu} act={act} toggle={toggle}
         archive={() => void add(selected.filter(f => !f.archived).map(f => f.path), "archive", "").catch(error)}
         canAnalyze={!!(settings?.content || settings?.ocr || settings?.ai)}
         details={file => setDialog({ file })} forget={() => setDialog({ forget: ids })}/>}

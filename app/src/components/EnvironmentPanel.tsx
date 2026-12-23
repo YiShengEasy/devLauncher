@@ -86,7 +86,7 @@ export function EnvironmentPanel({ remoteOnly = false, onConfigureRemote }: {
   }
   return <section className="env-panel" aria-label={t("Mac 环境检查", "Mac environment check")}>
     <div className="env-top">
-      <div role="status">{busy ? t("正在检查本机…", "Checking this Mac…") : remoteOnly ? t("手机远程需要 Node.js 和已登录的 Codex", "Phone access requires Node.js and a signed-in Codex account") : t("键盘、搜索和剪贴板可直接使用，其他功能按需配置。", "Keyboard, search and clipboard are ready. Set up other features as needed.")}</div>
+      <div role="status">{busy ? t("正在检查本机…", "Checking this Mac…") : remoteOnly ? t("兼容模式需要 Node.js 和已登录的 Codex", "Compatibility mode requires Node.js and a signed-in Codex account") : t("键盘、搜索和剪贴板可直接使用，其他功能按需配置。", "Keyboard, search and clipboard are ready. Set up other features as needed.")}</div>
       <Button density="compact" disabled={busy} onClick={refresh}><RefreshCw size={13} />{t("重新检测", "Check again")}</Button>
     </div>
     {error && <div role="alert">{error}</div>}
@@ -96,7 +96,13 @@ export function EnvironmentPanel({ remoteOnly = false, onConfigureRemote }: {
       <p>{t("在「隐私与安全性」中按需允许 DevLauncher，返回后会自动复查。若系统提示，请退出并重新打开应用。", "Allow DevLauncher in Privacy & Security as needed. Checks repeat on return. Quit and reopen if prompted.")}</p>
       <h3>{t("手机远程", "Phone access")}{onConfigureRemote && <Button density="compact" variant="ghost" onClick={onConfigureRemote}>{t("配置连接 →", "Configure →")}</Button>}</h3>
     </>}
-    <div className="env-list">{remote.map(row)}</div>
+    {remoteOnly ? <div className="env-list">{remote.map(row)}</div> : <>
+      <p>{t("原生文件互传无需安装其他软件。需要 AI 会话或兼容服务时再检查以下工具。", "Native file transfers need no extra software. Check these tools only for AI chats or compatibility mode.")}</p>
+      <details>
+        <summary>{t("可选 · AI 会话与兼容服务", "Optional · AI chats and compatibility")}</summary>
+        <div className="env-list">{remote.map(row)}</div>
+      </details>
+    </>}
     {!remoteOnly && <>
       <h3>{t("项目开发", "Development")}</h3>
       <div className="env-list">{development.map(row)}</div>

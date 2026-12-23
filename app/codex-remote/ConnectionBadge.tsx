@@ -3,11 +3,14 @@ import { Badge } from "antd";
 import { useConnection } from "./transport";
 
 const routes = {
-  lan: { label: tr("局域网直连", "LAN"), color: "#14855f" },
-  public: { label: tr("公网隧道", "Tunnel"), color: "#1766ed" },
-  preview: { label: tr("本机预览", "Preview"), color: "#69778c" },
-  reconnecting: { label: tr("正在重连", "Reconnecting"), color: "#ba6500" },
-  unknown: { label: tr("在线", "Online"), color: "#14855f" },
+  turn: { label: tr("TURN 中继", "TURN relay"), color: "var(--info)" },
+  p2p: { label: tr("公网直连", "P2P"), color: "var(--success)" },
+  direct: { label: tr("实时通道", "WebRTC"), color: "var(--success)" },
+  lan: { label: tr("局域网直连", "LAN"), color: "var(--success)" },
+  public: { label: tr("公网隧道", "Tunnel"), color: "var(--info)" },
+  preview: { label: tr("本机预览", "Preview"), color: "var(--violet)" },
+  reconnecting: { label: tr("正在重连", "Reconnecting"), color: "var(--orange)" },
+  unknown: { label: tr("在线", "Online"), color: "var(--success)" },
 };
 
 export function ConnectionBadge({ offline, chat }: { offline: boolean; chat?: boolean }) {

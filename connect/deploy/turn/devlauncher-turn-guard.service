@@ -1,0 +1,18 @@
+[Unit]
+Description=Limit DevLauncher TURN egress and monitor aggregate usage
+After=network.target coturn.service
+Wants=coturn.service
+Before=devlauncher-connect.service
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/python3 /opt/devlauncher-connect/config/turn/guard.py start
+ExecStart=/usr/bin/python3 /opt/devlauncher-connect/config/turn/guard.py watch
+ExecStopPost=/usr/bin/touch /run/devlauncher-connect/turn-paused
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,11 @@
 
 Treat the user's latest instruction and explicit scope boundaries as controlling, audit partial prior work after corrections, and verify claims with repository evidence or command output.
 
+## Shared UI Controls
+
+- Follow [the shared control guidelines](docs/desktop-controls.md). Reuse existing controls before introducing new UI. For dropdowns, use Base UI `Select` from `@/components/ui/controls` in desktop React, `codex-remote/MobilePicker.tsx` in phone React, and the shared `openPicker` from `app/src/builtins/remotedesk/viewer/picker.js` in standalone mobile and viewer pages.
+- Keep localized labels, selection feedback, theme support and keyboard focus consistent. Run `npm run check:selects` in `app` when changing controls. The mobile build runs this check automatically.
+
 ## Encoding Rules
 
 - Treat all source, config, and documentation text files in this repository as UTF-8.

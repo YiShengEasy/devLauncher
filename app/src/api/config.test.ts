@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Action, WorkflowDefinition } from "@/types/actions";
 import { DEFAULT_THEME, PET_CUSTOM_ACTION_SLOT_COUNT } from "@/types/actions";
 import { normalizeConfig, toRawConfig } from "./config";
+import { useKeyboardStore } from "@/store/useKeyboardStore";
 
 const clipboardAction: Action = {
   type: "builtin",
@@ -58,6 +59,27 @@ const workflow: WorkflowDefinition = {
 };
 
 describe("config normalization", () => {
+  it("moves shortcut preferences with actions and removes them on unbind", () => {
+    const shortcut = { scope: "app", app: "Editor", modifier: "cmdOption" } as const;
+    const config = normalizeConfig({ pages: [{
+      name: "Tools", keys: { A: clipboardAction, B: jsonAction }, shortcuts: { A: shortcut, C: shortcut },
+    }] });
+    const store = useKeyboardStore.getState();
+    store.setConfig(config);
+    const page = () => toRawConfig(useKeyboardStore.getState().config!).pages[0];
+    expect(config.macCtrlShortcuts).toBe(true);
+    expect(page().shortcuts).toEqual({ A: shortcut });
+    store.swapKeys(0, "A", "B");
+    expect(page().shortcuts).toEqual({ B: shortcut });
+    expect(page().keys.B).toEqual(clipboardAction);
+    store.bindKey(0, "B", jsonAction);
+    expect(page().shortcuts).toEqual({ B: shortcut });
+    store.bindKey(0, "B", null);
+    expect(page()).toEqual({ name: "Tools", keys: { A: jsonAction } });
+    store.bindKey(0, "B", clipboardAction, { scope: "keyboard" });
+    expect(page().shortcuts).toEqual({ B: { scope: "keyboard" } });
+  });
+
   it("defaults old theme configs to minimal icons with key labels", () => {
     const config = normalizeConfig({
       pages: [],
@@ -90,6 +112,25 @@ describe("config normalization", () => {
 
   it("keeps the original keyboard for unknown skins", () => {
     expect(normalizeConfig({ pages: [], theme: { keyboardSkin: "unknown" } }).theme?.keyboardSkin).toBe("original");
+  });
+
+  it("keeps ink and interaction settings across skin changes and toggling the background off", () => {
+    const ink = { keyboardScene: "ink", sceneOpacity: 79, sceneSpeed: 120, sceneInteraction: false };
+    const config = normalizeConfig({ pages: [], theme: { ...ink, keyboardSkin: "silver" } });
+    const reloaded = normalizeConfig(toRawConfig(config));
+    expect(reloaded.theme).toMatchObject({ ...ink, keyboardSkin: "silver" });
+    const off = normalizeConfig(toRawConfig({
+      ...reloaded, theme: { ...reloaded.theme!, keyboardScene: "off", keyboardSkin: "graphite" },
+    }));
+    expect(off.theme).toMatchObject({ ...ink, keyboardScene: "off", keyboardSkin: "graphite" });
+  });
+
+  it("defaults to a static keyboard and bounds scene settings", () => {
+    expect(normalizeConfig({ pages: [] }).theme?.keyboardScene).toBe("off");
+    const theme = { keyboardScene: "unknown", sceneOpacity: -1, sceneSpeed: 999 };
+    expect(normalizeConfig({ pages: [], theme }).theme).toMatchObject({
+      keyboardScene: "off", sceneOpacity: 10, sceneSpeed: 150, sceneInteraction: true,
+    });
   });
 
   it.each([[0, 35], [101, 100], [85.6, 86], [NaN, 88]])("normalizes keycap opacity %s to %s", (value, expected) => {

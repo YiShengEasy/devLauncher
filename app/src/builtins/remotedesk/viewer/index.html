@@ -6,24 +6,30 @@
   <meta name="theme-color" content="#111418">
   <title data-en="Remote Desktop · DevLauncher">远程桌面 · DevLauncher</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/viewer.css">
-  <script type="module" src="/viewer.js"></script>
+  <link rel="stylesheet" href="./viewer.css">
+  <link rel="stylesheet" href="./picker.css">
+  <link rel="modulepreload" href="./controls.js">
+  <link rel="modulepreload" href="./gestures.js">
+  <script type="module" src="./viewer.js"></script>
 </head>
 <body>
   <svg hidden xmlns="http://www.w3.org/2000/svg">
     <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4M8 21h8M7 12l4-4m-4 0h4v4"/></symbol>
+    <symbol id="track" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 15h20m-10 0v5"/></symbol>
+    <symbol id="adjust" viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
     <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="3"/><path d="M5.5 9h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01M5.5 12h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01M8 15h8"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></symbol>
     <symbol id="move" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3m4 4 3 3 3-3m4-10 3 3-3 3"/></symbol>
     <symbol id="zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/></symbol>
     <symbol id="power" viewBox="0 0 24 24"><path d="M7 5a9 9 0 1 0 10 0M12 2v10"/></symbol>
   </svg>
-  <main id="gate">
+  <main id="gate" aria-busy="true">
     <form id="login">
-      <svg class="logo"><use href="#monitor"/></svg>
+      <span class="desktop-signal" aria-hidden="true"><svg><use href="#monitor"/></svg></span>
+      <p id="connection-step" role="status"></p>
       <h1 data-en="Remote Desktop">远程桌面</h1>
       <p id="host"></p>
-      <div id="credentials">
+      <div id="credentials" hidden>
         <label for="pin" data-en="Enter the 6-digit PIN on the shared computer">输入共享电脑上显示的 6 位 PIN</label>
         <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
       </div>
@@ -35,38 +41,66 @@
   </main>
   <main id="desk" hidden>
     <header>
-      <div class="connection"><i></i><b id="status" data-en="Loading">正在获取画面</b><span id="details"></span></div>
-      <select id="quality" aria-label="画面质量" data-en-aria-label="Quality">
-        <option value="auto" data-en="Auto">自动</option><option value="smooth" data-en="Smooth">流畅</option><option value="sharp" data-en="Sharp">高清</option>
-      </select>
+      <button id="devices" type="button" hidden aria-label="我的设备" data-en-aria-label="My devices" aria-haspopup="dialog">
+        <svg aria-hidden="true"><use href="#monitor"/></svg><svg class="caret" aria-hidden="true" viewBox="0 0 12 12"><path d="m2 4 4 4 4-4"/></svg>
+      </button>
+      <button type="button" class="connection" aria-haspopup="dialog" aria-controls="stream-stats" aria-label="查看连接性能" data-en-aria-label="View stream performance"><i></i><b id="status" data-en="Loading">正在获取画面</b><span id="details"></span></button>
+      <button id="video-settings" aria-haspopup="dialog" aria-controls="video-options" hidden>
+        <span id="video-summary"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
+      <button id="quality" class="choice" type="button" value="auto" aria-haspopup="dialog" aria-label="画面质量" data-en-aria-label="Quality"><span></span></button>
+      <button id="preferences" aria-label="手势设置" data-en-aria-label="Gesture settings"><svg><use href="#adjust"/></svg></button>
       <button id="leave" aria-label="断开连接" data-en-aria-label="Disconnect"><svg><use href="#power"/></svg><span data-en="Leave">断开</span></button>
     </header>
-    <div id="stage">
-      <canvas id="screen" tabindex="0" aria-label="远程电脑画面" data-en-aria-label="Remote screen"></canvas>
-      <div id="cursor" hidden></div>
-      <svg id="pointer" hidden viewBox="0 0 22 26" aria-hidden="true"><path d="M2 2L19 15L11 16L6 23Z"/></svg>
-      <div id="loading" data-en="Loading screen…">正在获取画面…</div>
+    <div id="workarea">
+      <div id="stage">
+        <canvas id="screen" tabindex="0" aria-label="远程电脑画面" data-en-aria-label="Remote screen"></canvas>
+        <div id="cursor" hidden></div>
+        <svg id="pointer" hidden viewBox="0 0 22 26" aria-hidden="true"><path d="M2 2L19 15L11 16L6 23Z"/></svg>
+        <div id="loading" role="status">
+          <span class="desktop-signal" aria-hidden="true"><svg><use href="#monitor"/></svg></span>
+          <span data-en="Loading screen…">正在获取画面…</span>
+        </div>
+      </div>
+      <div id="splitter" role="separator" tabindex="0" aria-controls="stage" aria-orientation="horizontal"
+        aria-label="拖动调整桌面和触控板大小，双击复位" data-en-aria-label="Resize desktop and trackpad, double-tap to reset"
+        aria-valuemin="30" aria-valuemax="72" aria-valuenow="46"></div>
+      <section id="pad" aria-label="触控板" data-en-aria-label="Trackpad">
+        <div id="surface">
+          <svg class="pad-icon" aria-hidden="true" viewBox="0 0 60 40">
+            <path d="m8 14-5 5 5 5m44-10 5 5-5 5"/>
+            <path d="M25 20V7a3 3 0 0 1 6 0v11-8a3 3 0 1 1 6 0v10-5a3 3 0 0 1 6 0v10c0 7-4 11-11 11h-2c-4 0-6-1-9-5l-6-8c-2-3 1-6 4-4l6 5v-4Z"/>
+          </svg>
+          <span id="pad-label" data-en="Trackpad">触控板</span>
+          <small data-en="Swipe to move · Tap to click · Scroll with two fingers">滑动移动 · 轻点单击 · 双指滚动</small>
+          <small class="pad-extra" data-en="Two-finger tap to right-click · Hold three fingers to drag">双指轻点右键 · 三指按住拖拽</small>
+          <small id="feedback" role="status"></small>
+        </div>
+        <div class="pad-buttons">
+          <button data-button="0"><svg viewBox="0 0 20 24" aria-hidden="true"><rect x="3" y="2" width="14" height="20" rx="7"/><path d="M3 10h14M10 2v8"/><path fill="currentColor" d="M4 9a6 6 0 0 1 5-6v6z"/></svg><span data-en="Left">左键</span></button>
+          <button data-button="2"><svg viewBox="0 0 20 24" aria-hidden="true"><rect x="3" y="2" width="14" height="20" rx="7"/><path d="M3 10h14M10 2v8"/><path fill="currentColor" d="M16 9a6 6 0 0 0-5-6v6z"/></svg><span data-en="Right">右键</span></button>
+        </div>
+      </section>
     </div>
-    <section id="pad" aria-label="触控板" data-en-aria-label="Trackpad">
-      <div id="surface">
-        <span data-en="Trackpad">触控板</span>
-        <small data-en="Swipe to move · Tap to click · Two fingers to scroll">滑动移动鼠标 · 轻点单击 · 双指滚屏</small>
-      </div>
-      <div class="pad-buttons">
-        <button data-button="0" data-en="Left">左键</button>
-        <button data-button="2" data-en="Right">右键</button>
-      </div>
-    </section>
     <footer>
       <div id="tip"></div>
       <section id="panel" hidden>
+        <div id="modifiers">
+          <button data-mod="Meta" aria-pressed="false">⌘</button><button data-mod="Alt" aria-pressed="false">⌥</button>
+          <button data-mod="Control" aria-pressed="false">⌃</button><button data-mod="Shift" aria-pressed="false">⇧</button>
+          <button id="live" aria-pressed="false" data-en="Live typing">实时输入</button>
+        </div>
         <div id="shortcuts">
-          <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
-          <button data-key="Backspace" data-en="Backspace">退格</button><button data-key="Enter" data-en="Enter">回车</button>
-          <button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button>
-          <button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button>
-          <button data-combo="a" data-en="Select all">全选</button><button data-combo="c" data-en="Copy">复制</button>
-          <button data-combo="v" data-en="Paste">粘贴</button><button data-combo="z" data-en="Undo">撤销</button>
+          <div id="shortcut-strip">
+            <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
+            <button data-key="Enter" data-en="Enter">回车</button>
+            <button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button>
+            <button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button>
+            <button data-combo="a" data-en="Select all">全选</button><button data-combo="c" data-en="Copy">复制</button>
+            <button data-combo="v" data-en="Paste">粘贴</button><button data-combo="z" data-en="Undo">撤销</button>
+          </div>
+          <button data-key="Backspace" data-en="Backspace" aria-label="退格，删除光标前的字符" data-en-aria-label="Backspace, delete before cursor">退格</button>
+          <button data-key="Delete" data-en="Delete" aria-label="删除，删除光标后的字符" data-en-aria-label="Delete, delete after cursor">删除</button>
         </div>
         <form id="typing">
           <input aria-label="远程输入" data-en-aria-label="Remote input" id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入文字或粘贴后发送" data-en-placeholder="Type or paste" maxlength="8000">
@@ -74,13 +108,88 @@
         </form>
       </section>
       <nav>
+        <button id="pad-mode" aria-pressed="false"><svg><use href="#track"/></svg><span data-en="Pad only">纯触控板</span></button>
         <button id="keyboard" aria-pressed="false"><svg><use href="#keys"/></svg><span data-en="Keys">键盘</span></button>
         <button id="drag" aria-pressed="false"><svg><use href="#move"/></svg><span data-en="Drag">拖拽</span></button>
         <button id="scale"><svg><use href="#zoom"/></svg><span data-en="Zoom">放大</span></button>
         <button id="full" aria-pressed="false"><svg><use href="#expand"/></svg><span data-en="Full">全屏</span></button>
       </nav>
     </footer>
-    <button id="restore" hidden aria-label="退出全屏" data-en-aria-label="Exit fullscreen"><svg><use href="#expand"/></svg></button>
+    <dialog id="stream-stats" aria-labelledby="stats-title">
+      <form method="dialog">
+        <h2 id="stats-title" data-en="Stream performance">连接性能</h2>
+        <button class="primary" data-en="Done">完成</button>
+      </form>
+      <dl>
+        <dt data-en="Connection">连接方式</dt><dd id="stat-route"></dd>
+        <dt data-en="Channels">传输通道</dt><dd id="stat-streams"></dd>
+        <dt data-en="Open to first draw">打开至首帧绘制</dt><dd id="stat-first">—</dd>
+        <dt data-en="Initial route">首帧线路</dt><dd id="stat-first-route">—</dd>
+        <dt data-en="First packet assembled to draw">首帧组装后至绘制</dt><dd id="stat-first-draw">—</dd>
+        <dt data-en="Keyframe requests">关键帧请求次数</dt><dd id="stat-refresh"></dd>
+        <dt data-en="Round trip">连接往返</dt><dd id="stat-rtt"></dd>
+        <dt data-en="Capture + encode">采集与编码</dt><dd id="stat-capture"></dd>
+        <dt data-en="Viewer queue">手机排队</dt><dd id="stat-queue"></dd>
+        <dt data-en="Decode + draw">解码与绘制</dt><dd id="stat-draw"></dd>
+        <dt data-en="Frame ACK round trip">画面确认往返</dt><dd id="stat-ack"></dd>
+        <dt data-en="In flight / limit">在途帧 / 上限</dt><dd id="stat-window"></dd>
+        <dt data-en="Encoder target">编码目标码率</dt><dd id="stat-target"></dd>
+        <dt data-en="Received video">实收画面</dt><dd id="stat-rate"></dd>
+      </dl>
+      <p data-en="Updated every 3 seconds. Frame ACK includes transfer, queueing, decoding, drawing and the return trip. Times overlap. A dash means no sample.">每 3 秒更新。画面确认往返包含传输、排队、解码、绘制和回传，各项时间有重叠。无采样时显示横线。</p>
+    </dialog>
+    <dialog id="video-options" aria-labelledby="video-title">
+      <form method="dialog">
+        <h2 id="video-title" data-en="Video quality">画面质量</h2>
+        <button class="primary" data-en="Done">完成</button>
+      </form>
+      <div class="video-presets">
+        <button data-preset="smooth" data-edge="1280" data-fps="30"><span data-en="Smooth">流畅优先</span><small>720p · 30</small></button>
+        <button data-preset="office" data-edge="2560" data-fps="30"><span data-en="Office">高清办公</span><small>2K · 30</small></button>
+        <button data-preset="ultra" data-edge="2560" data-fps="60"><span data-en="Ultra">极致流畅</span><small>2K · 60</small></button>
+      </div>
+      <div class="video-fields">
+        <button id="video-edge" type="button" value="0" class="choice" aria-haspopup="dialog">
+          <small data-en="Resolution">分辨率</small><span></span>
+        </button>
+        <button id="video-fps" type="button" value="0" class="choice" aria-haspopup="dialog">
+          <small data-en="Frame rate">帧率</small><span></span>
+        </button>
+      </div>
+      <p data-en="Changes apply immediately. Actual quality depends on the display and network.">选择后立即生效，实际画质和帧率取决于屏幕与网络。</p>
+      <p id="video-warning" role="status" hidden></p>
+      <button id="video-reset" data-en="Reset to auto">恢复自动</button>
+    </dialog>
+    <dialog id="options" aria-labelledby="options-title">
+      <form method="dialog">
+        <h2 id="options-title" data-en="Trackpad">触控板</h2>
+        <button class="primary" data-en="Done">完成</button>
+      </form>
+      <label for="sensitivity"><span data-en="Tracking speed">跟踪速度</span><output id="speed"></output></label>
+      <input id="sensitivity" type="range" min="50" max="200" step="10" value="100">
+      <label id="haptics"><span data-en="Haptic feedback">触觉反馈</span><input type="checkbox" id="vibrate" checked></label>
+      <dl>
+        <dt data-en="One finger">单指</dt><dd data-en="Move · Tap to click">滑动移动 · 轻点单击</dd>
+        <dt data-en="Two fingers">双指</dt><dd data-en="Tap to right-click · Scroll">轻点右键 · 滑动滚屏</dd>
+        <dt data-en="Pinch">双指捏合</dt><dd data-en="Zoom in the active app">缩放当前应用内容</dd>
+        <dt data-en="Quick swipe ↔">双指快扫 ↔</dt><dd data-en="Back / Forward">后退 / 前进</dd>
+        <dt data-en="Hold three">三指按住</dt><dd data-en="Drag after a short hold">稍停后滑动拖拽</dd>
+        <dt data-en="Three ↑ ↓">三指 ↑ ↓</dt><dd data-en="Mission Control / App windows">调度中心 / 应用窗口</dd>
+        <dt data-en="Three ← →">三指 ← →</dt><dd data-en="Switch desktops">切换桌面空间</dd>
+        <dt data-en="Spread four">四指张开</dt><dd data-en="Show desktop">显示桌面</dd>
+      </dl>
+      <p data-en="Gestures use app and system shortcuts. Some may be reserved by your phone.">手势使用应用和系统快捷键，部分手势可能被手机系统拦截。</p>
+    </dialog>
+    <div id="float-tools" hidden>
+      <button id="tools-toggle" type="button" aria-expanded="false" aria-label="桌面工具" data-en-aria-label="Desktop tools" aria-controls="floating-actions"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+      <div id="floating-actions" hidden>
+        <button data-control="keyboard" aria-label="键盘" data-en-aria-label="Keyboard"><svg><use href="#keys"/></svg></button>
+        <button data-control="scale" aria-label="缩放" data-en-aria-label="Zoom"><svg><use href="#zoom"/></svg></button>
+        <button data-control="drag" aria-label="拖拽" data-en-aria-label="Drag"><svg><use href="#move"/></svg></button>
+        <button data-control="pad-mode" aria-label="切换触控板" data-en-aria-label="Toggle trackpad"><svg><use href="#track"/></svg></button>
+      </div>
+      <button id="restore" hidden aria-label="退出全屏" data-en-aria-label="Exit fullscreen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3m0 18v-6h6m-18 0h6v6"/></svg></button>
+    </div>
   </main>
 </body>
 </html>

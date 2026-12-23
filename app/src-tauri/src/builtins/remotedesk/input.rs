@@ -11,6 +11,25 @@ pub(super) struct Bounds {
 }
 
 impl Bounds {
+    fn offset(
+        self,
+        origin: (i32, i32),
+        dx: f64,
+        dy: f64,
+        remainder: &mut (f64, f64),
+    ) -> (i32, i32) {
+        // A slow stroke can produce less than one point per packet.
+        let axis = |at: i32, delta: f64, size: u32, rest: &mut f64| {
+            let points = delta.clamp(-1., 1.) * f64::from(size) + *rest;
+            *rest = points - points.round();
+            at.saturating_add(points.round() as i32)
+        };
+        (
+            axis(origin.0, dx, self.width, &mut remainder.0),
+            axis(origin.1, dy, self.height, &mut remainder.1),
+        )
+    }
+
     // The browser sends positions relative to the displayed image. On Retina
     // displays these bounds are in points, independent of the JPEG resolution.
     fn point(self, x: f64, y: f64) -> (i32, i32) {
@@ -42,6 +61,13 @@ pub(super) fn check_access() -> Result<(), String> {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub(super) enum Input {
+    Pad {
+        action: PadAction,
+        dx: f64,
+        dy: f64,
+        #[serde(deserialize_with = "pad_button")]
+        button: Button,
+    },
     MouseMove {
         x: f64,
         y: f64,
@@ -78,7 +104,75 @@ pub(super) enum Input {
         #[serde(deserialize_with = "short_text")]
         text: String,
     },
+    #[cfg(target_os = "macos")]
+    Gesture {
+        name: Gesture,
+    },
     Release,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum PadAction {
+    Move,
+    Down,
+    Up,
+    Wheel,
+}
+
+fn pad_button<'de, D: Deserializer<'de>>(de: D) -> Result<Button, D::Error> {
+    match mouse_button(de)? {
+        Button::Left => Ok(Button::Left),
+        Button::Right => Ok(Button::Right),
+        _ => Err(serde::de::Error::custom("触控板按键无效")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Gesture {
+    Back,
+    Forward,
+    ZoomIn,
+    ZoomOut,
+    Mission,
+    Windows,
+    Left,
+    Right,
+    Desktop,
+}
+
+#[cfg(target_os = "macos")]
+impl Gesture {
+    fn shortcut(self) -> (Option<Key>, Key) {
+        use core_graphics::event::KeyCode;
+        use Key::*;
+        match self {
+            Self::Back => (Some(Meta), Other(KeyCode::ANSI_LEFT_BRACKET.into())),
+            Self::Forward => (Some(Meta), Other(KeyCode::ANSI_RIGHT_BRACKET.into())),
+            Self::ZoomIn => (Some(Meta), Other(KeyCode::ANSI_EQUAL.into())),
+            Self::ZoomOut => (Some(Meta), Other(KeyCode::ANSI_MINUS.into())),
+            Self::Mission => (Some(Control), UpArrow),
+            Self::Windows => (Some(Control), DownArrow),
+            Self::Left => (Some(Control), LeftArrow),
+            Self::Right => (Some(Control), RightArrow),
+            Self::Desktop => (None, F11),
+        }
+    }
+
+    fn send(self, mut emit: impl FnMut(Key, Direction) -> InputResult<()>) -> InputResult<()> {
+        let (modifier, key) = self.shortcut();
+        if let Some(modifier) = modifier {
+            emit(modifier, Direction::Press)?;
+        }
+        // Release in reverse order even when posting the main key failed.
+        let result = emit(key, Direction::Press).and(emit(key, Direction::Release));
+        match modifier {
+            Some(modifier) => result.and(emit(modifier, Direction::Release)),
+            None => result,
+        }
+    }
 }
 
 fn mouse_button<'de, D: Deserializer<'de>>(de: D) -> Result<Button, D::Error> {
@@ -112,6 +206,8 @@ pub(super) struct Controller {
     keys: Vec<(String, Key)>,
     buttons: Vec<Button>,
     position: (i32, i32),
+    pad_remainder: (f64, f64),
+    pad_moved: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]
     source: core_graphics::event_source::CGEventSource,
     #[cfg(target_os = "macos")]
@@ -138,6 +234,8 @@ impl Controller {
             keys: Vec::new(),
             buttons: Vec::new(),
             position: (bounds.x, bounds.y),
+            pad_remainder: (0., 0.),
+            pad_moved: None,
             #[cfg(target_os = "macos")]
             source,
             #[cfg(target_os = "macos")]
@@ -152,20 +250,55 @@ impl Controller {
 
     fn send(&mut self, input: Input) -> InputResult<()> {
         match input {
+            Input::Pad {
+                action,
+                dx,
+                dy,
+                button,
+            } => {
+                if matches!(action, PadAction::Wheel) {
+                    return self.scroll(dx as i32, dy as i32);
+                }
+                // Read the system position at the start of a stroke. Recently
+                // posted events may still be in the OS queue during a burst.
+                let origin = if self
+                    .pad_moved
+                    .is_some_and(|time| time.elapsed() < std::time::Duration::from_millis(80))
+                {
+                    self.position
+                } else {
+                    self.pad_remainder = (0., 0.);
+                    self.cursor()?
+                };
+                let (position, change) = match action {
+                    PadAction::Move => (
+                        self.bounds.offset(origin, dx, dy, &mut self.pad_remainder),
+                        None,
+                    ),
+                    PadAction::Down => (origin, Some((button, true))),
+                    PadAction::Up => (origin, Some((button, false))),
+                    PadAction::Wheel => unreachable!(),
+                };
+                self.pad_moved = Some(std::time::Instant::now());
+                self.pointer_at(position, change)
+            }
             Input::MouseMove { x, y } => self.pointer(x, y, None),
             Input::MouseDown { x, y, button } => self.pointer(x, y, Some((button, true))),
             Input::MouseUp { x, y, button } => self.pointer(x, y, Some((button, false))),
             Input::Wheel { x, y, dx, dy } => {
                 self.pointer(x, y, None)?;
-                for (steps, axis) in [(dx, Axis::Horizontal), (dy, Axis::Vertical)] {
-                    if steps != 0 {
-                        self.enigo.scroll(steps.clamp(-12, 12), axis)?;
-                    }
-                }
-                Ok(())
+                self.scroll(dx, dy)
             }
             Input::KeyDown { key, code } => self.key(key, code, true),
             Input::KeyUp { key, code } => self.key(key, code, false),
+            #[cfg(target_os = "macos")]
+            Input::Gesture { name } => {
+                // Don't turn a gesture into another shortcut or interrupt a drag.
+                if !self.keys.is_empty() || !self.buttons.is_empty() {
+                    return Ok(());
+                }
+                name.send(|key, direction| self.enigo.key(key, direction))
+            }
             Input::Text { text } => {
                 // Enigo's Windows text path stops at the first tab or newline.
                 for (chunk, separator) in text_parts(&text.replace("\r\n", "\n")) {
@@ -203,11 +336,44 @@ impl Controller {
         Ok(())
     }
 
+    fn scroll(&mut self, dx: i32, dy: i32) -> InputResult<()> {
+        for (steps, axis) in [(dx, Axis::Horizontal), (dy, Axis::Vertical)] {
+            if steps != 0 {
+                self.enigo.scroll(steps.clamp(-12, 12), axis)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn cursor(&self) -> InputResult<(i32, i32)> {
+        // Use the same global points as post_pointer, including Retina and
+        // secondary displays with negative coordinates.
+        let event = core_graphics::event::CGEvent::new(self.source.clone())
+            .map_err(|_| enigo::InputError::Simulate("cursor location"))?;
+        let point = event.location();
+        Ok((point.x.round() as i32, point.y.round() as i32))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn cursor(&self) -> InputResult<(i32, i32)> {
+        self.enigo.location()
+    }
+
     fn pointer(&mut self, x: f64, y: f64, change: Option<(Button, bool)>) -> InputResult<()> {
+        self.pad_moved = None;
+        self.pointer_at(self.bounds.point(x, y), change)
+    }
+
+    fn pointer_at(
+        &mut self,
+        position: (i32, i32),
+        change: Option<(Button, bool)>,
+    ) -> InputResult<()> {
         if change.is_some_and(|(button, down)| self.buttons.contains(&button) == down) {
             return Ok(());
         }
-        self.position = self.bounds.point(x, y);
+        self.position = position;
         self.post_pointer(change)?;
         if let Some((button, down)) = change {
             if down {
@@ -307,6 +473,7 @@ impl Controller {
     }
 
     fn release(&mut self) -> InputResult<()> {
+        self.pad_moved = None;
         // Attempt every release even if an earlier OS call failed.
         let mut result = Ok(());
         while let Some(button) = self.buttons.pop() {
@@ -420,6 +587,83 @@ fn remote_key_from_event(key: &str, code: &str) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pad_moves_from_cursor_in_logical_points() {
+        let bounds = Bounds {
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 500,
+        };
+        let mut residual = (0., 0.);
+        let mut p = (-600, 120);
+        for _ in 0..4 {
+            p = bounds.offset(p, 0.00025, -0.001, &mut residual);
+        }
+        assert_eq!(p, (-599, 118));
+        let parse = |action: &str, button: u8| {
+            serde_json::from_value::<Input>(
+                serde_json::json!({"type":"pad","action":action,"dx":0,"dy":0,"button":button}),
+            )
+        };
+        for action in ["move", "down", "up", "wheel"] {
+            assert!(parse(action, 0).is_ok());
+            assert!(parse(action, 2).is_ok());
+            assert!(parse(action, 1).is_err());
+        }
+        assert!(parse("key", 0).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn trackpad_shortcuts_are_fixed() {
+        let parse = |name: &str| {
+            serde_json::from_value::<Input>(serde_json::json!({"type":"gesture","name":name}))
+        };
+        for (name, modifier, key) in [
+            ("back", Some(Key::Meta), Key::Other(33)),
+            ("forward", Some(Key::Meta), Key::Other(30)),
+            ("zoomIn", Some(Key::Meta), Key::Other(24)),
+            ("zoomOut", Some(Key::Meta), Key::Other(27)),
+            ("mission", Some(Key::Control), Key::UpArrow),
+            ("windows", Some(Key::Control), Key::DownArrow),
+            ("left", Some(Key::Control), Key::LeftArrow),
+            ("right", Some(Key::Control), Key::RightArrow),
+            ("desktop", None, Key::F11),
+        ] {
+            let Input::Gesture { name } = parse(name).unwrap() else {
+                panic!()
+            };
+            assert_eq!(name.shortcut(), (modifier, key));
+        }
+        assert!(parse("Meta+q").is_err());
+        assert!(parse("zoom").is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn failed_gesture_still_releases_keys() {
+        use Direction::{Press, Release};
+        let mut sent = Vec::new();
+        let result = Gesture::Mission.send(|key, direction| {
+            sent.push((key, direction));
+            if key == Key::UpArrow {
+                return Err(enigo::InputError::Simulate("mock error"));
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            sent,
+            [
+                (Key::Control, Press),
+                (Key::UpArrow, Press),
+                (Key::UpArrow, Release),
+                (Key::Control, Release),
+            ]
+        );
+    }
 
     #[test]
     fn pointer_clamps_to_logical_screen_and_preserves_offset() {

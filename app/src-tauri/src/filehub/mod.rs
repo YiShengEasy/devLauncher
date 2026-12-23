@@ -1,5 +1,6 @@
 mod analysis;
 mod drag;
+pub(crate) mod island;
 mod preview;
 mod query;
 mod search;
@@ -140,6 +141,7 @@ pub fn generated(app: &AppHandle, path: &str, source: &str) {
 }
 fn changed(app: &AppHandle) {
     let _ = app.emit_to("filehub", "hub-changed", ());
+    let _ = app.emit_to("island", "hub-changed", ());
 }
 async fn run<T: Send + 'static>(
     window: &WebviewWindow,
@@ -260,8 +262,18 @@ pub async fn hub_scan(window: WebviewWindow) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn hub_update(window: WebviewWindow, id: i64, patch: store::Patch) -> Result<(), String> {
-    run(&window, &["filehub"], move |h, db| {
+    let from_island = window.label() == "island";
+    let from_search = window.label() == "search";
+    run(&window, &["filehub", "island", "search"], move |h, db| {
         let _lock = h.writes.lock().unwrap();
+        if from_island || from_search {
+            if !patch.favorite_only() {
+                return Err("Only favorite updates are allowed".into());
+            }
+            if from_island {
+                island::check(&store::get(&db, id)?)?;
+            }
+        }
         store::update(&db, id, patch)
     })
     .await?;
@@ -550,8 +562,12 @@ pub async fn hub_action(
     {
         return Err("此操作需要在文件库执行".into());
     }
+    let from_island = window.label() == "island";
+    if from_island && (ids.len() != 1 || !matches!(action.as_str(), "copy" | "preview" | "drag")) {
+        return Err("Unsupported island action".into());
+    }
     let owner = window.clone();
-    let result = run(&window, &["filehub", "search"], move |h, db| {
+    let result = run(&window, &["filehub", "search", "island"], move |h, db| {
         if action == "forget" || action == "analyze" {
             let _lock = h.writes.lock().unwrap();
             let tx = db.unchecked_transaction()?;
@@ -571,7 +587,11 @@ pub async fn hub_action(
         }
         let mut paths = vec![];
         for &id in &ids {
-            paths.push(store::display(&store::checked(&store::get(&db, id)?)?)?);
+            let file = store::get(&db, id)?;
+            if from_island {
+                island::check(&file)?;
+            }
+            paths.push(store::display(&store::checked(&file)?)?);
         }
         native_action(&owner, &action, paths)?;
         let _lock = h.writes.lock().unwrap();
@@ -596,7 +616,11 @@ pub async fn hub_thumbnail(window: WebviewWindow, id: i64) -> Result<String, Str
     // for the selected file so that it does not wait behind the whole grid.
     static GRID: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _permit = GRID.acquire().await.map_err(|e| e.to_string())?;
-    run(&window, &["filehub"], move |h, db| {
+    let from_island = window.label() == "island";
+    run(&window, &["filehub", "island"], move |h, db| {
+        if from_island {
+            island::check(&store::get(&db, id)?)?;
+        }
         Ok(preview::load(&h, &db, id, preview::Size::Grid)?.image)
     })
     .await
@@ -611,3 +635,44 @@ pub async fn hub_preview(window: WebviewWindow, id: i64) -> Result<Preview, Stri
     })
     .await
 }
+
+pub(crate) async fn action_file(
+    window: &WebviewWindow,
+    id: i64,
+) -> Result<std::path::PathBuf, String> {
+    action_files(window, vec![id])
+        .await?
+        .pop()
+        .ok_or_else(|| "Missing file".into())
+}
+
+pub(crate) async fn action_files(
+    window: &WebviewWindow,
+    ids: Vec<i64>,
+) -> Result<Vec<PathBuf>, String> {
+    let from_island = window.label() == "island";
+    if ids.is_empty() || ids.len() > 100 || (ids.len() > 1 && window.label() != "filehub") {
+        return Err("Invalid file selection".into());
+    }
+    run(window, &["search", "filehub", "island"], move |_, db| {
+        let mut seen = std::collections::HashSet::new();
+        ids.into_iter()
+            .map(|id| {
+                if !seen.insert(id) {
+                    return Err("Duplicate file".into());
+                }
+                let file = store::get(&db, id)?;
+                if file.sensitive || file.missing {
+                    return Err("File unavailable for this action".into());
+                }
+                if from_island {
+                    island::check(&file)?;
+                }
+                store::checked(&file)
+            })
+            .collect()
+    })
+    .await
+}
+
+pub(crate) use action_file as phone_file;

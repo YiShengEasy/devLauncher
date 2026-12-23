@@ -1,3 +1,4 @@
+import "./report.css";
 import { nativeMessage } from "@/nativeMessage";
 import { locale, t as trUi } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import {
 const DRAFT_KEY = "screenshotai_annotation_draft";
 
 const panelStyle: CSSProperties = {
+  minWidth: 0,
   border: "1px solid var(--dl-border)",
   borderRadius: 10,
   background: "var(--dl-panel)",
@@ -54,13 +56,14 @@ const mutedStyle: CSSProperties = {
 const toolbarStyle: CSSProperties = {
   display: "flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: 8,
   minHeight: 30,
 };
 
 function SectionHeader({ title, meta, action }: { title: string; meta?: string; action?: ReactNode }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, minHeight: 30 }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, minHeight: 30 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
         <div style={titleStyle}>{title}</div>
         {meta && <div style={mutedStyle}>{meta}</div>}
@@ -209,7 +212,7 @@ export function ScreenshotAiApp() {
   useGsapContext(screenshotListRef, () => {
     if (!screenshotListRef.current) return;
     animateListEnter(Array.from(screenshotListRef.current.children), reducedMotion);
-  }, [items.length, selectedId, reducedMotion]);
+  }, [items.length, reducedMotion]);
 
   useGsapContext(annotationListRef, () => {
     if (!annotationListRef.current) return;
@@ -425,13 +428,13 @@ export function ScreenshotAiApp() {
         />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "228px minmax(430px, 1fr) 360px", gridTemplateRows: "minmax(260px, 1fr) minmax(220px, 36vh)", gap: 12, padding: 12, overflow: "auto" }}>
-        <section style={{ ...panelStyle, gridRow: "1 / span 2", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div className="report-layout">
+        <section style={{ ...panelStyle, gridArea: "history", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ padding: "10px 10px 8px", borderBottom: "1px solid var(--dl-border)" }}>
             <SectionHeader
               title={trUi("截图列表", "Screenshots")}
               meta={selected ? `${selectedIndex}/${items.length}` : undefined}
-              action={<Button onClick={clearItems} disabled={items.length === 0} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
+              action={items.length > 0 && <Button onClick={clearItems} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
             />
           </div>
           <div className="motion-scroll-area" style={{ flex: 1, minHeight: 0, padding: 8 }}>
@@ -485,12 +488,12 @@ export function ScreenshotAiApp() {
           </div>
         </section>
 
-        <section style={{ ...panelStyle, gridColumn: 2, gridRow: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <section style={{ ...panelStyle, gridArea: "preview", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid var(--dl-border)" }}>
               <SectionHeader
                 title={trUi("截图预览", "Screenshot preview")}
                 meta={selected ? trUi(`${selected.width} x ${selected.height} · ${visibleAnnotations.length} 个编号`, `${selected.width} x ${selected.height} · ${visibleAnnotations.length} markers`) : undefined}
-                action={
+                action={selected &&
                   <>
                     <span style={mutedStyle}>{zoom}%</span>
                     <Input aria-label={trUi("缩放截图", "Zoom")} type="range" min={50} max={220} step={10} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} style={{ width: 104 }} />
@@ -511,16 +514,21 @@ export function ScreenshotAiApp() {
                     style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }} />
                 </div>
               ) : (
-                <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--dl-muted)", fontSize: 12 }}>{trUi("暂无截图", "No screenshots")}</div>
+                <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
+                  <Button variant="primary" onClick={() => {
+                    setEditorError("");
+                    void invoke("show_screenshot_window").catch(e => setEditorError(nativeMessage(e)));
+                  }}>{trUi("截取屏幕", "Take screenshot")}</Button>
+                </div>
               )}
             </div>
-            <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid var(--dl-border)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "var(--dl-surface)" }}>
+            {selected && <div style={{ minHeight: 46, padding: "8px 12px", borderTop: "1px solid var(--dl-border)", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, background: "var(--dl-surface)" }}>
               <Button onClick={copyAnnotatedImage} disabled={!selected} density="compact">{copied === "image" ? trUi("已组合", "Combined") : trUi("组合标注", "Combine notes")}</Button>
               <Button onClick={recognizeSelectedScreenshotText} disabled={!selected || recognizingText} density="compact">{recognizingText ? trUi("识别中", "Reading") : trUi("识别截图文字", "Extract text")}</Button>
-            </div>
+            </div>}
         </section>
 
-        <section style={{ gridColumn: 2, gridRow: 2, display: "grid", gridTemplateColumns: "minmax(214px, 0.9fr) minmax(280px, 1.1fr)", gap: 12, minHeight: 0, overflow: "auto" }}>
+        <section className="report-notes">
           <div style={{ ...panelStyle, padding: 12, display: "flex", flexDirection: "column", gap: 9, overflow: "auto" }}>
             <SectionHeader title={trUi("问题上下文", "Context")} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
@@ -535,7 +543,7 @@ export function ScreenshotAiApp() {
             <SectionHeader
               title={trUi("编号备注", "Notes")}
               meta={trUi(`${annotations.length} 条`, `${annotations.length} notes`)}
-              action={<Button onClick={() => setAnnotationsAndPersist([])} disabled={annotations.length === 0} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
+              action={annotations.length > 0 && <Button onClick={() => setAnnotationsAndPersist([])} density="compact" variant="danger">{trUi("清空", "Clear")}</Button>}
             />
             <div ref={annotationListRef} className="motion-list motion-scroll-area" style={{ display: "flex", flexDirection: "column", gap: 7, paddingRight: 2 }}>
               {annotations.length === 0 && <div style={{ ...mutedStyle, padding: "6px 2px" }}>{trUi("暂无编号", "No markers")}</div>}
@@ -560,13 +568,13 @@ export function ScreenshotAiApp() {
           </div>
         </section>
 
-        <section style={{ ...panelStyle, gridColumn: 3, gridRow: "1 / span 2", padding: 12, minHeight: 0, display: "flex", flexDirection: "column", gap: 9, overflow: "hidden" }}>
+        <section style={{ ...panelStyle, gridArea: "prompt", padding: 12, minHeight: 0, display: "flex", flexDirection: "column", gap: 9, overflow: "hidden" }}>
           <SectionHeader
             title="AI Prompt"
             meta={trUi(`${prompt.length} 字符`, `${prompt.length} chars`)}
             action={<Button onClick={copyPrompt} variant="primary" density="compact">{copied === "prompt" ? trUi("已复制", "Copied") : trUi("复制 Prompt", "Copy prompt")}</Button>}
           />
-          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", borderRadius: 8, background: "var(--dl-input-bg)", border: "1px solid var(--dl-border)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "var(--dl-text)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
+          <pre className="motion-scroll-area" style={{ flex: 1, minHeight: 0, margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", borderRadius: 8, background: "var(--dl-input-bg)", border: "1px solid var(--dl-border)", padding: 12, fontSize: 12, lineHeight: 1.6, color: "var(--dl-text)", fontFamily: "var(--dl-mono)" }}>{prompt}</pre>
           {status && <div style={{ ...mutedStyle, color: "var(--dl-muted)" }}>{status}</div>}
         </section>
       </div>

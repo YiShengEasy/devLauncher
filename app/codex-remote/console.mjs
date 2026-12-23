@@ -5,10 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { chmodSync, existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs'
+import { appendFileSync, renameSync, chmodSync, existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writePairPage } from './pair-page.mjs'
+import { portalEnabled } from './server/entry.mjs'
 import { FrpSupervisor } from './frp-supervisor.mjs'
 import { channel, control, dir, ensurePrivateDir, getStatus, origin, page, pairingMode, port, replacePrivate } from './local-control.mjs'
 
@@ -46,7 +47,7 @@ async function run() {
       const timer = setTimeout(() => {
         jobs.delete(controlId)
         reject(Error('本机服务响应超时'))
-      }, input.action === 'workspace' ? 60000 : 6000)
+      }, input.action === 'workspace' ? 60000 : input.action === 'connect' ? 11500 : 6000)
       jobs.set(controlId, { resolve, reject, timer })
       service.stdin.write(JSON.stringify({ ...input, controlId }) + '\n')
     })
@@ -57,7 +58,7 @@ async function run() {
     if (!ready || stopping) throw Error('服务尚未就绪')
     if (cmd.action === 'status') {
       await request({ action: 'status' })
-      return { instance, url: state.url, mode: state.mode, projects: state.projects.length, devices: state.devices,
+      return { instance, url: state.url, portalOrigin: state.portalOrigin, mode: state.mode, projects: state.projects.length, devices: state.devices,
         background, frp: proxy.status, activeTasks: state.activeTasks, pairing: !!state.pair,
         guestSupported: state.guestSupported === true, guestPairing: !!state.guestPair,
         filesSupported: state.filesSupported === true,
@@ -66,11 +67,22 @@ async function run() {
     if (cmd.action === 'desktop') {
       const p = cmd.request
       switch (p?.action) {
+        case 'connect': {
+          if (!state.connect) throw Error('请先更新后台服务')
+          const { operation, name, code, id, on, purpose } = p
+          const result = await request({ action: 'connect', operation, name, code, id, on, purpose })
+          return { ...snapshot(), ...(operation === 'routeOpen' ? { routeHandoff: result } :
+            operation === 'invite' ? { connectInvite: result } : {}) }
+        }
         case 'workspace':
           if (!state.workspaceSupported) throw Error('请先更新后台服务')
           return request({ action: 'workspace', path: p.path, body: p.body })
         case 'status': break
         case 'refresh': await request({ action: 'status' }); break
+        case 'pairAnytime':
+          if (!background || !state.anytimePairSupported) throw Error('请先更新兼容后台')
+          await request({ action: 'pairAnytime', ticket: p.ticket })
+          break
         case 'pair': await request({ action: 'pair', readOnly: p.readOnly, projects: p.projects }); break
         case 'cancelPair': await request({ action: 'cancelPair' }); break
         case 'guestPair':
@@ -78,6 +90,18 @@ async function run() {
         case 'revoke': await request({ action: 'revoke', id: p.id }); break
         case 'files':
           await request({ action: 'files', id: p.id, library: p.library, folders: p.folders, upload: p.upload })
+          break
+        case 'cancelDrop':
+          if (!state.dropReceipts) throw Error('请先更新后台服务')
+          await request({ action: 'cancelDrop', id: p.id, reference: p.reference })
+          break
+        case 'dropFile':
+          if (!state.fileDropSupported) throw Error('请先更新后台服务')
+          await request({ action: 'dropFile', id: p.id, fileId: p.fileId, path: p.path })
+          break
+        case 'desktop':
+          if (!state.desktopSupported) throw Error('请先更新后台服务')
+          await request({ action: 'desktop', id: p.id, enabled: p.enabled, port: p.port, token: p.token, instance: p.instance, minutes: p.minutes })
           break
         case 'workbuddy':
           await request({ action: 'workbuddy', id: p.id, enabled: p.enabled })
@@ -123,6 +147,7 @@ async function run() {
       try {
         const cmd = JSON.parse(line)
         if (cmd.action === 'desktop' && cmd.request?.action === 'workspace') socket.setTimeout(65000)
+        if (cmd.action === 'desktop' && cmd.request?.action === 'connect') socket.setTimeout(12000)
         const result = await handle(cmd)
         socket.end((typeof result === 'string' ? result : JSON.stringify(result)) + '\n')
       } catch (e) {
@@ -131,10 +156,41 @@ async function run() {
     })
   })
 
+  // A separately provisioned diagnostic identity grants no desktop access.
+  let diagnostic
+  function startCheck() {
+    if (stopping || !background || process.platform !== 'darwin' || !portalEnabled(dir, origin)) return
+    const key = join(dir, 'direct-check.key')
+    const log = join(dir, 'direct-check.jsonl')
+    const bin = fileURLToPath(new URL('./physical-rtc', import.meta.url))
+    if (!existsSync(key) || !existsSync(bin)) return
+    try {
+      const stat = lstatSync(key)
+      if (!stat.isFile() || stat.uid !== process.getuid() || stat.mode & 0o077 || stat.size > 66) return
+      const auth = readFileSync(key, 'utf8').trim()
+      if (!/^[a-f0-9]{64}$/.test(auth)) return
+      const child = diagnostic = spawn(bin, ['--direct-check'], { stdio: ['pipe','pipe','ignore'] })
+      child.on('error', () => {})
+      child.stdin.on('error', () => {})
+      child.stdin.write(auth + '\n')
+      createInterface({input:child.stdout}).on('line', line => {
+        try {
+          const row = JSON.parse(line)
+          delete row.token
+          if (existsSync(log) && lstatSync(log).size > 1024 * 1024) renameSync(log, log + '.1')
+          appendFileSync(log, JSON.stringify({time:new Date().toISOString(),...row}) + '\n', {mode:0o600})
+        } catch {}
+      })
+      child.once('exit', code => {
+        if (!stopping && code !== 0) setTimeout(startCheck, 10000).unref()
+      })
+    } catch {}
+  }
   const startup = setTimeout(() => stop('启动超时'), 40000)
   async function stop(message) {
     if (stopping) return
     stopping = true
+    diagnostic?.stdin.end()
     clearTimeout(startup)
     if (message && !retired) { console.error(message); process.exitCode = 1 }
     if (admin.listening) admin.close()
@@ -163,11 +219,11 @@ async function run() {
     if (msg.type === 'error') return stop(msg.message)
     if (msg.type === 'state') {
       const initial = !state
-      const changed = initial || state.pair?.code !== msg.pair?.code
+      const changed = initial || state.pair?.url !== msg.pair?.url
       state = msg
       if (changed) {
         try {
-          writePairPage(page, msg.pair)
+          writePairPage(page, msg.pair?.anytime ? null : msg.pair)
           // Remember the user's pairing preference only. Never persist a
           // pairing secret, or reopen pairing following an explicit revoke.
           if (background && !initial) {
@@ -187,6 +243,7 @@ async function run() {
             }
             ready = true
             proxy.start()
+            startCheck()
             console.log('本机已就绪', state.url, state.mode)
           } catch { stop('无法启动本机配对入口') }
         })
@@ -200,7 +257,7 @@ async function run() {
     clearTimeout(job.timer)
     if (msg.type === 'rejected') job.reject(Error(msg.message))
     else if (msg.type === 'workspace') job.resolve(msg)
-    else job.resolve()
+    else job.resolve(msg.routeHandoff ?? msg.connectInvite)
   })
 }
 
