@@ -21,8 +21,9 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed=../codex-remote/{name}.mjs");
     }
+    // The build script runs on the host, which may be a Mac targeting Windows.
     #[cfg(target_os = "macos")]
-    {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_video_encoder();
         build_macos_helper("src/file_media.swift", "devlauncher_file_media");
         build_macos_helper("src/macos_translate.swift", "devlauncher_translate_helper");

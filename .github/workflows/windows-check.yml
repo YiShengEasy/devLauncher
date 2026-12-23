@@ -1,0 +1,51 @@
+name: Windows build check
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'app/**'
+      - '.github/workflows/windows-check.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/windows-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Prepare Rust and Perl for vendored OpenSSL
+        shell: bash
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          rustup default stable-x86_64-pc-windows-msvc
+          if [[ ! -x /c/Strawberry/perl/bin/perl.exe ]]; then
+            choco install strawberryperl -y --no-progress
+          fi
+          /c/Strawberry/perl/bin/perl.exe -MLocale::Maketext::Simple -e 1
+          echo 'C:\Strawberry\perl\bin' >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - run: npm ci --include=optional
+      - name: Build desktop app and frontend (Windows x64)
+        run: npm run tauri -- build --ci --debug --no-bundle --target x86_64-pc-windows-msvc -- --locked
