@@ -214,6 +214,10 @@ async function checkSceneIntros() {
   await mobile.waitForFunction(()=>document.querySelector('.scan-line').getAnimations().length);
   await mobile.tap('#guest');
   await desktop.waitForSelector('#history');
+  await desktop.waitForSelector('#allow-desktop');
+  await desktop.waitForSelector('#rd-grid');
+  await desktop.waitForSelector('.desktop-notes.rd-terminal');
+  await desktop.waitForSelector('#desktop-pad');
   assert.equal(await desktop.evaluate(()=>window.scrollY),scroll);
   assert.equal(await desktop.locator('.handset').evaluate(el=>el.getBoundingClientRect().top),top);
   assert(await desktop.evaluate(()=>document.activeElement===document.body));
@@ -310,10 +314,8 @@ async function demo(touch) {
   assert.match(await content('#pair-status'),/请用/);
   assert.equal(await p.isVisible('#scan'),touch);
   await click(touch ? '#scan' : '#phone-scan');
-  for (const key of ['files','buddy']) {
-    assert.equal(await p.getAttribute('#grant-' + key,'aria-checked'),'true');
-    assert(await p.isVisible('#phone-nav [data-channel="' + key + '"]'));
-  }
+  assert.equal(await p.getAttribute('#grant-files','aria-checked'),'true');
+  assert.deepEqual(await p.locator('#phone-nav button').allTextContents(),['对话','桌面','文件','我的']);
   assert.match(await content('#phone-body'),/上线方案.pdf/);
   await click('#grant-files');
   await click('[data-action="mobile"]');
@@ -429,10 +431,8 @@ async function demo(touch) {
   await click('#grant-files');
   assert(await p.isHidden('#phone-list'));
   assert(await p.isHidden('#phone-nav [data-channel="files"]'));
-  await click('#grant-buddy');
-  assert(await p.isHidden('#phone-nav [data-channel="buddy"]'));
-  await click('#grant-buddy');
-  assert.match(await content('#phone-body'),/发布文案/);
+  await click('[data-channel="settings"]');
+  assert.match(await content('.phone-settings'),/未开启/);
 
   assert.deepEqual(await p.locator('.key-row').evaluateAll(rows => rows.map(r => [...r.children].map(b => b.dataset.key).join(''))),
     ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM']);
@@ -467,6 +467,11 @@ async function demo(touch) {
     await p.waitForSelector('#desktop-menu');
   }
   assert(await cursorX()>initialX);
+  await remoteDesktop(p);
+  await click('[data-channel="codex"]');
+  await p.waitForSelector('#history');
+  await click('[data-channel="desktop"]');
+  assert.equal(await p.inputValue('#desktop-type'),'Hello Mac');
   await click('#desktop-disconnect');
   await click('#key-demo-title button');
   await click('#pages button:nth-child(2)');
@@ -478,9 +483,8 @@ async function demo(touch) {
     assert(await p.locator('#pad .terminal[data-key="I"]').count());
   }
   await click('#key-reset');
-  await click('#phone-nav [data-channel="buddy"]');
-  await click('.send');
-  await p.getByText('电脑留在家，文件随身带。').waitFor();
+  await click('[data-channel="settings"]');
+  assert.match(await content('.phone-settings'),/已授权/);
   await click('#phone-nav [data-channel="codex"]');
   await click('summary');
   await click('.send');
@@ -539,6 +543,31 @@ async function demo(touch) {
   console.log(touch ? 'Touch demos passed' : 'Desktop demos passed');
 }
 
+async function remoteDesktop(page) {
+  await page.click('#rd-apps');
+  const grid = page.locator('#rd-grid');
+  assert(await page.evaluate(()=>{
+    const phone = document.querySelector('.phone-screen');
+    return phone.scrollHeight <= phone.clientHeight+1 &&
+      [...document.querySelectorAll('#rd-grid button')].every(b=>b.scrollWidth<=b.clientWidth+1);
+  }), 'Integrated desktop fits phone');
+  await page.fill('#rd-search','xyz');
+  assert(await page.isVisible('#rd-empty'));
+  await page.fill('#rd-search','terminal');
+  await grid.locator('div:visible button:first-child').click();
+  assert.equal(await page.locator('.desktop-notes.rd-terminal').count(),1);
+  await grid.locator('div:visible button:last-child').click();
+  await page.fill('#rd-search','');
+  assert.equal(await grid.locator('div:first-child button[aria-pressed=true]').count(),2);
+  await page.click('#rd-switch');
+  assert.equal(await page.locator('.desktop-notes.rd-clip').count(),1);
+  await page.click('#rd-select');
+  await page.click('#rd-copy');
+  assert.match(await page.innerText('#phone-hint'),/模拟复制|Copy simulated/);
+  await page.click('#rd-apps');
+  assert(await page.isVisible('#desktop-pad'));
+}
+
 try {
   for (const width of [320,768,834,1024]) {
     const p = await load(width);
@@ -552,6 +581,9 @@ try {
     await en.click('#phone-scan');
     await en.waitForSelector('#history');
     assert.match(await en.innerText('#connection'), /Phone 1/);
+    await en.click('[data-channel="desktop"]');
+    await en.click('#allow-desktop');
+    await remoteDesktop(en);
     await en.click('#language');
     await en.waitForSelector('html[lang="zh-CN"] #language[lang=en]');
     await en.reload();

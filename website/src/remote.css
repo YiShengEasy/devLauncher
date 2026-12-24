@@ -245,7 +245,6 @@
 }
 
 /* Offline remote desktop, fully contained in the handset. */
-#phone-nav button[data-channel=buddy] {flex:1.35}
 .desktop-auth,.desktop-session {flex:1;min-height:0;padding:12px;display:flex;flex-direction:column;gap:10px}
 .desktop-auth {justify-content:center;align-items:center;text-align:center;padding:16px}
 .desktop-auth small,.desktop-auth span,#desktop-pad span {color:var(--gray);font-size:12px}
@@ -281,4 +280,35 @@
 #desktop-type::placeholder {font-size:13px}
 @media (forced-colors:none) {
   #desktop-type:focus {outline:none}
+}
+.phone-settings {padding:12px 16px;font-size:13px;overflow:auto}
+.phone-settings strong,.phone-settings dl div,.desktop-tools,.desktop-tools button,#rd-grid button {display:flex;align-items:center;gap:5px}
+.phone-settings dl {background:var(--pale);padding:0 12px;border-radius:12px}
+.phone-settings dl div {justify-content:space-between;padding:10px 0}
+.phone-settings dl div+div {border-top:1px solid var(--line)}
+.phone-settings dt {color:var(--gray);flex:none}
+.phone-settings dd {margin:0;text-align:right}
+.phone-settings a {text-decoration:underline}
+.desktop-session {gap:7px;padding:8px 12px}
+.desktop-tools button,#rd-grid button {justify-content:center;flex:1;font-size:12px;border-radius:8px}
+.desktop-tools button {background:var(--pale);height:34px;font-weight:600}
+.desktop-tools button:first-child {flex:1.4}
+.desktop-tools button[aria-expanded=true] {background:var(--accent);color:var(--on-accent)}
+#rd-library {display:flex;flex-direction:column;gap:7px;flex:1;min-height:144px}
+#rd-search {flex:1;font-size:16px}
+#rd-search::placeholder {font-size:13px}
+#rd-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;flex:1}
+#rd-grid>div {display:flex;border-radius:9px;border:1px solid var(--line)}
+#rd-grid button:first-child[aria-pressed=true] {background:var(--pale);font-weight:600}
+#rd-grid button:last-child {flex:0 0 34px;color:var(--gray)}
+#rd-grid button:last-child[aria-pressed=true] svg {fill:#ffbf38;stroke:#ad7213}
+#rd-empty {text-align:center;color:var(--gray);margin-bottom:auto}
+#rd-grid:has(+ #rd-empty:not([hidden])) {display:none}
+.desktop-notes.rd-terminal {background:#19212c;color:#a7efd3;font-family:monospace}
+.desktop-notes.rd-selected {background:#295eb5;color:white}
+@media(hover:hover) {
+  #rd-grid button:hover,.desktop-tools button:not([aria-expanded=true]):hover {background:var(--selected)}
+}
+@media(max-width:380px) {
+  #rd-grid button:first-child {flex-direction:column;gap:0}
 }
