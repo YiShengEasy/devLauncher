@@ -12,16 +12,35 @@ export default defineConfig(async () => ({
   plugins: [react(), tailwindcss(), {
     name: "runtime-public-assets",
     apply: "build",
-    writeBundle({ dir }) {
+    async writeBundle({ dir }) {
       if (!dir) throw new Error("Expected a desktop output directory");
       const source = path.resolve(__dirname, "public");
+      const frames: string[] = [];
       cpSync(source, dir, {
         recursive: true,
         filter: file => {
           const relative = path.relative(source, file).split(path.sep).join("/");
+          if (/^pet\/siamese\/[^/]+\/\d{4}\.webp$/.test(relative)) {
+            frames.push(relative);
+            return false;
+          }
+          if (relative === "devlauncher-icon.png") return false;
           return !/^pet\/siamese\/[^/]+\/(frames|alpha\.png)$/.test(relative);
         },
       });
+      // Encode from the original frames only at build time. Keep alpha and
+      // dimensions intact so animation layout and hit testing remain unchanged.
+      const { default: sharp } = await import("sharp");
+      await Promise.all(frames.map(relative =>
+        sharp(path.join(source, relative))
+          .webp({ quality: 90, alphaQuality: 100, effort: 5 })
+          .toFile(path.join(dir, relative))
+      ));
+      // The largest desktop logo is 52 CSS pixels. Leave room for 4x displays.
+      await sharp(path.join(source, "devlauncher-icon.png"))
+        .resize({ width: 256, withoutEnlargement: true })
+        .png({ compressionLevel: 9 })
+        .toFile(path.join(dir, "devlauncher-icon.png"));
     },
   }],
   build: {

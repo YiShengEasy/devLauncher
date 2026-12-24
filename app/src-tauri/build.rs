@@ -102,6 +102,15 @@ fn build_video_encoder() {
     );
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=dlvideo");
+    // Rust links with -nodefaultlibs. Supply Clang's availability checks
+    // for the encoder's @available(macOS 12.3, *) guard.
+    let runtime = Command::new("xcrun")
+        .args(["clang", "-print-file-name=libclang_rt.osx.a"])
+        .output()
+        .expect("locate macOS Clang runtime");
+    assert!(runtime.status.success(), "locate macOS Clang runtime");
+    let path = String::from_utf8(runtime.stdout).unwrap();
+    println!("cargo:rustc-link-arg={}", path.trim());
     println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
     for framework in ["VideoToolbox", "CoreMedia", "CoreVideo", "Foundation"] {
         println!("cargo:rustc-link-lib=framework={framework}");
