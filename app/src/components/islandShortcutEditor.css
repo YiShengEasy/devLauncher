@@ -1,0 +1,37 @@
+.island-shortcut-editor {
+  width: min(432px, 100vw - 48px);
+  font: 400 var(--dl-font-size)/1.45 var(--dl-font);
+}
+.island-shortcut-editor form,
+.island-editor-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.island-shortcut-editor h2 { font-size: var(--dl-title); font-weight: 600; }
+.island-editor-types {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 3px;
+  gap: 2px;
+  background: var(--dl-input-bg);
+  border-radius: 10px;
+}
+.island-editor-types .dl-button {
+  flex-direction: column;
+  padding: 7px 0;
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+}
+.island-editor-types .dl-button[aria-pressed="true"] {
+  color: var(--dl-text);
+  background: var(--dl-control-hover);
+  border-color: var(--dl-border);
+}
+.island-editor-types .dl-button[aria-pressed="true"] svg { color: var(--dl-focus); }
+.island-editor-field { gap: 5px; color: var(--dl-muted); font-size: var(--dl-font-size-sm); }
+.island-editor-path, .island-shortcut-editor footer { display: flex; gap: 8px; }
+.island-editor-path > .dl-field { flex: 1; }
+.island-shortcut-editor footer { justify-content: flex-end; }
+.island-shortcut-editor footer .dl-button { min-width: 74px; }
+.island-shortcut-editor [role="alert"] { color: var(--dl-danger); overflow-wrap: anywhere; }

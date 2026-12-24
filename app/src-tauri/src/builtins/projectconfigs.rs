@@ -1060,16 +1060,16 @@ mod tests {
     #[test]
     fn discovers_arbitrarily_named_yaml_inside_an_etc_tree() {
         let root = tempdir().expect("tempdir");
-        fs::create_dir_all(root.path().join("etc/sl.example.invalid")).expect("create dirs");
+        fs::create_dir_all(root.path().join("etc/service.example.org")).expect("create dirs");
         fs::write(
-            root.path().join("etc/sl.example.invalid/yisheng.yaml"),
+            root.path().join("etc/service.example.org/local.yaml"),
             "enabled: true\n",
         )
         .expect("yaml");
         fs::write(
             root.path()
-                .join("etc/sl.example.invalid/giterlab-app-docker-setting.yaml"),
-            "service: giterlab\n",
+                .join("etc/service.example.org/sample-app-docker-setting.yaml"),
+            "service: sample\n",
         )
         .expect("yaml");
         fs::write(root.path().join("notes.yaml"), "ignored: true\n").expect("ignored");
@@ -1082,8 +1082,8 @@ mod tests {
             .map(|file| file.path.as_str())
             .collect::<Vec<_>>();
 
-        assert!(paths.contains(&"etc/sl.example.invalid/yisheng.yaml"));
-        assert!(paths.contains(&"etc/sl.example.invalid/giterlab-app-docker-setting.yaml"));
+        assert!(paths.contains(&"etc/service.example.org/local.yaml"));
+        assert!(paths.contains(&"etc/service.example.org/sample-app-docker-setting.yaml"));
         assert!(!paths.contains(&"notes.yaml"));
     }
 

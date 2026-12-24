@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { LaunchPlan } from "./launchPlans";
 import type { WorkflowRun } from "@/types/actions";
 
@@ -22,7 +23,7 @@ export function validateHealth(health?: HttpHealth | null): void {
     || new TextEncoder().encode(health.path).length > 2048 || /[\s\x00-\x1f\x7f\\#]/.test(health.path)
     || !Number.isInteger(health.expectedStatus) || health.expectedStatus < 200 || health.expectedStatus > 599
     || !Number.isInteger(health.timeoutMs) || health.timeoutMs < 100 || health.timeoutMs > 5000) {
-    throw new Error("HTTP 健康检查需要有效路径、状态码（200–599）及超时（100–5000ms）");
+    throw new Error(tr("HTTP 健康检查需要有效路径、状态码（200–599）及超时（100–5000ms）", "Enter a valid path, status (200–599) and timeout (100–5000ms)"));
   }
 }
 
@@ -53,7 +54,7 @@ export interface OperationsStatus {
 }
 export type ServiceState = "unknown" | "starting" | "running" | "unhealthy" | "stopped" | "completed";
 export const STATE_LABELS: Record<ServiceState, string> = {
-  unknown: "未检查", starting: "执行中", running: "运行中", unhealthy: "需关注", stopped: "已停止", completed: "已完成",
+  unknown: tr("未检查", "Unchecked"), starting: tr("执行中", "Working"), running: tr("运行中", "Running"), unhealthy: tr("需关注", "Needs attention"), stopped: tr("已停止", "Stopped"), completed: tr("已完成", "Done"),
 };
 export function serviceState(status?: OperationsStatus): ServiceState {
   if (!status) return "unknown";
@@ -102,15 +103,15 @@ export function planPorts(project: OperationsProject, checkedPlanId: string) {
 export function healthSummary(project: OperationsProject, status?: OperationsStatus): { text: string; healthy: boolean } {
   const services = checkedServices(project, status);
   const ports = [...new Set([...checkedPorts(project, status), ...services.map((s) => s.port)])];
-  if (!ports.length) return { text: "未配置", healthy: false };
+  if (!ports.length) return { text: tr("未配置", "Unconfigured"), healthy: false };
   if (!status || ports.some((port) => !status.ports.some((p) => p.port === port))
-    || services.some((s) => s.health && !probeForService(s, status))) return { text: "待检查", healthy: false };
+    || services.some((s) => s.health && !probeForService(s, status))) return { text: tr("待检查", "Pending"), healthy: false };
   if (ports.some((port) => !status.ports.find((p) => p.port === port)?.reachable)
-    || services.some((s) => s.health && !probeForService(s, status)?.healthy)) return { text: "检查异常", healthy: false };
-  if (status.readiness === "failed") return { text: "检查异常", healthy: false };
-  if (status.readiness === "unknown") return { text: "归属待确认", healthy: false };
+    || services.some((s) => s.health && !probeForService(s, status)?.healthy)) return { text: tr("检查异常", "Check failed"), healthy: false };
+  if (status.readiness === "failed") return { text: tr("检查异常", "Check failed"), healthy: false };
+  if (status.readiness === "unknown") return { text: tr("归属待确认", "Unknown owner"), healthy: false };
   const httpCount = services.filter((s) => s.health).length;
-  return { text: httpCount ? httpCount === services.length && !project.ports.length ? "HTTP 检查通过" : "HTTP / TCP 通过" : "端口可用", healthy: true };
+  return { text: httpCount ? httpCount === services.length && !project.ports.length ? tr("HTTP 检查通过", "HTTP passed") : tr("HTTP / TCP 通过", "HTTP / TCP passed") : tr("端口可用", "Port ready"), healthy: true };
 }
 export function canStop(status?: OperationsStatus): boolean {
   return Boolean(status && (status.activeSessions > 0 || (status.run && ["pending", "running", "waiting"].includes(status.run.status))));
@@ -118,6 +119,6 @@ export function canStop(status?: OperationsStatus): boolean {
 export function parsePorts(text: string): number[] {
   if (!text.trim()) return [];
   const parts = text.split(/[,，\s]+/).filter(Boolean);
-  if (parts.length > 8 || parts.some((p) => !/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 65535)) throw new Error("请输入最多 8 个有效端口（1–65535）");
+  if (parts.length > 8 || parts.some((p) => !/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 65535)) throw new Error(tr("请输入最多 8 个有效端口（1–65535）", "Enter up to 8 valid ports (1–65535)"));
   return [...new Set(parts.map(Number))];
 }

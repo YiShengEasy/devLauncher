@@ -40,6 +40,12 @@ describe("file hub collections", () => {
     expect(loadCollection('{"tag":false,"unknown":7}')).toEqual(defaults);
     expect(() => loadCollection('{"sort":"toString"}')).toThrow();
   });
+  it("includes explicit references alongside archive copies without treating them as copies", () => {
+    const linked = { ...fixture, referenced: true };
+    expect(filterFiles([linked, ...files], { ...defaults, section: "archive" }, "list")).toEqual([linked]);
+    expect(linked.archived).toBe(false);
+  });
+
   it("separates recent, archive, duplicate and per-project lists without mutating inputs", () => {
     for (const section of ["favorite", "duplicates", "temporary"] as const) {
       expect(filterFiles(files, { ...defaults, section }, "list")).toEqual([files[2]]);

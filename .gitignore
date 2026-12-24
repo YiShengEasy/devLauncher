@@ -1,6 +1,13 @@
 .DS_Store
 node_modules/
-.codebuddy/
-.superpowers/
-PROJECT_STATUS.md
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite*
+*.db
+*.log
+__pycache__/
 release-assets/
+screenshots/

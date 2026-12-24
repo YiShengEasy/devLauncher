@@ -1,10 +1,9 @@
 #[cfg(target_os = "macos")]
 use crate::main_window_control::{ns_window, run_on_main_thread_sync};
-use crate::{config, window_pinning};
+use crate::{types::KeyboardSkin, window_pinning};
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
-use tauri::{Emitter, Manager};
+use std::sync::Mutex;
+use tauri::Manager;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub struct EntryWindowPosition {
@@ -12,47 +11,35 @@ pub struct EntryWindowPosition {
     pub y: i32,
 }
 
-const PET_ACTION_EVENT: &str = "pet-action-state";
-const PET_CODEX_STATUS_EVENT: &str = "pet-codex-status";
-
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub struct PetCodexStatusPayload {
-    pub status: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
-
-fn pet_mcp_inbox_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(data_dir.join("pet-mcp-events.jsonl"))
-}
-
-fn is_valid_pet_codex_status(status: &str) -> bool {
-    matches!(
-        status,
-        "idle" | "thinking" | "working" | "waiting" | "success" | "error" | "disconnected"
-    )
-}
-
-fn normalize_pet_codex_payload(payload: PetCodexStatusPayload) -> Option<PetCodexStatusPayload> {
-    if !is_valid_pet_codex_status(&payload.status) {
-        return None;
-    }
-    let message = payload
-        .message
-        .map(|value| value.trim().chars().take(60).collect::<String>())
-        .filter(|value| !value.is_empty());
-    Some(PetCodexStatusPayload {
-        status: payload.status,
-        message,
+// Watch the directory so atomic config replacements also trigger a reload.
+pub(crate) fn watch_app_data(
+    config_path: &std::path::Path,
+    changed: std::sync::Arc<tokio::sync::Notify>,
+) -> Option<notify::RecommendedWatcher> {
+    use notify::{EventKind, RecursiveMode, Watcher};
+    let parent = config_path.parent()?;
+    fs::create_dir_all(parent).ok()?;
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        let Ok(event) = result else {
+            changed.notify_one();
+            return;
+        };
+        if matches!(event.kind, EventKind::Access(_)) {
+            return;
+        }
+        let touches = |name: &str| {
+            event
+                .paths
+                .iter()
+                .any(|path| path.file_name().is_some_and(|file| file == name))
+        };
+        if event.need_rescan() || touches("keyboard.yaml") || touches("keyboard.yaml.restore") {
+            changed.notify_one();
+        }
     })
-}
-
-fn focus_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
-    if cfg!(target_os = "macos") && win.label() == "pet" {
-        return Ok(());
-    }
-    win.set_focus().map_err(|e| e.to_string())
+    .ok()?;
+    watcher.watch(parent, RecursiveMode::NonRecursive).ok()?;
+    Some(watcher)
 }
 
 #[cfg(target_os = "macos")]
@@ -69,15 +56,12 @@ fn show_entry_window(win: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 fn show_window(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
-    let win = app
-        .get_webview_window(label)
-        .ok_or_else(|| format!("window not found: {}", label))?;
+    let win = crate::builtins::configured_window(app, label)?;
     let _ = window_pinning::apply_window_pin_state(app, label);
     window_pinning::prepare_window_for_current_space(&win)?;
     show_entry_window(&win)?;
     win.unminimize().map_err(|e| e.to_string())?;
-    focus_entry_window(&win)?;
-    Ok(())
+    win.set_focus().map_err(|e| e.to_string())
 }
 
 // Use points on macOS and monitor-scaled physical pixels elsewhere. Keep the
@@ -106,15 +90,24 @@ fn keyboard_axis(
 
 // The preferred scale is independent of the current display's available size.
 // Keep it in memory so repeatedly opening the keyboard never reads the YAML file.
-static KEYBOARD_SCALE: AtomicU16 = AtomicU16::new(100);
+static KEYBOARD_SIZE: Mutex<(u16, KeyboardSkin)> = Mutex::new((100, KeyboardSkin::Original));
 
-pub(crate) fn remember_keyboard_scale(scale: u16) {
-    KEYBOARD_SCALE.store(scale.clamp(80, 130), Ordering::Relaxed);
+pub(crate) fn remember_keyboard_size(scale: u16, skin: KeyboardSkin) {
+    *KEYBOARD_SIZE.lock().unwrap() = (scale.clamp(80, 130), skin);
 }
 
 fn scaled_size(width: f64, height: f64, percent: u16) -> (f64, f64) {
     let factor = f64::from(percent) / 100.0;
     ((width * factor).round(), (height * factor).round())
+}
+
+fn keyboard_size(width: f64, height: f64, scale: u16, skin: KeyboardSkin) -> (f64, f64) {
+    if skin == KeyboardSkin::Original {
+        return scaled_size(width, height, scale);
+    }
+    // The shell leaves 12 logical pixels for the shadow on each side at every scale.
+    let (w, h) = scaled_size(960., 466., scale);
+    (w + 24., h + 24.)
 }
 
 fn apply_keyboard_size(win: &tauri::WebviewWindow) -> Result<(), String> {
@@ -125,20 +118,21 @@ fn apply_keyboard_size(win: &tauri::WebviewWindow) -> Result<(), String> {
         .iter()
         .find(|w| w.label == "main")
         .ok_or("Missing keyboard window configuration")?;
-    let (width, height) = scaled_size(
-        main.width,
-        main.height,
-        KEYBOARD_SCALE.load(Ordering::Relaxed),
-    );
+    let (scale, skin) = *KEYBOARD_SIZE.lock().unwrap();
+    let (width, height) = keyboard_size(main.width, main.height, scale, skin);
     place_keyboard(win, width, height)
 }
 
 #[tauri::command]
-pub fn set_keyboard_scale(window: tauri::WebviewWindow, scale: u16) -> Result<(), String> {
+pub fn set_keyboard_scale(
+    window: tauri::WebviewWindow,
+    scale: u16,
+    keyboard_skin: KeyboardSkin,
+) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Only the main window can resize the keyboard".into());
     }
-    remember_keyboard_scale(scale);
+    remember_keyboard_size(scale, keyboard_skin);
     apply_keyboard_size(&window)
 }
 
@@ -231,11 +225,33 @@ pub fn restore_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     let _ = window_pinning::apply_window_pin_state(app, "main");
     window_pinning::prepare_window_for_current_space(&win)?;
     fit_keyboard_window(&win);
-    show_entry_window(&win)?;
-    win.unminimize().map_err(|e| e.to_string())?;
-
-    win.set_focus().map_err(|e| e.to_string())?;
-    Ok(())
+    #[cfg(target_os = "macos")]
+    return run_on_main_thread_sync(&win, |win| {
+        let window = ns_window(win)?;
+        // Complete the transition in one AppKit turn. An animated order-out
+        // must not finish after the next shortcut has already reopened us.
+        window.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::None);
+        let mtm =
+            objc2::MainThreadMarker::new().ok_or("Keyboard activation requires main thread")?;
+        let application = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        if application.isHidden() {
+            application.unhideWithoutActivation();
+        }
+        if window.isMiniaturized() {
+            window.deminiaturize(None);
+        }
+        window.makeKeyAndOrderFront(None);
+        win.set_focus().map_err(|e| e.to_string())?;
+        // Window activation alone does not restore WKWebView as first responder.
+        let webview: &tauri::Webview = win.as_ref();
+        webview.set_focus().map_err(|e| e.to_string())
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        show_entry_window(&win)?;
+        win.unminimize().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())
+    }
 }
 
 fn set_position_if_present(
@@ -255,10 +271,6 @@ fn set_position_if_present(
 
 fn hide_window_if_present(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(label) {
-        if label == "pet" {
-            // Stop the sprite timers and Codex polling along with this optional window.
-            return win.destroy().map_err(|e| e.to_string());
-        }
         win.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -266,111 +278,24 @@ fn hide_window_if_present(app: &tauri::AppHandle, label: &str) -> Result<(), Str
 
 pub(crate) fn hide_primary_entry_windows(app: &tauri::AppHandle) -> Result<(), String> {
     hide_window_if_present(app, "main")?;
-    hide_window_if_present(app, "pet")?;
     hide_window_if_present(app, "search")
-}
-
-pub fn set_pet_action(app: &tauri::AppHandle, action: &str) {
-    let _ = app.emit(PET_ACTION_EVENT, action);
-}
-
-#[tauri::command]
-pub fn set_pet_codex_status(
-    app: tauri::AppHandle,
-    payload: PetCodexStatusPayload,
-) -> Result<(), String> {
-    let config = config::load_config(app.clone())?;
-    if !config.pet.codex.enabled {
-        return Ok(());
-    }
-    let Some(payload) = normalize_pet_codex_payload(payload) else {
-        return Err("invalid pet Codex status".to_string());
-    };
-    app.emit(PET_CODEX_STATUS_EVENT, payload)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn take_pet_mcp_events(app: tauri::AppHandle) -> Result<Vec<PetCodexStatusPayload>, String> {
-    let path = pet_mcp_inbox_path(&app)?;
-    let config = config::load_config(app)?;
-
-    if !config.pet.codex.enabled {
-        let _ = fs::remove_file(path);
-        return Ok(Vec::new());
-    }
-
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-
-    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(&path);
-
-    Ok(content
-        .lines()
-        .rev()
-        .take(20)
-        .filter_map(|line| serde_json::from_str::<PetCodexStatusPayload>(line).ok())
-        .filter_map(normalize_pet_codex_payload)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect())
-}
-
-pub(crate) fn set_pet_visible(app: &tauri::AppHandle, visible: bool) -> Result<(), String> {
-    if visible {
-        show_pet_window(app.clone(), None)
-    } else {
-        hide_window_if_present(app, "pet")
-    }
-}
-
-fn toggle_window(app: tauri::AppHandle, label: &str) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window(label) {
-        if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            let _ = window_pinning::apply_window_pin_state(&app, label);
-            window_pinning::prepare_window_for_current_space(&win)?;
-            show_entry_window(&win)?;
-            focus_entry_window(&win)?;
-        }
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn toggle_search_window(app: tauri::AppHandle) -> Result<(), String> {
-    toggle_window(app, "search")
-}
-
-#[tauri::command]
-pub fn show_search_window(app: tauri::AppHandle) -> Result<(), String> {
-    show_window(&app, "search")
 }
 
 #[cfg_attr(target_os = "windows", tauri::command(async))]
 #[cfg_attr(not(target_os = "windows"), tauri::command)]
-pub fn show_pet_window(
-    app: tauri::AppHandle,
-    position: Option<EntryWindowPosition>,
-) -> Result<(), String> {
-    if app.get_webview_window("pet").is_none() {
-        let config = app
-            .config()
-            .app
-            .windows
-            .iter()
-            .find(|window| window.label == "pet")
-            .ok_or("找不到桌宠窗口配置")?;
-        tauri::WebviewWindowBuilder::from_config(&app, config)
-            .and_then(|builder| builder.build())
-            .map_err(|error| error.to_string())?;
+pub fn toggle_search_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("search") {
+        if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
+            return win.hide().map_err(|e| e.to_string());
+        }
     }
-    set_position_if_present(&app, "pet", position)?;
-    show_window(&app, "pet")
+    show_search_window(app)
+}
+
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
+pub fn show_search_window(app: tauri::AppHandle) -> Result<(), String> {
+    show_window(&app, "search")
 }
 
 #[tauri::command]
@@ -382,44 +307,35 @@ pub fn show_keyboard_window(
     restore_main_window(&app)
 }
 
-#[cfg_attr(target_os = "windows", tauri::command(async))]
-#[cfg_attr(not(target_os = "windows"), tauri::command)]
-pub fn switch_to_pet_mode(
-    app: tauri::AppHandle,
-    position: Option<EntryWindowPosition>,
-) -> Result<(), String> {
-    show_pet_window(app.clone(), position)?;
-    hide_window_if_present(&app, "main")
-}
-
-#[tauri::command]
-pub fn switch_to_keyboard_mode(
-    app: tauri::AppHandle,
-    position: Option<EntryWindowPosition>,
-) -> Result<(), String> {
-    show_keyboard_window(app, position)
-}
-
-#[cfg_attr(target_os = "windows", tauri::command(async))]
-#[cfg_attr(not(target_os = "windows"), tauri::command)]
-pub fn toggle_pet_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("pet") {
-        if win.is_visible().unwrap_or(false) {
-            return set_pet_visible(&app, false);
-        }
-    }
-    set_pet_action(&app, "cozy");
-    show_pet_window(app, None)
-}
-
 pub fn toggle_keyboard_window(app: tauri::AppHandle) -> Result<(), String> {
     crate::main_window_control::dispatch(&app, crate::main_window_control::MainWindowAction::Toggle)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{keyboard_axis, scaled_size};
-    use crate::types::ThemeConfig;
+    use super::{keyboard_axis, keyboard_size, scaled_size, KeyboardSkin};
+    use crate::types::{IconSkin, ThemeConfig};
+
+    #[test]
+    fn icon_skin_defaults_to_minimal_and_preserves_explicit_choices() {
+        for yaml in ["{}", "iconSkin: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.icon_skin, IconSkin::Minimal);
+        }
+        for (name, icon_skin) in [
+            ("minimal", IconSkin::Minimal),
+            ("classic", IconSkin::Classic),
+        ] {
+            let theme = ThemeConfig {
+                icon_skin,
+                ..ThemeConfig::default()
+            };
+            let yaml = serde_yaml::to_string(&theme).unwrap();
+            assert!(yaml.contains(&format!("iconSkin: {name}")));
+            let restored: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            assert_eq!(restored.icon_skin, icon_skin);
+        }
+    }
 
     #[test]
     fn legacy_keyboard_theme_defaults_to_standard_and_custom_scale_survives_roundtrip() {
@@ -431,6 +347,19 @@ mod tests {
         let restored: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
         assert_eq!(restored.keyboard_scale, 107);
         assert!(!restored.show_key_labels);
+    }
+
+    #[test]
+    fn keycap_size_keeps_the_shadow_margin_and_original_window_size() {
+        for skin in [KeyboardSkin::Silver, KeyboardSkin::Graphite] {
+            assert_eq!(keyboard_size(1160., 648., 100, skin), (984., 490.));
+            assert_eq!(keyboard_size(1160., 648., 85, skin), (840., 420.));
+            assert_eq!(keyboard_size(1160., 648., 130, skin), (1272., 630.));
+        }
+        assert_eq!(
+            keyboard_size(1160., 648., 85, KeyboardSkin::Original),
+            (986., 551.)
+        );
     }
 
     #[test]

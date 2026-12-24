@@ -22,7 +22,6 @@ struct PersistedPinStates {
 
 const SUPPORTED_WINDOWS: &[&str] = &[
     "main",
-    "pet",
     "search",
     "clipboard",
     "json-helper",
@@ -33,7 +32,7 @@ const SUPPORTED_WINDOWS: &[&str] = &[
     "quickmemory",
 ];
 
-const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "pet", "search"];
+const DEFAULT_PINNED_WINDOWS: &[&str] = &["main", "search"];
 
 pub fn is_supported_window(label: &str) -> bool {
     SUPPORTED_WINDOWS.contains(&label)
@@ -210,7 +209,7 @@ pub async fn set_window_pin_state(
             if pinned {
                 prepare_window_for_current_space(&win)?;
             }
-        } else if label != "pet" {
+        } else {
             return Err(format!("window not found: {label}"));
         }
         let state = set_state_for_app(&operation_app, &label, pinned)?;
@@ -250,7 +249,6 @@ mod tests {
         assert!(!is_supported_window("screenshot"));
         assert!(!is_supported_window("missing"));
         assert!(default_pinned("main"));
-        assert!(default_pinned("pet"));
         assert!(default_pinned("search"));
         assert!(!default_pinned("clipboard"));
         assert!(!default_pinned("quickmemory"));

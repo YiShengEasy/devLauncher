@@ -258,6 +258,82 @@ pub async fn operations_config_backups(
     .map_err(|e| e.to_string())?
 }
 
+fn backup_text(base: &Path, root: &Path, file: &str, backup_id: &str) -> Result<String, String> {
+    if !backup_id.ends_with(".bak") || backup_id.contains(['/', '\\']) {
+        return Err("无效备份 ID".into());
+    }
+    let base = backup_directory(base, root, file);
+    let path = confined(&base, backup_id)?;
+    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
+        return Err("备份超过 1 MB".into());
+    }
+    fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+// Compare only assignment names. Neither secrets nor fragments of their values leave this function.
+fn env_changes(before: &str, after: &str) -> Vec<String> {
+    use std::collections::BTreeMap;
+    fn fields(text: &str) -> BTreeMap<&str, &str> {
+        text.lines()
+            .filter_map(|line| {
+                let (name, value) = line.trim().split_once('=')?;
+                let name = name.trim().strip_prefix("export ").unwrap_or(name).trim();
+                let valid = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && name.len() <= 128
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                valid.then_some((name, value))
+            })
+            .collect()
+    }
+    let a = fields(before);
+    let b = fields(after);
+    let mut diff = Vec::new();
+    for (name, value) in &a {
+        match b.get(name) {
+            None => diff.push(format!("- {name}")),
+            Some(next) if next != value => diff.push(format!("~ {name}")),
+            _ => {}
+        }
+    }
+    diff.extend(
+        b.keys()
+            .filter(|name| !a.contains_key(**name))
+            .map(|name| format!("+ {name}")),
+    );
+    diff
+}
+
+#[tauri::command]
+pub async fn operations_env_changes(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    project_id: String,
+    file: String,
+    backup_id: String,
+    expected_hash: String,
+    expected_root: String,
+) -> Result<Vec<String>, String> {
+    if window.label() != "operations"
+        || !Path::new(&file)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s == ".env" || s.starts_with(".env."))
+    {
+        return Err("请选择项目环境文件".into());
+    }
+    let base = backup_base(&app)?;
+    let current = operations_config_read(app, project_id, file.clone()).await?;
+    if current.root != expected_root || current.content.content_hash != expected_hash {
+        return Err("文件已变化，请重新加载".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let backup = backup_text(&base, Path::new(&current.root), &file, &backup_id)?;
+        Ok(env_changes(&backup, &current.content.content))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn operations_config_restore(
     app: tauri::AppHandle,
@@ -273,21 +349,23 @@ pub async fn operations_config_restore(
     if root.to_string_lossy() != expected_root {
         return Err("项目目录已变化，请重新打开文件工具".into());
     }
-    if !backup_id.ends_with(".bak") || backup_id.contains(['/', '\\']) {
-        return Err("无效备份 ID".into());
-    }
-    let base = backup_directory(&backup_base(&app)?, &root, &file);
-    let path = confined(&base, &backup_id)?;
-    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
-        return Err("备份超过 1 MB".into());
-    }
-    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let content = backup_text(&backup_base(&app)?, &root, &file, &backup_id)?;
     save(backup_base(&app)?, root, file, content, expected_hash).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn env_compare_never_returns_values() {
+        assert_eq!(
+            env_changes(
+                "OLD=hello\nexport TOKEN=secret\nA=same",
+                "TOKEN=new\nA=same\nNEW=yes"
+            ),
+            ["- OLD", "~ TOKEN", "+ NEW"]
+        );
+    }
     #[tokio::test]
     async fn save_and_restore_preserve_versions_and_refuse_conflicts() {
         let dir = tempfile::tempdir().unwrap();

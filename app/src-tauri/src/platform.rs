@@ -19,7 +19,6 @@ pub struct CommandSpec {
 #[serde(rename_all = "camelCase")]
 pub struct PlatformCapabilities {
     pub platform: String,
-    pub supports_windows_rdp: bool,
     pub supports_windows_ocr: bool,
     pub supports_ocr: bool,
     pub supports_wsl: bool,
@@ -72,9 +71,15 @@ pub fn open_macos_permission_settings(permission: String) -> Result<(), String> 
             "screenRecording" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
             }
+            "accessibility" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+            }
+            "input" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+            }
             _ => return Err(format!("unsupported macOS permission: {permission}")),
         };
-        Command::new("open")
+        Command::new("/usr/bin/open")
             .arg(pane)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -109,7 +114,6 @@ pub fn platform_name(platform: Platform) -> &'static str {
 pub fn capabilities_for(platform: Platform) -> PlatformCapabilities {
     PlatformCapabilities {
         platform: platform_name(platform).to_string(),
-        supports_windows_rdp: platform == Platform::Windows,
         supports_windows_ocr: platform == Platform::Windows,
         supports_ocr: matches!(platform, Platform::Windows | Platform::Macos),
         supports_wsl: platform == Platform::Windows,
@@ -333,7 +337,6 @@ mod tests {
     fn capabilities_keep_windows_only_features_on_windows() {
         let caps = capabilities_for(Platform::Windows);
         assert_eq!(caps.platform, "windows");
-        assert!(caps.supports_windows_rdp);
         assert!(caps.supports_windows_ocr);
         assert!(caps.supports_ocr);
         assert!(caps.supports_wsl);
@@ -344,7 +347,6 @@ mod tests {
     fn capabilities_disable_windows_only_features_on_macos() {
         let caps = capabilities_for(Platform::Macos);
         assert_eq!(caps.platform, "macos");
-        assert!(!caps.supports_windows_rdp);
         assert!(!caps.supports_windows_ocr);
         assert!(caps.supports_ocr);
         assert!(!caps.supports_wsl);

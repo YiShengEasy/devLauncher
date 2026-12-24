@@ -1,3 +1,5 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useState, type WheelEvent } from "react";
 import { Button, Input } from "@/components/ui/controls";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,7 +23,7 @@ export function PinnedScreenshotApp() {
   useEffect(() => {
     void invoke<PinnedScreenshotPayload>("get_pinned_screenshot", { label: appWindow.label })
       .then(setPayload)
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(nativeMessage(err)));
   }, [appWindow.label]);
 
   const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
@@ -82,9 +84,9 @@ export function PinnedScreenshotApp() {
         {error && (
           <div
             style={{
-              color: "rgba(255,255,255,0.92)",
-              background: "rgba(20,20,24,0.88)",
-              border: "1px solid rgba(255,255,255,0.14)",
+              color: "var(--dl-text)",
+              background: "var(--dl-floating, rgba(20,20,24,0.88))",
+              border: "1px solid var(--dl-border)",
               borderRadius: 10,
               padding: "10px 12px",
               fontSize: 13,
@@ -107,15 +109,15 @@ export function PinnedScreenshotApp() {
             gap: 8,
             padding: "6px 8px",
             borderRadius: 10,
-            background: "rgba(20,20,24,0.78)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            background: "var(--dl-floating, rgba(20,20,24,0.78))",
+            border: "1px solid var(--dl-border)",
           }}
         >
-          <span style={{ color: "rgba(255,255,255,0.78)", fontSize: 11, fontWeight: 700 }}>
+          <span style={{ color: "var(--dl-text)", fontSize: 11, fontWeight: 700 }}>
             {Math.round(scale * 100)}%
           </span>
           <Input
-            aria-label="透明度"
+            aria-label={trUi("透明度", "Opacity")}
             type="range"
             min={0.25}
             max={1}
@@ -125,8 +127,8 @@ export function PinnedScreenshotApp() {
             style={{ width: 72 }}
           />
           <Button
-            title="关闭"
-            aria-label="关闭贴图"
+            title={trUi("关闭", "Close")}
+            aria-label={trUi("关闭贴图", "Close pinned image")}
             density="compact"
             onClick={() => void appWindow.close()}
             style={{ width: 26, padding: 0 }}

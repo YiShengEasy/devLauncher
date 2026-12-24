@@ -1,0 +1,1025 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=auto">
+<meta name="referrer" content="same-origin">
+<title>DevLauncher</title>
+<meta name="theme-color" content="#f6f6f6">
+<style>
+:root {
+  color-scheme: light;
+  --info:#145fc9; --success:#08764c; --warning:#9e5400; --violet:#7746bf;
+  --bg:#ededed; --card:#fafafa; --ink:#252525; --line:#d8d8d8; --sub:#5a5a5a;
+  --accent:#39424e; --bad:#bd3147; --soft:#e3e5e8; --sky:#f6f6f6; --solid:#39424e;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --info:#87baff; --success:#69e4a9; --warning:#ffc070; --violet:#c7a8ff;
+  --bg:#20232b; --card:#30343e; --ink:#f1f4f9; --line:#454c59; --sub:#b4bac6;
+  --accent:#e5e8ee; --bad:#ff8896; --soft:#454c59; --sky:#252932; --solid:#466490;
+}
+* { box-sizing:border-box; min-width:0; overflow-wrap:anywhere }
+[hidden],nav:empty,#notice:empty { display:none }
+html { min-height:100%; background:linear-gradient(155deg,var(--soft) -20%,var(--sky) 15%,var(--bg) 45%) fixed }
+body {
+  margin:auto; max-width:720px; min-height:100dvh; color:var(--ink);
+  padding:max(14px,env(safe-area-inset-top)) clamp(14px,4vw,24px) calc(26px + env(safe-area-inset-bottom));
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
+}
+header,nav,.bar,.row,form,header strong,header .preference { display:flex; gap:8px; align-items:center }
+header { margin-bottom:18px; gap:4px }
+header strong { font-size:17px; letter-spacing:-.4px }
+header strong,.grow,input,textarea,progress { flex:1 }
+header strong svg { width:32px; height:32px }
+header .preference { position:relative; justify-content:center; color:var(--accent); background:var(--card); border:1px solid var(--line); border-radius:50%; width:44px; height:44px }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+header button { padding:0 7px; background:transparent; border:none; color:var(--sub) }
+#forget { color:var(--bad) }
+svg { width:20px; height:20px; flex:none }
+h1 { font-size:27px; line-height:1.22; letter-spacing:-.7px; margin:20px 0 }
+button,input,textarea,.card { background:var(--card); border:1px solid var(--line); border-radius:14px; color:inherit; font:inherit }
+button,input,textarea { padding:10px 12px; min-height:44px }
+button { -webkit-tap-highlight-color:transparent; cursor:pointer; font-weight:560; font-size:14px; touch-action:manipulation }
+button:active:not(:disabled) { opacity:.74 }
+button:disabled { opacity:.45; cursor:default }
+.primary { background:var(--solid); color:white; border-color:transparent }
+nav button { flex:1; padding:0 3px; font-size:14px; background:none; border:none; color:var(--sub); border-radius:12px }
+.bar,form,.card { margin:14px 0 }
+.bar h1 { margin:6px 0 }
+.bar .primary { border-radius:24px; flex:none }
+.card { padding:16px; border-radius:18px; box-shadow:0 4px 16px #00000005 }
+.list { padding:0; overflow:hidden }
+.row { width:100%; text-align:left; padding:15px 13px; gap:10px; background:none; border:0; border-radius:0; font-size:15px }
+.row+.row { border-top:1px solid var(--line) }
+.row small { font-size:12px; color:var(--sub); flex:none }
+.row svg:first-child { width:36px; height:36px; padding:8px; border-radius:11px; background:color-mix(in srgb,currentColor 11%,var(--card)) }
+.row svg:last-child { width:18px }
+[data-icon=file], [data-icon=clip], [data-icon=save], #lang svg, #refresh { color:var(--info) }
+[data-icon=folder], .approval > b { color:var(--warning) }
+[data-icon=chat], #appearance svg { color:var(--violet) }
+[data-icon=next] { color:var(--sub) }
+.row:active { background:var(--soft) }
+.muted,#notice { color:var(--sub); font-size:14px }
+#notice { color:var(--info); margin-block:14px }
+#notice.success { color:var(--success) }
+#notice.error { color:var(--bad) }
+#transfer { position:sticky; top:8px; z-index:2 }
+progress { accent-color:var(--info) }
+#transfer small, .running { color:var(--info); font-variant-numeric:tabular-nums }
+.running { display:flex; align-items:center; gap:9px; font-size:14px; padding-block:8px }
+.running::before { content:""; width:8px; height:8px; flex:none; background:currentColor; border-radius:50%; box-shadow:0 0 0 4px color-mix(in srgb,currentColor 12%,transparent) }
+header .preference:active { background:var(--soft) }
+#appearance svg { display:none }
+:root[data-theme=dark] #moon, :root[data-theme=light] #sun { display:block }
+nav button:active { background:var(--soft) }
+@media(prefers-reduced-motion:no-preference) {
+  button, input, textarea, .card, nav {
+    transition:background-color .14s ease-out, border-color .14s ease-out, color .14s ease-out, opacity .1s ease-out;
+  }
+  #sun, #moon { animation:activate .16s ease-out }
+  .running::before { animation:running-pulse 1.3s ease-in-out infinite }
+  @keyframes running-pulse { 50% { opacity:.4; transform:scale(.85) } }
+  @keyframes activate { from { opacity:.65 } }
+}
+.running button { margin-left:auto; color:var(--bad) }
+.approval button:first-of-type { color:var(--bad) }
+.approval button:last-of-type { color:var(--success) }
+pre { font:inherit; white-space:pre-wrap; margin:5px 0; line-height:1.65 }
+section .card { border:none; margin-block:18px; background:none; padding:0; box-shadow:none }
+section .mine { background:var(--soft); width:fit-content; max-width:92%; margin-left:auto; padding:10px 15px; border-radius:18px 18px 4px }
+section small { font-weight:600 }
+#workspace:has(.conversation) { display:flex; flex-direction:column; min-height:calc(100dvh - var(--dock) - 26px) }
+.conversation { flex:1; display:flex; flex-direction:column }
+.conversation .thread-heading { display:flex; align-items:center; gap:12px }
+.thread-heading h1 { font-size:19px; margin:0; line-height:1.4; letter-spacing:-.3px }
+.thread-heading button { flex:none; font-size:14px; color:var(--accent); background:none; border:none; padding-inline:0 }
+.conversation section { flex:1 }
+.conversation .bar { margin:0 }
+section+div .card button { margin:8px 10px 0 0 }
+section+div .bar { background:var(--card); padding:8px; border:1px solid var(--line); border-radius:20px; align-items:flex-end }
+textarea { resize:vertical; border:none; padding:8px }
+input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]):focus { outline:none; border-color:var(--sub) }
+textarea:focus { outline:none; box-shadow:inset 0 -1px var(--sub) }
+body.pairing #workspace { display:flex; flex-direction:column; min-height:calc(100dvh - 44px) }
+.pairing main { width:min(100%,358px); margin:auto; padding:12px 8px 5dvh }
+.pairing h1 { font-size:29px; margin-bottom:12px }
+.pairing p { color:var(--sub); font-size:15px; line-height:1.65; margin:0 0 28px }
+.pairing form { display:grid; gap:12px }
+.pairing input { font:600 17px/1.5 ui-monospace,monospace; text-align:center; padding:14px 8px; letter-spacing:.06em }
+.pairing .primary { height:50px; font-size:16px }
+.art { display:block; width:88%; height:auto; margin:0 auto 28px }
+@media(max-width:380px) {
+  header strong { font-size:15px }
+  body:not(.pairing) header strong span { display:none }
+  header button { padding-inline:9px }
+}
+@media(max-height:530px) { .art { display:none } }
+.composer .clips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px }
+.clips button { display:flex; align-items:center; gap:6px; max-width:100%; font-size:13px }
+.clips span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.composer .attach { border:none; border-radius:50%; padding:10px; background:var(--soft); display:grid; place-items:center; width:44px; flex:none }
+.composer textarea { max-height:180px }
+.composer .limit { text-align:center; font-size:12px; margin-top:5px }
+
+:root { --dock:calc(53px + env(safe-area-inset-bottom)) }
+body:has(#dock:not(:empty)) { padding-bottom:calc(var(--dock) + 12px) }
+.conversation > div:last-child:has(textarea) { position:sticky; bottom:var(--dock); padding:8px 0; background:var(--bg) }
+#dock { position:fixed; z-index:5; inset:auto 0 0; margin:auto; max-width:720px; height:var(--dock); border-radius:0; padding:3px 5px calc(3px + env(safe-area-inset-bottom)); background:var(--card); border-top:1px solid var(--line) }
+#dock button { display:grid; justify-items:center; align-content:center; gap:5px; height:46px; padding:0; font-size:11px; line-height:1.2 }
+#dock svg { width:20px; height:20px; color:inherit }
+#dock [aria-current] { background:var(--soft); color:var(--info) }
+body:has(#desktop:not([hidden]),#profile:not([hidden])) { overflow:hidden }
+#desktop { position:fixed; z-index:4; inset:0 0 var(--dock); background:var(--bg); overflow:auto; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left) }
+#desktop iframe { display:block; border:0; width:100%; height:100% }
+@media (min-width: 560px) and (orientation:landscape) and (max-height:540px) {
+  :root { --dock:0px; --rail:calc(61px + env(safe-area-inset-right)) }
+  body:has(#dock:not(:empty)) { padding-right:calc(14px + var(--rail)) }
+  #desktop, body #profile {
+    right:var(--rail); padding-bottom:env(safe-area-inset-bottom);
+  }
+  #desktop { padding-right:0 }
+  #dock {
+    flex-direction:column; inset:0 0 0 auto; width:var(--rail); height:auto;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    border-top:0; border-left:1px solid var(--line);
+  }
+  #dock button { width:60px }
+}
+#desktop:not([hidden]):has(iframe.immersive) {
+  right:0; bottom:0; padding-right:env(safe-area-inset-right); padding-bottom:env(safe-area-inset-bottom);
+}
+#desktop:not([hidden]):has(iframe.immersive) + #dock { display:none }
+#desktop .card { margin:20px auto; width:min(92%,480px) }
+#profile { position:fixed; inset:0 0 var(--dock); background:var(--bg); overflow:auto; z-index:4; padding:max(18px,env(safe-area-inset-top)) 16px; overscroll-behavior:contain }
+#profile > * { max-width:680px; margin-inline:auto }
+#profile .row .value { color:var(--sub) }
+.picker-sheet { --bar:var(--card); --muted:var(--sub) }
+@media (min-width:800px) and (min-height:541px) {
+  :root { --remote-width:clamp(740px,86vw,1180px); --gutter:clamp(24px,3vw,44px) }
+  body,#dock { max-width:var(--remote-width); padding-inline:var(--gutter) }
+  #profile > * { max-width:calc(var(--remote-width) - 2 * var(--gutter)) }
+  .conversation { width:100%; max-width:920px; margin-inline:auto }
+  section .mine { max-width:80% }
+  #dock button { display:flex; justify-content:center; align-items:center; gap:8px; font-size:14px }
+  .pairing main { width:414px }
+  .art { max-width:300px }
+}
+@media (hover:hover) and (pointer:fine) {
+  .row:hover,nav button:not([aria-current]):hover {
+    background-color:color-mix(in srgb,var(--info) 7%,var(--card))
+  }
+}
+#sessions:empty,#sessions:has(+main:not(:empty)) { display:none }
+@media (min-width:1000px) and (min-height:600px) {
+  :root { --rail:clamp(84px,7vw,112px); --dock:0px }
+  .pairing main {
+    width:min(100%,940px); display:grid; grid-template-columns:1fr 1fr; column-gap:7%;
+    padding:clamp(36px,4vw,64px); background:var(--card); border:1px solid var(--line);
+    border-radius:24px; box-shadow:0 10px 42px #1528490a
+  }
+  .pairing .art { grid-area:1/1/4/2; align-self:center; max-width:none; width:100%; margin:0 }
+  .pairing h1 { margin-top:0 }
+  .pairing form { margin:0 }
+  body:has(#dock:not(:empty)) { max-width:none; padding:0 0 0 var(--rail) }
+  #dock {
+    inset:0 auto 0 0; width:var(--rail); height:auto; padding:20px 8px; gap:8px;
+    flex-direction:column; border:0; border-right:1px solid var(--line)
+  }
+  #dock button { flex:none; width:100%; height:68px; flex-direction:column; gap:6px; font-size:13px }
+  #dock button:last-child { margin-top:auto }
+  #desktop:not(:has(iframe.immersive)),#profile { left:var(--rail) }
+  #profile > * { max-width:780px }
+  body:has(#dock:not(:empty)) #workspace {
+    padding:0 clamp(22px,3vw,52px) 24px; margin:auto; max-width:1540px
+  }
+  #workspace header { margin-bottom:0; padding-block:14px; border-bottom:1px solid var(--line) }
+  #workspace:has(#sessions:not(:empty)) {
+    display:grid; height:100dvh; min-height:0; overflow:hidden; padding-bottom:0;
+    grid-template-columns:clamp(282px,25vw,380px) minmax(0,1fr);
+    grid-template-rows:auto auto auto auto minmax(0,1fr);
+    column-gap:24px
+  }
+  #workspace:has(#sessions:not(:empty)) :is(header,#notice,#offer,#transfer) { grid-column:1/-1 }
+  #workspace > #sessions:not(:empty) {
+    display:flex; flex-direction:column; min-height:0; grid-area:5/1; padding-block:16px
+  }
+  #sessions .bar h1 { font-size:19px }
+  #sessions .list { margin:0; overflow:auto; overscroll-behavior:contain }
+  #sessions .row { padding:12px; font-size:14px }
+  #sessions .grow { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+  #sessions [aria-current] { color:var(--info); background:color-mix(in srgb,var(--info) 10%,var(--card)) }
+  #sessions:not(:empty)+main {
+    grid-area:5/2/6/3; padding:0 clamp(18px,2vw,36px) 16px; min-height:0; max-width:none;
+    overflow:auto; border-inline:1px solid var(--line); background:var(--card)
+  }
+  #sessions:not(:empty)+main:empty { display:grid; place-items:center; color:var(--sub) }
+  #sessions:not(:empty)+main:empty::before { content:attr(data-hint) }
+  #sessions+main.conversation { overflow:hidden }
+  .thread-heading { padding:18px 0; border-bottom:1px solid var(--line) }
+  .thread-heading h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  #sessions:not(:empty)+main .thread-heading button { display:none }
+  .conversation section { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 6px }
+  .conversation > div:last-child { max-height:44dvh; overflow:auto }
+  .conversation > div:last-child:has(textarea) { background:var(--card) }
+  .conversation .mine { background:color-mix(in srgb,var(--info) 10%,var(--card)) }
+  #sessions:empty+main:has(input[type=search]) {
+    display:grid; grid-template-columns:1fr minmax(300px,36%); align-items:center; gap:0 24px
+  }
+  #sessions:empty+main > .list { grid-column:1/-1; margin-top:0 }
+  #sessions:empty+main .row { padding-block:10px }
+  #sessions:empty+main > button { justify-self:start }
+}
+</style>
+<link rel="stylesheet" href="/desktop/picker.css">
+</head>
+<body>
+<div id="workspace">
+<header>
+  <strong><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#39424e"/><path d="m8 10 6 6-6 6m9 0h7" stroke="white" fill="none" stroke-width="2.6" stroke-linecap="round"/><circle fill="#d6dee8" cx="23" cy="9" r="2"/></svg><span>DevLauncher</span></strong>
+  <button type="button" class="preference" id="lang" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 5h13M8 2v3M4 8q2 5 7 8M12 5q-1 8-10 13m10 4 5-13 5 13m-8-5h6"/></svg></button>
+  <button type="button" class="preference" id="appearance" aria-haspopup="dialog">
+    <svg id="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
+    <svg id="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+  </button>
+  <button id="refresh" hidden></button><button id="forget" hidden></button>
+</header>
+<template id="devices">
+<svg class="art" viewBox="0 0 300 148" aria-hidden="true">
+  <ellipse cx="150" cy="127" rx="115" ry="7" fill="#262b31" opacity=".13"/>
+  <rect x="42" y="19" width="166" height="101" rx="10" fill="#353c48" stroke="#bbc1cb" stroke-width="4"/>
+  <path d="M30 116h190q0 10-15 10H45q-15 0-15-10Z" fill="#bcc1c8"/>
+  <path d="M61 34h20" stroke="#cdd3dc" stroke-width="4" stroke-dasharray="1 7" stroke-linecap="round"/>
+  <path d="m67 54 8 7-8 7m15 0h12" stroke="#f5f7fa" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M67 86h54m-54 10h32" stroke="#969fac" stroke-width="4" stroke-linecap="round"/>
+  <g transform="rotate(7 224 80)"><rect x="197" y="32" width="54" height="97" rx="12" fill="#707b8c" stroke="#282d36" stroke-width="4"/>
+  <path d="M217 39h14" stroke="#282d36" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="224" cy="80" r="15" fill="#f9fafc"/><path d="m217 80 5 5 9-10" stroke="#39424e" stroke-width="3" fill="none"/></g>
+  <path d="M146 80h49" stroke="#dde5ef" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round"/>
+</svg>
+</template>
+<div id="notice" role="status"></div>
+<div id="offer"></div>
+<div id="transfer"></div>
+<aside id="sessions"></aside>
+<main></main>
+</div>
+<div id="profile" hidden></div>
+<div id="desktop" hidden></div>
+<nav id="dock"></nav>
+<script type="module">
+import { openPicker } from '/desktop/picker.js'
+const $ = s => document.querySelector(s)
+const main = $('main'), notice = $('#notice'), transfer = $('#transfer')
+const dock=$('#dock'), desktop=$('#desktop'), profile=$('#profile')
+const sessions=$('#sessions'), drafts=new Map()
+let frame, expiryTimer, overlay=''
+const code = new URLSearchParams(location.hash.slice(1)).get('pair')
+if (location.hash) history.replaceState(null, '', location.pathname)
+const languageKey = 'devlauncher.locale', themeKey = 'devlauncher.mobile.appearance'
+function pref(key) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function save(key, value) {
+  try {
+    if(value==='system') localStorage.removeItem(key)
+    else localStorage.setItem(key,value)
+  } catch { /* Keep the current page usable without persistent storage. */ }
+}
+const system = matchMedia('(prefers-color-scheme: dark)')
+const lang = $('#lang'), appearance = $('#appearance')
+const language = pref(languageKey) || sessionStorage.language
+let zh = (language || navigator.language).toLowerCase().startsWith('zh')
+const t = (cn,en) => zh ? cn : en
+function paint() {
+  const dark = appearance.value==='dark' || (appearance.value==='system' && system.matches)
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  syncViewer()
+  $('meta[name=theme-color]').content = dark ? '#252932' : '#f6f6f6'
+}
+function labels() {
+  document.documentElement.lang = zh ? 'zh-CN' : 'en'
+  lang.setAttribute('aria-label', t('语言','Language'))
+  appearance.setAttribute('aria-label', t('外观','Appearance'))
+  $('#refresh').textContent=t('刷新','Refresh')
+  $('#forget').textContent=t('退出','Exit')
+  sessions.setAttribute('aria-label',t('会话列表','Conversations'))
+  dock.setAttribute('aria-label',t('主导航','Navigation'))
+}
+labels()
+lang.value = ['zh','en'].includes(language) ? language : 'system'
+appearance.value = ['dark','light'].includes(pref(themeKey)) ? pref(themeKey) : 'system'
+function choices(control) {
+  return [{value:'system',label:t('跟随系统','System')}, ...(control===lang
+    ? [{value:'zh',label:'简体中文'},{value:'en',label:'English'}]
+    : [{value:'light',label:t('雾银','Silver')},{value:'dark',label:t('石墨','Graphite')}])]
+}
+function pick(control,trigger) {
+  if(control.disabled)return
+  openPicker(trigger, {
+    title:control.getAttribute('aria-label'),closeLabel:t('关闭','Close'),
+    value:control.value,options:choices(control),
+    onValueChange(value) {
+      if(control.disabled)return
+      control.value=value
+      if(control===lang)return changeLanguage()
+      save(themeKey,value)
+      paint()
+      if(overlay==='me')renderProfile()
+    }
+  })
+}
+for(const control of [lang,appearance])control.onclick=()=>pick(control,control)
+system.addEventListener('change',paint)
+paint()
+const el = (tag, text='', cls='') => {
+  const node = document.createElement(tag)
+  node.className = cls
+  node.textContent = text
+  return node
+}
+function btn(label, action, cls='') {
+  const b = el('button',label,cls)
+  b.type = 'button'
+  b.onclick = action
+  return b
+}
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  const p = document.createElementNS(svg.namespaceURI,'path')
+  p.setAttribute('d', {
+    clip:'M20 12L11 21A6 6 0 0 1 2.5 12.5L12 3A4 4 0 0 1 17.7 8.7L8 18A2 2 0 0 1 5.2 15.2L14 6.5',
+    folder:'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z',
+    file:'M5 3H14L19 8V21H5Z M14 3V8H19 M9 13H15 M9 17H13',
+    chat:'M3 4H21V17H10L4 21V17H3Z M7 9H17 M7 13H13',
+    save:'M12 3V15M7 10L12 15L17 10M4 16V20H20V16',
+    user:'M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 21V19Q4 14 12 14T20 19V21Z',
+    monitor:'M3 4H21V16H3Z M12 16V20 M8 20H16',
+    next:'M9 6L15 12L9 18'
+  }[name])
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  svg.setAttribute('fill','none')
+  svg.setAttribute('stroke','currentColor')
+  svg.setAttribute('stroke-width','1.6')
+  svg.setAttribute('stroke-linejoin','round')
+  svg.dataset.icon=name
+  svg.append(p)
+  return svg
+}
+function message(text='',error=false) {
+  notice.className = error ? 'error' : ''
+  notice.textContent = text
+}
+const messages = {
+  "DevLauncher 收件夹": "DevLauncher Inbox",
+  "会话不存在或未授权": "Session missing or unauthorized",
+  "单个文件最多上传 256 MB": "Upload limit is 256 MB per file",
+  "单个文件最多下载 512 MB": "Download limit is 512 MB per file",
+  "收件夹已有同名文件，请重命名后上传": "File already exists. Rename before uploading.",
+  "文件不存在、已变化或未授权，请刷新列表": "File missing, changed or unavailable. Refresh the list.",
+  "文件名无效或属于敏感文件": "Invalid or sensitive file name",
+  "无效的文件筛选条件": "Invalid file filter",
+  "无法写入专用收件夹，请检查 Mac 上的目录权限和磁盘空间": "Check Mac inbox permissions and disk space.",
+  "暂时无法读取文件库，请在 Mac 上检查文件库": "Check the file library on your Mac.",
+  "未授权上传": "Upload access denied",
+  "未授权文件访问": "File access denied",
+  "请求过大": "Request too large",
+  "请重新配对": "Pair again",
+  "配对码错误或已过期": "Incorrect or expired pairing code",
+  "允许执行这条命令？": "Allow this command?",
+  "配对码已失效": "Pairing code expired. Generate a new code on your Mac.",
+  "文件授权已变更": "File access changed. Refresh to continue.",
+  "设备授权已失效": "Device access expired. Pair again.",
+  "未授权": "Access denied",
+  "权限已变更": "Access changed. Refresh to continue.",
+  "请求来源无效": "Invalid request origin",
+  "无效请求": "Invalid request",
+  "上传中断": "Upload interrupted",
+  "请在 Mac 安装 Codex 或配置可执行文件": "Install Codex or configure its executable on your Mac.",
+  "请在 Mac 确认会话状态": "Check the session on your Mac.",
+  "请在 Mac 上打开对应应用并确认账号已登录": "Open the app on your Mac and check that you are signed in.",
+  "请等当前任务结束": "Wait for the current task to finish.",
+  "正在处理其他会话，请稍后再试": "Another session is active. Try again later.",
+  "消息无效": "Invalid message",
+  "Codex 无法处理此操作，请检查版本或在 Mac 查看会话": "Codex could not complete this action. Check your version or review the session on your Mac."
+}
+const translate = value => !zh && Object.hasOwn(messages,value) ? messages[value] : value
+const rootFolder = name => name==='DevLauncher 收件夹' ? translate(name) : name
+const failed = () => t('连接失败，请检查 Mac 上的服务。','Could not connect. Check the service on your Mac.')
+let access, view='files', path=[], thread, search='', epoch=0, poll, active, sending=false
+let waitingUntil=0, grantTimer, pairing=false
+let dropTimer
+function syncViewer() {
+  frame?.contentWindow?.postMessage({type:'desktop.visible',visible:overlay==='desktop',
+    theme:document.documentElement.dataset.theme,lang:t('zh','en')},location.origin)
+}
+function closeViewer() {
+  clearTimeout(expiryTimer)
+  frame?.remove()
+  frame=null
+}
+function updateDesktop() {
+  clearTimeout(expiryTimer)
+  const until=access?.desktopUntil
+  if(!access?.desktop || access.readOnly || (until && until<=Date.now()))closeViewer()
+  if(frame) {
+    if(until)expiryTimer=setTimeout(updateDesktop,until-Date.now())
+    frame.title=t('远程桌面','Remote Desktop')
+    syncViewer()
+    return
+  }
+  if(overlay!=='desktop')return
+  desktop.replaceChildren()
+  if(!access?.desktop || access.readOnly || (until && until<=Date.now())){
+    const card=el('div','','card')
+    card.append(el('h1',t('远程桌面','Remote Desktop')),
+      el('p',t('请在 Mac 上为此设备开启远程桌面授权。','Allow desktop access for this device on your Mac.')),
+      btn(t('重新检测','Check again'),()=>refresh(),'primary'))
+    desktop.append(card)
+    return
+  }
+  const viewer=frame=el('iframe')
+  viewer.title=t('远程桌面','Remote Desktop')
+  viewer.src='/desktop/?embedded=1&lang='+t('zh','en')
+  viewer.onload=()=>{
+    if(frame!==viewer)return
+    viewer.classList.remove('immersive')
+    viewer.contentWindow.postMessage({type:'desktop.open',identity:'native',native:true},location.origin)
+    syncViewer()
+  }
+  desktop.append(viewer)
+  if(until)expiryTimer=setTimeout(updateDesktop,until-Date.now())
+}
+window.addEventListener('message',event=>{
+  if(!frame || event.source!==frame.contentWindow || event.origin!==location.origin)return
+  if(event.data?.type==='desktop.immersive')frame.classList.toggle('immersive',event.data.active===true)
+  if(event.data==='desktop.close' || event.data?.type==='desktop.close'){
+    closeViewer()
+    if(overlay==='desktop')showOverlay('')
+  }
+})
+function renderProfile() {
+  const list=el('div','','card list')
+  for(const control of [lang,appearance]){
+    const row=btn('',()=>pick(control,row),'row')
+    row.disabled=control.disabled
+    row.setAttribute('aria-haspopup','dialog')
+    const value=choices(control).find(item=>item.value===control.value)
+    row.append(el('span',control.getAttribute('aria-label'),'grow'),el('span',value.label,'value'),icon('next'))
+    list.append(row)
+  }
+  const detail=access.readOnly?t('只读','Read only'):t('已配对','Paired')
+  profile.replaceChildren(el('h1',t('我的','Me')),el('p','DevLauncher · '+detail,'muted'),list)
+  if(access.desktopUntil)profile.append(el('p',t('桌面授权至 ','Desktop access until ')+new Date(access.desktopUntil).toLocaleString(document.documentElement.lang),'muted'))
+  profile.append(btn(t('退出配对','Sign out'),()=>forget()))
+}
+function showOverlay(name) {
+  overlay=name
+  $('#workspace').inert=!!name
+  desktop.hidden=name!=='desktop'
+  profile.hidden=name!=='me'
+  if(name==='me')renderProfile()
+  updateDesktop()
+  const current=name || (view==='files'?'files':'chats')
+  for(const button of dock.children){
+    if(button.dataset.page===current)button.setAttribute('aria-current','page')
+    else button.removeAttribute('aria-current')
+  }
+}
+function navigation() {
+  dock.replaceChildren()
+  const tabs=[['chats','chat',t('对话','Chats')],['desktop','monitor',t('桌面','Desktop')],
+    ['files','folder',t('文件','Files')],['me','user',t('我的','Me')]]
+  for(const [page,symbol,label] of tabs){
+    const button=btn('',()=>{
+      if(page==='desktop'||page==='me')return showOverlay(page)
+      showOverlay('')
+      if((view==='files')===(page==='files'))return
+      view=page==='files'?'files':'codex'
+      thread=null
+      search=''
+      path=[]
+      refresh()
+    })
+    button.dataset.page=page
+    button.disabled=page==='chats' && !access.codex
+    button.append(icon(symbol),el('span',label))
+    dock.append(button)
+  }
+  showOverlay(overlay)
+}
+function showOffer() {
+  const slot=$('#offer'), item=access?.drop
+  slot.replaceChildren()
+  if(!item || thread || path.length)return
+  slot.append(btn(t('接收 Mac 文件 · ','Receive from Mac · ')+item.name+' · '+human(item.size),()=>move(item,false,true),'row card'))
+}
+// Refresh just the incoming item. Do not redraw a conversation or disturb a draft.
+function watchOffer() {
+  clearTimeout(dropTimer)
+  if(!access || document.hidden || !sessionStorage.token)return
+  const saved=access
+  dropTimer=setTimeout(async()=>{
+    if(saved!==access || document.hidden)return
+    try {
+      if(!active && !pairing) {
+        const next=await api('/status')
+        if(saved!==access)return
+        if(access.desktop!==next.desktop || access.desktopUntil!==next.desktopUntil || access.readOnly!==next.readOnly){
+          if(access.readOnly!==next.readOnly)return refresh(null,next)
+          if(frame && access.desktopUntil!==next.desktopUntil)closeViewer()
+          access.desktop=next.desktop
+          access.desktopUntil=next.desktopUntil
+          updateDesktop()
+          if(overlay==='me')renderProfile()
+        }
+        if(access.drop?.id!==next.drop?.id){access.drop=next.drop;showOffer()}
+      }
+    } catch {}
+    if(saved===access)watchOffer()
+  },12000)
+}
+function forget(reason) {
+  access=undefined
+  drafts.clear()
+  sessions.replaceChildren()
+  dock.replaceChildren()
+  showOverlay('')
+  profile.replaceChildren()
+  clearTimeout(dropTimer)
+  showOffer()
+  view='files'
+  path=[]
+  search=''
+  thread=null
+  clearTimeout(grantTimer)
+  waitingUntil=0
+  ++epoch
+  clearTimeout(poll)
+  sessionStorage.removeItem('token')
+  active?.abort()
+  main.classList.remove('conversation')
+  document.body.classList.add('pairing')
+  $('#refresh').hidden=true
+  const form=el('form'), field=el('input')
+  field.placeholder=t('16 位配对码','16-character code')
+  field.setAttribute('aria-label',field.placeholder)
+  field.autocomplete='off'
+  field.autocapitalize='characters'
+  field.spellcheck=false
+  field.required=true
+  const submit=el('button',t('配对','Pair'),'primary')
+  form.append(field,submit)
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const value=field.value.replace(/[\s-]/g,'').toUpperCase()
+    if(!/^[A-Z2-7]{16}$/.test(value))return message(t('请检查 16 位配对码。','Check your 16-character code.'),true)
+    submit.disabled=true
+    refresh(value)
+  }
+  main.replaceChildren($('#devices').content.cloneNode(true),el('h1',t('连接你的电脑','Connect your Mac')),
+    el('p',t('扫描 Mac 配对页的二维码，或输入页面上的 16 位配对码。','Scan the QR code on your Mac or enter its 16-character pairing code.')),form)
+  $('#forget').hidden = true
+  message(reason,!!reason)
+}
+async function api(route, payload) {
+  const headers = {'Content-Type':'application/json'}
+  const token=sessionStorage.token
+  if (route !== '/pair') headers.Authorization = 'Bearer '+token
+  const res = await fetch(route,{method:payload?'POST':'GET',headers,body:JSON.stringify(payload),cache:'no-store',redirect:'error'}).catch(()=>{throw Error(failed())})
+  const data = await res.json().catch(()=>({}))
+  if (!res.ok) {
+    if (res.status===401 && token===sessionStorage.token) forget(translate(data.error))
+    throw Error(translate(data.error) || failed())
+  }
+  return data
+}
+function human(n) {
+  const unit = n>=1048576 ? 1048576 : n>=1024 ? 1024 : 1
+  return (n/unit).toLocaleString(document.documentElement.lang,{maximumFractionDigits:1}) + (unit===1?' B':unit===1024?' KB':' MB')
+}
+function move(file, upload, offered=false) {
+  if (active) return message(t('请等待当前传输完成。','A transfer is in progress.'),true)
+  if (upload && file.size>256*1024*1024) return message(t('单个文件不能超过 256 MB。','Maximum file size is 256 MB.'),true)
+  message()
+  const xhr = active = new XMLHttpRequest()
+  lang.disabled=true
+  const meter = el('progress'), stats = el('small'), bar = el('div','','bar')
+  bar.append(meter,stats,btn(t('取消','Cancel'),()=>xhr.abort()))
+  transfer.className = 'card'
+  transfer.replaceChildren(el('b',file.name),bar)
+  xhr.open(upload?'POST':'GET',upload?'/upload?name='+encodeURIComponent(file.name):'/download?id='+encodeURIComponent(file.id))
+  xhr.setRequestHeader('Authorization','Bearer '+sessionStorage.token)
+  xhr.responseType='blob'
+  const source = upload ? xhr.upload : xhr
+  source.onprogress = e => {
+    if (e.lengthComputable && e.total) meter.value=e.loaded/e.total
+    stats.textContent=human(e.loaded)
+  }
+  xhr.onerror=()=>message(failed(),true)
+  xhr.onloadend=()=>{
+    active=null
+    lang.disabled=sending||pairing
+    transfer.replaceChildren()
+    transfer.className=''
+  }
+  xhr.onload=async()=>{
+    if (xhr.status<200 || xhr.status>=300) {
+      if (xhr.status===401) return forget()
+      let detail
+      try { detail=JSON.parse(await xhr.response.text()).error } catch {}
+      return message(translate(detail) || failed(),true)
+    }
+    if (upload) {
+      if (view==='files') load()
+      message(t('已传到 Mac 收件夹','Sent to Mac inbox')+' · '+file.name)
+      notice.className='success'
+    } else {
+      if(offered && xhr.response.size!==file.size)return message(failed(),true)
+      const link=el('a')
+      link.download=file.name
+      link.href=URL.createObjectURL(xhr.response)
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+      message(t('已开始保存','Saving')+' · '+file.name)
+      if(offered){
+        try {
+          await api('/drop/received',{ref:file.id})
+          if(access?.drop?.id===file.id){access.drop=null;showOffer()}
+        } catch {message(t('已收到文件，回执未送达','Received. Could not confirm with your Mac.'),true)}
+      }
+    }
+  }
+  xhr.send(upload?file:null)
+}
+function files(key) {
+  const top=el('div','','bar'), list=el('div','','card list'), form=el('form'), q=el('input')
+  if (path.length) top.append(btn('← '+t('返回','Back'),()=>{path.pop();search='';load()}))
+  top.append(el('h1',(path.length===1 ? rootFolder(path[0].name) : path.at(-1)?.name) || t('文件互传','Files'),'grow'))
+  if (access.upload && !access.readOnly) {
+    const input=el('input')
+    input.type='file'
+    input.onchange=()=>{if(input.files[0]) move(input.files[0],true);input.value=''}
+    top.append(btn(t('传到 Mac','Send to Mac'),()=>input.click(),'primary'))
+  }
+  main.append(top)
+  if (!(access.library||access.upload||access.folders)) {
+    main.append(el('div',t('可接收 Mac 单独发送的文件。浏览文件库需在 Mac 上另行授权。','You can receive individual files. Browsing the library requires separate permission on your Mac.'),'card'))
+    return
+  }
+  q.type='search'
+  q.placeholder=t('搜索文件','Search files')
+  q.setAttribute('aria-label',q.placeholder)
+  q.value=search
+  q.enterKeyHint='search'
+  q.oninput=e=>{
+    if(!search || q.value || e.isComposing)return
+    search=''
+    load()
+    main.querySelector('input[type=search]')?.focus({preventScroll:true})
+  }
+  form.append(q,el('button',t('搜索','Search')))
+  form.onsubmit=e=>{e.preventDefault();search=q.value.trim();load()}
+  main.append(form,list)
+  async function page(offset) {
+    const data=await api('/files',{folder:path.at(-1)?.id,q:search,offset})
+    if(key!==epoch) return
+    for (const item of data.items) {
+      const row=btn('',()=>{
+        if(!item.folder) return move(item,false)
+        path.push(item); search=''; load()
+      },'row')
+      row.append(icon(item.folder?'folder':'file'),el('span',item.folder && !path.length ? rootFolder(item.name) : item.name,'grow'))
+      if(!item.folder) row.append(el('small',human(item.size)))
+      row.append(icon(item.folder?'next':'save'))
+      list.append(row)
+    }
+    if(!list.children.length) list.append(el('div',t('暂无文件','No files found'),'row muted'))
+    if(data.more && data.items.length) {
+      const more=btn(t('加载更多','Load more'),async()=>{
+        more.disabled=true
+        try {await page(offset+data.items.length);more.remove()}
+        catch(e){more.disabled=false;message(e.message,true)}
+      })
+      main.append(more)
+    }
+  }
+  return page(0)
+}
+function encodeAttachment(file) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onerror=reader.onabort=()=>reject(Error(t('附件读取失败，请重新选择。','Could not read attachment. Select it again.')))
+    reader.onload=()=>resolve({name:file.name,data:reader.result.slice(reader.result.indexOf(',')+1)})
+    reader.readAsDataURL(file)
+  })
+}
+function projectPicker(projects) {
+  if(sending)return
+  clearTimeout(poll)
+  ++epoch
+  main.classList.remove('conversation')
+  const top=el('div','','bar')
+  top.append(el('h1',t('选择项目','Select project'),'grow'),btn(t('取消','Cancel'),load))
+  const menu=el('div','','card list')
+  main.replaceChildren(top,menu)
+  if(!projects.length) menu.append(el('div',t('请先在 Mac 上打开一个 Codex 项目。','Open a Codex project on your Mac first.'),'row muted'))
+  for(const project of projects) {
+    const row=btn('',()=>{
+      thread=drafts.get('project:'+project.id) || {project:project.id,title:project.name}
+      load()
+    },'row')
+    row.append(icon('folder'),el('span',project.name,'grow'),icon('next'))
+    menu.append(row)
+  }
+}
+async function chats(key) {
+  const id=thread?.id
+  const call=(op,body={})=>api('/ai/'+op,{provider:'codex',id,...body})
+  const writable=!access.readOnly
+  main.dataset.hint=t('选择左侧会话查看消息','Select a conversation to view messages')
+  async function renderSessions() {
+    const top=el('div','','bar')
+    top.append(el('h1','Codex','grow'))
+    const data=await api('/ai/list',{provider:'codex'})
+    if(key!==epoch)return
+    const list=el('div','','card list')
+    if(writable)top.append(btn(t('新建会话','New chat'),()=>projectPicker(data.projects||[]),'primary'))
+    if(!data.items.length)list.append(el('div',t('暂无会话','No conversations'),'row muted'))
+    for(const item of data.items) {
+      const b=btn('',()=>{
+        if(sending)return
+        thread=drafts.get('codex:'+item.id) || item
+        load()
+      },'row')
+      b.dataset.thread=item.id
+      b.append(icon('chat'),el('span',item.title||item.id,'grow'),icon('next'))
+      list.append(b)
+    }
+    sessions.replaceChildren(top,list)
+    selectSession()
+  }
+  function selectSession(){
+    for(const row of sessions.querySelectorAll('[data-thread]')){
+      if(row.dataset.thread===id)row.setAttribute('aria-current','true')
+      else row.removeAttribute('aria-current')
+    }
+  }
+  if(!thread)return renderSessions()
+  if(!sessions.childElementCount)renderSessions().catch(e=>{if(key===epoch)message(e.message,true)})
+  else selectSession()
+  const logs=el('section'), controls=el('div'), input=el('textarea')
+  input.placeholder=t('发送消息','Message')
+  const conversation=thread
+  input.value=conversation.draft || ''
+  input.setAttribute('aria-label',input.placeholder)
+  input.rows=2
+  const heading=el('div','','thread-heading')
+  heading.append(btn('← '+t('会话','Chats'),()=>{thread=null;load()}),el('h1',thread.title))
+  main.classList.add('conversation')
+  const plan=el('small','','muted')
+  plan.setAttribute('role','status')
+  plan.hidden=true
+  main.append(heading,logs,plan,controls)
+  const creating=!!conversation.project && !id
+  const attached=conversation.attached ||= []
+  const draftKey=id ? 'codex:'+id : 'project:'+conversation.project
+  function keepDraft(){
+    if(conversation.draft || attached.length)drafts.set(draftKey,conversation)
+    else drafts.delete(draftKey)
+  }
+  input.oninput=()=>{conversation.draft=input.value;keepDraft()}
+  const composer=el('div','','composer'), clips=el('div','','clips'), bar=el('div','','bar')
+  const picker=el('input')
+  picker.type='file'
+  picker.multiple=true
+  picker.hidden=true
+  const attach=btn('',()=>picker.click(),'attach')
+  attach.append(icon('clip'))
+  attach.setAttribute('aria-label',t('添加附件','Add attachments'))
+  const send=btn(t('发送','Send'),()=>{
+    if(input.value.trim() || attached.length)act(creating?'create':'send',{text:input.value})
+  },'primary')
+  function renderClips(){
+    keepDraft()
+    clips.replaceChildren()
+    attached.forEach((file,i)=>{
+      const remove=btn('',()=>{attached.splice(i,1);renderClips()})
+      remove.setAttribute('aria-label',t('移除 ','Remove ')+file.name)
+      remove.append(icon('file'),el('span',file.name),el('small',human(file.size)),el('b','×'))
+      clips.append(remove)
+    })
+    clips.hidden=!attached.length
+  }
+  picker.onchange=()=>{
+    const files=Array.from(picker.files)
+    picker.value=''
+    if(key!==epoch || sending)return
+    const all=attached.concat(files)
+    if(all.length>10 || all.reduce((sum,f)=>sum+f.size,0)>8*1024*1024){
+      return message(t('最多 10 个附件，合计不超过 8 MB。','Up to 10 attachments, 8 MB total.'),true)
+    }
+    message()
+    attached.push(...files)
+    renderClips()
+  }
+  renderClips()
+  bar.append(attach,picker,input,send)
+  composer.append(clips,bar,el('div',t('图片和文件 · 最多 10 个，共 8 MB','Photos and files · Up to 10, 8 MB total'),'muted limit'))
+  let revision=0,lastControls,lastMessages
+  async function act(op,body={}) {
+    if(sending || key!==epoch)return
+    sending=true
+    revision++
+    lang.disabled=true
+    clearTimeout(poll)
+    controls.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true)
+    message()
+    let created
+    try {
+      if(op==='create')body.project=conversation.project
+      if((op==='create'||op==='send') && attached.length){
+        body.attachments=await Promise.all(attached.map(encodeAttachment))
+        if(key!==epoch)return
+      }
+      const result=await call(op,body)
+      if(op==='create')created=result
+      if(op==='send'||op==='create'){
+        conversation.draft=input.value=''
+        attached.length=0
+        renderClips()
+      }
+    }catch(e){if(key===epoch)message(e.message,true)}
+    finally{
+      sending=false
+      lang.disabled=!!active||pairing
+      controls.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=false)
+    }
+    if(key!==epoch)return
+    if(created){thread={id:created.id,title:created.title||conversation.title};sessions.replaceChildren();await load();return}
+    if(!creating)update().catch(e=>{if(key===epoch)message(e.message,true)})
+  }
+  async function update() {
+    const rev=++revision
+    const data=await call('history')
+    if(key!==epoch || rev!==revision)return
+    if((data.running || data.shared) && !document.hidden){
+      poll=setTimeout(()=>{
+        if(key===epoch && !document.hidden)update().catch(e=>{if(key===epoch)message(e.message,true)})
+      },data.running?2000:3000)
+    }
+    const progress=(data.running || data.desktop || data.prompt) && data.progress
+    const steps=progress?.total ? t('步骤','Steps')+' '+progress.done+'/'+progress.total : ''
+    if(plan.textContent!==steps)plan.textContent=steps
+    plan.hidden=!steps
+    const nextControls=data.prompt?.id || (data.desktop?'desktop':data.running?'running':'idle')
+    if(nextControls!==lastControls){
+      lastControls=nextControls
+      controls.replaceChildren()
+      if(!writable)controls.append(el('div',t('只读历史','Read-only history'),'muted'))
+      else if(data.desktop)controls.append(el('div',t('Mac 正在执行任务，完成后可继续发送。','Task running on Mac. Send again when it finishes.'),'running'))
+      else if(data.prompt){
+        const p=data.prompt, card=el('div','','card approval')
+        card.append(el('b',translate(p.title)),el('pre',p.detail))
+        for(const approve of [false,true])card.append(btn(approve?t('允许','Allow'):t('拒绝','Decline'),()=>act('approve',{promptId:p.id,approve})))
+        controls.append(card)
+      }else if(data.running){
+        const running=el('div','','running')
+        const status=el('span',t('正在回复','Replying'))
+        status.setAttribute('role','status')
+        running.append(status,btn(t('停止生成','Stop'),()=>act('stop')))
+        controls.append(running)
+      }
+      else controls.append(composer)
+    }
+    if(lastMessages && lastMessages.length===data.messages.length &&
+       lastMessages.every((m,i)=>m.role===data.messages[i].role && m.text===data.messages[i].text))return
+    lastMessages=data.messages
+    const scroll=getComputedStyle(logs).overflowY==='auto' ? logs : document.scrollingElement
+    const bottom=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<100
+    logs.replaceChildren()
+    for(const m of data.messages) {
+      const block=el('div','','card'+(m.role==='user'?' mine':''))
+      block.append(el('small',m.role==='user'?t('我','You'):m.role==='assistant'?'Codex':m.role,'muted'),el('pre',m.text))
+      logs.append(block)
+    }
+    if(bottom || !logs.dataset.ready) scroll.scrollTop=scroll.scrollHeight
+    logs.dataset.ready='true'
+  }
+  if(creating && writable){
+    logs.append(el('p',t('发送首条消息即可新建会话。','Send the first message to start a chat.'),'muted'))
+    controls.append(composer)
+  }else await update()
+}
+async function load() {
+  clearTimeout(poll)
+  const key=++epoch
+  main.classList.remove('conversation')
+  main.replaceChildren()
+  message()
+  try {
+    if(!access)return
+    showOffer()
+    navigation()
+    if(view==='files'){sessions.replaceChildren();await files(key)}
+    else await chats(key)
+  } catch(e){if(key===epoch)message(e.message,true)}
+}
+// Watch for the first grant more frequently for one minute after pairing.
+function waitForGrant() {
+  clearTimeout(grantTimer)
+  if(document.hidden || Date.now()>=waitingUntil || !access || !sessionStorage.token)return
+  if(access.drop || access.library || access.folders || access.upload || access.codex || access.desktop){
+    waitingUntil=0
+    return
+  }
+  const key=epoch
+  grantTimer=setTimeout(async()=>{
+    try {
+      const next=await api('/status')
+      if(key!==epoch)return
+      if(next.drop || next.library || next.folders || next.upload || next.codex || next.desktop) return refresh(null,next)
+    }catch{ /* A short disconnect can outlast one check. */ }
+    if(key===epoch)waitForGrant()
+  },2500)
+}
+async function refresh(pair,knownStatus) {
+  if(pairing)return
+  clearTimeout(grantTimer)
+  const key=++epoch
+  clearTimeout(poll)
+  if(pair)lang.disabled=true
+  message(t('连接中…','Connecting…'))
+  try {
+    if(pair) {
+      pairing=true
+      sessionStorage.removeItem('token')
+      const {token}=await api('/pair',{code:pair})
+      if(key!==epoch)return
+      if(!token)throw Error(failed())
+      sessionStorage.token=token
+      waitingUntil=Date.now()+60000
+    }
+    if(!sessionStorage.token)return forget()
+    const status=knownStatus || await api('/status')
+    if(key!==epoch)return
+    if(access && status.fileRevision!==access.fileRevision){
+      path=[]
+      search=''
+    }
+    if(frame && access?.desktopUntil!==status.desktopUntil)closeViewer()
+    if(access && (access.codex!==status.codex || access.readOnly!==status.readOnly))drafts.clear()
+    sessions.replaceChildren()
+    access=status
+    watchOffer()
+    document.body.classList.remove('pairing')
+    $('#refresh').hidden=false
+    $('#forget').hidden=false
+    if(view!=='files'&&!access[view]){view='files';thread=null}
+    await load()
+    waitForGrant()
+  } catch(e) {
+    if(key!==epoch)return
+    if(!sessionStorage.token)return forget(e.message)
+    document.body.classList.remove('pairing')
+    $('#refresh').hidden=false
+    $('#forget').hidden=false
+    main.replaceChildren()
+    sessions.replaceChildren()
+    message(e.message,true)
+  } finally {
+    if(pair)pairing=false
+    lang.disabled=!!active||sending
+    if(overlay==='me')renderProfile()
+  }
+}
+function resume() {
+  if(!sessionStorage.token || sending || pairing || document.hidden)return
+  refresh()
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearTimeout(poll);clearTimeout(grantTimer);clearTimeout(dropTimer)}
+  else resume()
+})
+window.addEventListener('online',resume)
+$('#refresh').onclick=()=>refresh()
+$('#forget').onclick=()=>forget()
+async function changeLanguage(){
+  const next=lang.value
+  const enteredCode=$('.pairing input')?.value
+  save(languageKey,next)
+  sessionStorage.removeItem('language')
+  zh=(next==='system'?navigator.language:next).toLowerCase().startsWith('zh')
+  labels()
+  if(!sessionStorage.token) {
+    forget()
+    if(enteredCode) $('.pairing input').value=enteredCode
+  } else {
+    await refresh()
+  }
+}
+refresh(code)
+</script>
+</body>
+</html>

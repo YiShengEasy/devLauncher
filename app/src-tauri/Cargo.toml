@@ -1,10 +1,24 @@
 [package]
 name = "app"
-version = "0.3.0"
+version = "0.4.1"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
 default-run = "app"
+
+# Keep the app and pixel processing optimized for throughput. Prefer smaller
+# code for dependencies and let ThinLTO remove unused cross-crate paths.
+[profile.release]
+lto = "thin"
+opt-level = "s"
+
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.app]
+opt-level = 3
+codegen-units = 1
+strip = "symbols"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -18,6 +32,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+
 [features]
 capture-smoke = []
 
@@ -26,6 +41,17 @@ name = "capture_smoke"
 required-features = ["capture-smoke"]
 
 [dependencies]
+tokio-native-tls="0.3"
+hyper= {version="1",features= ["client", "http1"] }
+hyper-util= {version="0.1",features= ["tokio"] }
+http-body-util="0.1"
+bytes="1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+httparse = "1"
+plist = "1"
+libc = "0.2"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+time = "0.3"
 tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -37,7 +63,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 sha2 = "0.10"
-zip = "2"
+# Keep all archive readers. Writers use flate2 levels 1 and 6, never Zopfli.
+zip = { version = "2", default-features = false, features = [
+  "aes-crypto", "bzip2", "deflate64", "deflate-flate2", "flate2",
+  "lzma", "time", "zstd", "xz"
+] }
 regex = "1"
 unicode-normalization = "0.1"
 open = "5"
@@ -49,18 +79,21 @@ data-encoding = "2"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Remote desktop: screen capture + WebSocket streaming
-# Use screenshots (GDI-based) instead of scrap (DXGI) for better Windows compatibility
-screenshots = "0.8"
 enigo = "0.2"
-tokio = { version = "1", features = ["full"] }
-tokio-tungstenite = "0.26"
+tokio = { version = "1", features = [
+  "fs", "io-util", "io-std", "macros", "net", "parking_lot", "process", "rt-multi-thread", "sync", "time"
+] }
+tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+ring = "0.17"
+subtle = "2.6"
 futures-util = "0.3"
 rand = "0.8"
 md4 = "0.10"
 tempfile = "3"
 zeroize = "1"
 ureq = "2"
-windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+dom_query = { version = "0.27", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 portable-pty = "0.8"
 ssh2 = { version = "0.9.6", features = ["vendored-openssl"] }
 tokio-postgres = "0.7"
@@ -73,6 +106,10 @@ toml = "=0.9.12"
 rusqlite = { version = "0.37", features = ["bundled"] }
 notify = "8"
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Retain GDI capture on Windows. macOS uses Core Graphics throughout.
+screenshots = "0.8"
+
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.25", default-features = false, features = ["net"] }
 rustix = { version = "1", features = ["fs"] }
@@ -82,5 +119,5 @@ core-foundation = "0.10"
 objc2 = "0.6.4"
 block2 = "0.6.2"
 core-graphics = "0.25.0"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSResponder", "NSImage", "NSImageView", "NSCell", "NSControl", "NSGraphics", "NSScreen", "NSWorkspace", "NSPasteboard", "NSEvent", "NSWindow", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSURL", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSString", "NSTimer", "block2", "std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSGraphicsContext", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSView", "NSResponder", "NSImage", "NSImageView", "NSImageRep", "NSBitmapImageRep", "objc2-core-graphics", "NSCell", "NSControl", "NSGraphics", "NSScreen", "NSWorkspace", "NSRunningApplication", "NSPasteboard", "NSEvent", "NSWindow", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSURL", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSNotification", "NSOperation", "NSObject", "NSString", "NSTimer", "block2", "std"] }

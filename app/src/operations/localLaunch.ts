@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { projectPlans, type LaunchPlan } from "./launchPlans";
 import { validateHealth, type OperationsProject, type OperationsService } from "./model";
@@ -20,6 +21,7 @@ export interface LocalPlan {
     ports: number[];
     healthPath: string | null;
     command: string;
+    nativeIni?: boolean;
     issues?: string[];
     reuse: boolean;
   }[];
@@ -43,10 +45,10 @@ export function sameLocalSource({ target }: LaunchPlan, source: LocalPlan): bool
 
 export async function currentLocalSource(plan: LaunchPlan) {
   const { target } = plan;
-  if (target.type !== "local") throw new Error("本机方案不存在");
+  if (target.type !== "local") throw new Error(tr("本机方案不存在", "Local plan missing"));
   const { catalog, profile, plan: name, digest } = target;
   const source = await invoke<LocalPlan>("local_launch_inspect", { catalog, profile, plan: name, digest });
-  if (!source?.digest || !sameLocalSource(plan, source) || source.digest !== target.digest) throw new Error("此启动方案已变更，请重新导入并核对。");
+  if (!source?.digest || !sameLocalSource(plan, source) || source.digest !== target.digest) throw new Error(tr("此启动方案已变更，请重新导入并核对。", "Plan changed. Import and review again."));
   return source;
 }
 
@@ -86,11 +88,11 @@ export function listedConfigFile(file: LocalConfigFile, entries: { path: string;
 }
 
 export function importSuggestion(project: OperationsProject, source: LocalPlan) {
-  if (project.launchPlans?.some(plan => sameLocalSource(plan, source))) return "已导入";
-  if (project.localDirectory === source.root) return "同一目录";
+  if (project.launchPlans?.some(plan => sameLocalSource(plan, source))) return tr("已导入", "Imported");
+  if (project.localDirectory === source.root) return tr("同一目录", "Same directory");
   const compact = (s: string) => normalized(s).replace(/[\s_-]+/g, "");
   // Match "Demo 前后端" and "UWB RodSense", never sibling repositories like demo-video.
-  return compact(project.name).replace(/前后端$/, "") === compact(source.profile) ? "名称相近" : "";
+  return compact(project.name).replace(/前后端$/, "") === compact(source.profile) ? tr("名称相近", "Similar name") : "";
 }
 
 export function namedPlan(project: OperationsProject | undefined, name: string) {
@@ -98,15 +100,15 @@ export function namedPlan(project: OperationsProject | undefined, name: string) 
 }
 
 export function validateConfig(source: LocalPlan, path: string) {
-  if (!source.selectable) throw new Error("此方案使用固定配置文件");
+  if (!source.selectable) throw new Error(tr("此方案使用固定配置文件", "This plan uses a fixed config"));
   const root = source.root.replaceAll("\\", "/").replace(/\/+$/, "");
   const file = path.replaceAll("\\", "/");
   if (!file.startsWith(root + "/") || file.split("/").includes("..")) {
-    throw new Error("请选择当前项目目录内的配置文件");
+    throw new Error(tr("请选择当前项目目录内的配置文件", "Choose a config in the project directory"));
   }
   if (source.extensions.length && !source.extensions.some(ext =>
     file.toLowerCase().endsWith("." + ext.replace(/^\./, "").toLowerCase()))) {
-    throw new Error(`请选择以下类型的配置文件 · ${source.extensions.join("、")}`);
+    throw new Error(tr(`请选择以下类型的配置文件 · ${source.extensions.join("、")}`, `Supported file types · ${source.extensions.join("、")}`));
   }
 }
 
@@ -115,13 +117,13 @@ export function buildLocalImport(source: LocalPlan, options: ImportOptions, newI
   const { existing, replaceId, config } = options;
   const name = options.planName.trim();
   const projectName = existing?.name ?? options.projectName.trim();
-  if (!projectName || !name) throw new Error("请填写项目名称和方案名称");
+  if (!projectName || !name) throw new Error(tr("请填写项目名称和方案名称", "Enter project and plan names"));
   if (existing?.environment === "production" && !options.confirmProduction) {
-    throw new Error("请确认将此方案绑定到生产分组项目");
+    throw new Error(tr("请确认将此方案绑定到生产分组项目", "Confirm linking to a production project"));
   }
   const matched = namedPlan(existing, name);
-  if (matched && !sameLocalSource(matched, source)) throw new Error("已有其他方案使用此名称，请更换方案名称");
-  if (matched?.id !== replaceId) throw new Error("请核对并确认要更新的本机方案");
+  if (matched && !sameLocalSource(matched, source)) throw new Error(tr("已有其他方案使用此名称，请更换方案名称", "Plan name taken"));
+  if (matched?.id !== replaceId) throw new Error(tr("请核对并确认要更新的本机方案", "Review and confirm the local plan"));
   if (config !== null) validateConfig(source, config);
 
   const planId = matched?.id ?? newId();
@@ -130,20 +132,20 @@ export function buildLocalImport(source: LocalPlan, options: ImportOptions, newI
     id: planId, name, target: { type: "local", profile, plan, catalog, digest, config },
   };
   const plans = existing?.launchPlans ?? [];
-  if (!matched && plans.length >= 32) throw new Error("每个项目最多绑定 32 个启动方案");
+  if (!matched && plans.length >= 32) throw new Error(tr("每个项目最多绑定 32 个启动方案", "Max 32 plans per project"));
   const launchPlans = matched ? plans.map(p => p.id === planId ? binding : p) : [...plans, binding];
 
   const prior = existing?.services ?? [];
   const retained = prior.filter(s => s.launch?.planId !== planId);
   const ports = new Set<number>();
   const imported = source.services.flatMap(service => {
-    if (!service.ports.length) throw new Error(`${service.name} 缺少检查端口`);
+    if (!service.ports.length) throw new Error(tr(`${service.name} 缺少检查端口`, `${service.name} needs a port`));
     return service.ports.map((port, index): OperationsService => {
       if (!Number.isInteger(port) || port <= 0 || port > 65535 || ports.has(port)) {
-        throw new Error(`清单中的端口无效或重复 · ${port}`);
+        throw new Error(tr(`清单中的端口无效或重复 · ${port}`, `Invalid or duplicate port · ${port}`));
       }
       if (retained.some(s => s.checkOnly && s.port === port)) {
-        throw new Error(`端口 ${port} 已用于外部依赖检查，请核对项目或选择新建项目`);
+        throw new Error(tr(`端口 ${port} 已用于外部依赖检查，请核对项目或选择新建项目`, `Port ${port} already checks an external dependency. Review or create another project.`));
       }
       ports.add(port);
       const old = prior.find(s => s.launch?.planId === planId && s.launch.stepId === service.stepId && s.port === port);
@@ -157,12 +159,12 @@ export function buildLocalImport(source: LocalPlan, options: ImportOptions, newI
       };
     });
   });
-  if (!imported.length) throw new Error("此方案没有可导入的服务");
+  if (!imported.length) throw new Error(tr("此方案没有可导入的服务", "No services to import"));
   const services = [...retained, ...imported];
-  if (services.length > 8) throw new Error("导入后超过项目的 8 条服务检查上限，请精简检查或新建项目");
+  if (services.length > 8) throw new Error(tr("导入后超过项目的 8 条服务检查上限，请精简检查或新建项目", "Limit of 8 checks exceeded. Remove checks or create another project."));
   const project: OperationsProject = existing ? { ...existing, launchPlans, services } : {
     id: newId(), name: projectName, localDirectory: source.root, environment: "local",
-    group: "开发服务", favorite: false, color: "teal", icon: "boxes",
+    group: tr("开发服务", "Dev service"), favorite: false, color: "teal", icon: "boxes",
     workflowId: "", ports: [], defaultPlanId: planId, launchPlans, services,
   };
   return { project, planId };

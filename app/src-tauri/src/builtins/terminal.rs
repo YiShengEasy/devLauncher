@@ -28,7 +28,19 @@ pub struct TerminalState {
     outputs: Arc<Mutex<HashMap<String, Arc<Mutex<Vec<u8>>>>>>,
     // Only the standalone terminal consumes this queue. Workflow and task PTYs
     // are independent, even while the terminal webview is still loading.
-    pending: Mutex<VecDeque<Arc<str>>>,
+    pending: Mutex<VecDeque<PendingCommand>>,
+}
+
+#[derive(Clone)]
+struct PendingCommand {
+    text: Arc<str>,
+    cwd: Option<PathBuf>,
+}
+
+impl From<&str> for PendingCommand {
+    fn from(text: &str) -> Self {
+        Self { text: text.into(), cwd: None }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -367,9 +379,18 @@ pub(crate) fn stage_terminal_command(
     state: &TerminalState,
     command: String,
 ) -> Result<(), String> {
+    stage_terminal_command_in_dir(app, state, command, None)
+}
+
+pub(crate) fn stage_terminal_command_in_dir(
+    app: &tauri::AppHandle,
+    state: &TerminalState,
+    command: String,
+    cwd: Option<PathBuf>,
+) -> Result<(), String> {
     // Stage BEFORE creating the view: the initial handshake can finish before
     // show/focus returns. Do not hold a mutex across any native window call.
-    let item: Arc<str> = command.into();
+    let item = PendingCommand { text: command.into(), cwd };
     state.pending.lock().map_err(|e| e.to_string())?.push_back(item.clone());
     let result = super::open_tool(app, "terminal", false).and_then(|()| {
         // Only send a wake-up. The script itself stays in the native FIFO.
@@ -387,8 +408,8 @@ pub(crate) fn stage_terminal_command(
     Ok(())
 }
 
-fn withdraw(queue: &mut VecDeque<Arc<str>>, item: &Arc<str>) -> bool {
-    queue.iter().position(|other| Arc::ptr_eq(other, item))
+fn withdraw(queue: &mut VecDeque<PendingCommand>, item: &PendingCommand) -> bool {
+    queue.iter().position(|other| Arc::ptr_eq(&other.text, &item.text))
         .and_then(|i| queue.remove(i)).is_some()
 }
 
@@ -403,23 +424,24 @@ pub fn terminal_run(
 
 #[tauri::command]
 pub fn terminal_take_pending_cmd(state: tauri::State<'_, TerminalState>) -> Option<String> {
-    state.pending.lock().ok()?.pop_front().map(|item| item.to_string())
+    state.pending.lock().ok()?.pop_front().map(|item| item.text.to_string())
 }
 
 fn deliver_pending(
-    queue: &mut VecDeque<Arc<str>>,
+    queue: &mut VecDeque<PendingCommand>,
     active: bool,
-    spawn: impl FnOnce(Option<&str>) -> Result<(), String>,
+    spawn: impl FnOnce(Option<&str>, Option<&Path>) -> Result<(), String>,
     mut write: impl FnMut(&str) -> Result<(), String>,
 ) -> Result<(), String> {
     // Keep the cold command until the PTY accepts the spawn. Repeated wakeups
     // see the existing session and cannot send that first command a second time.
     if !active {
-        spawn(queue.front().map(AsRef::as_ref))?;
+        let first = queue.front();
+        spawn(first.map(|item| &*item.text), first.and_then(|item| item.cwd.as_deref()))?;
         queue.pop_front();
     }
     while let Some(command) = queue.front() {
-        write(command)?;
+        write(&command.text)?;
         queue.pop_front();
     }
     Ok(())
@@ -443,14 +465,14 @@ pub async fn terminal_ready(
         deliver_pending(
             &mut queue,
             active,
-            |first| {
+            |first, cwd| {
                 let platform = current_platform();
                 let spec = match first {
                     Some(command) => shell_run_spec(platform, command),
                     None => default_shell_spec(platform),
                 };
-                spawn_pty_process(
-                    app.clone(), &state, session_id.clone(), spec.program, spec.args, cols, rows,
+                spawn_pty_process_in_dir(
+                    app.clone(), &state, session_id.clone(), spec.program, spec.args, cols, rows, cwd,
                 ).map(|_| ())
             },
             |command| {
@@ -476,23 +498,25 @@ mod tests {
 
     #[test]
     fn failed_window_open_withdraws_only_its_own_pending_submission() {
-        let first: Arc<str> = "same".into();
-        let second: Arc<str> = "same".into();
+        let first: PendingCommand = "same".into();
+        let second: PendingCommand = "same".into();
         let mut pending = VecDeque::from([first.clone(), second.clone()]);
         assert!(withdraw(&mut pending, &second));
-        assert!(Arc::ptr_eq(&pending.pop_front().unwrap(), &first));
+        assert!(Arc::ptr_eq(&pending.pop_front().unwrap().text, &first.text));
         assert!(!withdraw(&mut pending, &first));
     }
 
     #[test]
     fn console_delivers_cold_and_warm_commands_once_in_order() {
-        let mut pending = VecDeque::from(["first".into(), "second".into(), "second".into()]);
+        let first = PendingCommand { text: "first".into(), cwd: Some("scripts".into()) };
+        let mut pending = VecDeque::from([first, "second".into(), "second".into()]);
         let mut sends = Vec::new();
         deliver_pending(
             &mut pending,
             false,
-            |first| {
+            |first, cwd| {
                 assert_eq!(first, Some("first"));
+                assert_eq!(cwd, Some(Path::new("scripts")));
                 Ok(())
             },
             |next| {
@@ -502,9 +526,9 @@ mod tests {
         ).unwrap();
         assert_eq!(sends, ["second", "second"]);
         assert!(pending.is_empty());
-        deliver_pending(&mut pending, true, |_| panic!(), |_| panic!()).unwrap();
+        deliver_pending(&mut pending, true, |_, _| panic!(), |_| panic!()).unwrap();
         pending.push_back("third".into());
-        deliver_pending(&mut pending, true, |_| panic!(), |next| {
+        deliver_pending(&mut pending, true, |_, _| panic!(), |next| {
             assert_eq!(next, "third");
             Ok(())
         }).unwrap();
@@ -514,19 +538,20 @@ mod tests {
     #[test]
     fn console_manual_open_has_no_command_and_failed_spawn_can_retry() {
         let mut pending = VecDeque::new();
-        deliver_pending(&mut pending, false, |first| {
+        deliver_pending(&mut pending, false, |first, cwd| {
             assert!(first.is_none());
+            assert!(cwd.is_none());
             Ok(())
         }, |_| panic!()).unwrap();
         pending.push_back("one".into());
         pending.push_back("two".into());
-        let failed = deliver_pending(&mut pending, false, |_| Err("spawn".into()), |_| panic!());
+        let failed = deliver_pending(&mut pending, false, |_, _| Err("spawn".into()), |_| panic!());
         assert!(failed.is_err());
         assert_eq!(pending.len(), 2);
-        let failed = deliver_pending(&mut pending, false, |_| Ok(()), |_| Err("closed".into()));
+        let failed = deliver_pending(&mut pending, false, |_, _| Ok(()), |_| Err("closed".into()));
         assert!(failed.is_err());
         assert_eq!(pending.len(), 1);
-        assert_eq!(&*pending[0], "two");
+        assert_eq!(&*pending[0].text, "two");
     }
 
     #[test]

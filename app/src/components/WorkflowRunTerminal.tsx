@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
@@ -46,11 +47,11 @@ export const WorkflowRunTerminal = forwardRef<{ getText: () => string }, { sessi
       const stop = subscribeTerminal(sessionId, bytes => term.write(bytes), value => {
         active = value;
         if (value) resize();
-      }, () => term.writeln("终端输出暂时不可用"));
+      }, () => term.writeln(t("终端输出暂时不可用", "Terminal output unavailable")));
       const input = term.onData(data => {
         if (!active) return;
         void invoke("terminal_write", { sessionId, data: encodeTerminalInput(data) })
-          .catch(() => { if (!disposed) term.writeln("终端输入失败"); });
+          .catch(() => { if (!disposed) term.writeln(t("终端输入失败", "Terminal input failed")); });
       });
       return () => {
         disposed = true;
@@ -61,6 +62,6 @@ export const WorkflowRunTerminal = forwardRef<{ getText: () => string }, { sessi
         current.current = null;
       };
     }, [sessionId]);
-    return <div ref={container} aria-label="服务终端" style={{ flex: 1, minHeight: 0, padding: "8px 12px", overflow: "hidden" }}/>;
+    return <div ref={container} aria-label={t("服务终端", "Service terminal")} style={{ flex: 1, minHeight: 0, padding: "8px 12px", overflow: "hidden" }}/>;
   },
 );

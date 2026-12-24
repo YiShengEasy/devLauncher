@@ -7,40 +7,55 @@ mod macos {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
-    const DOUBLE_CONTROL_WINDOW_SECONDS: f64 = 0.35;
+    const DOUBLE_CONTROL_WINDOW_SECONDS: f64 = 0.45;
+    const MAX_PRESS_SECONDS: f64 = 0.35;
     const LEFT_CONTROL_KEY_CODE: u16 = 59;
     const RIGHT_CONTROL_KEY_CODE: u16 = 62;
 
     #[derive(Default)]
     struct ControlTapState {
-        pressed_at: Option<f64>,
+        pressed_at: Option<(u16, f64)>,
+        last_event: Option<f64>,
         last_tap: Option<f64>,
     }
 
     impl ControlTapState {
         fn cancel(&mut self) {
-            *self = Self::default();
+            self.pressed_at = None;
+            self.last_tap = None;
         }
 
         // Wait for release: a second press may still become Ctrl + another key.
-        fn control_changed(&mut self, down: bool, now: f64) -> bool {
+        fn control_changed(&mut self, key: u16, down: bool, now: f64) -> bool {
+            // Local and global monitors share one physical gesture across activation.
+            // Ignore a replayed edge or a late event from the previous focus owner.
+            if self.last_event.is_some_and(|time| now <= time) {
+                return false;
+            }
+            self.last_event = Some(now);
             if down {
-                if self.pressed_at.is_some() {
+                if let Some((held, start)) = self.pressed_at {
+                    if now - start <= MAX_PRESS_SECONDS {
+                        if held != key {
+                            self.cancel();
+                        }
+                        return false;
+                    }
+                    // A release may have been lost during a window switch.
                     self.cancel();
-                } else {
-                    self.pressed_at = Some(now);
                 }
+                self.pressed_at = Some((key, now));
                 return false;
             }
 
-            let Some(start) = self.pressed_at.take() else {
+            let Some((held, start)) = self.pressed_at.take() else {
                 return false;
             };
-            let window = 0.0..=DOUBLE_CONTROL_WINDOW_SECONDS;
-            if !window.contains(&(now - start)) {
+            if held != key || now - start > MAX_PRESS_SECONDS {
                 self.cancel();
                 return false;
             }
+            let window = 0.0..=DOUBLE_CONTROL_WINDOW_SECONDS;
             if self
                 .last_tap
                 .is_some_and(|last| window.contains(&(now - last)))
@@ -56,6 +71,7 @@ mod macos {
     static EVENT_MONITORS_INSTALLED: AtomicBool = AtomicBool::new(false);
     static CONTROL_TAPS: Mutex<ControlTapState> = Mutex::new(ControlTapState {
         pressed_at: None,
+        last_event: None,
         last_tap: None,
     });
 
@@ -90,7 +106,7 @@ mod macos {
             .contains(NSEventModifierFlags::Control);
         let should_toggle = CONTROL_TAPS
             .lock()
-            .is_ok_and(|mut state| state.control_changed(down, event.timestamp()));
+            .is_ok_and(|mut state| state.control_changed(event.keyCode(), down, event.timestamp()));
         if should_toggle {
             let _ = entries::toggle_keyboard_window(app.clone());
         }
@@ -134,11 +150,13 @@ mod macos {
 
     #[cfg(test)]
     mod tests {
-        use super::ControlTapState;
+        use super::{
+            ControlTapState, LEFT_CONTROL_KEY_CODE as LEFT, RIGHT_CONTROL_KEY_CODE as RIGHT,
+        };
 
         fn tap(state: &mut ControlTapState, start: f64) -> bool {
-            assert!(!state.control_changed(true, start));
-            state.control_changed(false, start + 0.05)
+            assert!(!state.control_changed(LEFT, true, start));
+            state.control_changed(LEFT, false, start + 0.05)
         }
 
         #[test]
@@ -146,7 +164,7 @@ mod macos {
             let mut state = ControlTapState::default();
             assert!(!tap(&mut state, 0.0));
             assert!(tap(&mut state, 0.2));
-            assert!(!state.control_changed(false, 0.26));
+            assert!(!state.control_changed(LEFT, false, 0.26));
             assert!(!tap(&mut state, 0.3));
         }
 
@@ -155,9 +173,9 @@ mod macos {
             let mut state = ControlTapState::default();
             assert!(!tap(&mut state, 0.0));
             for start in [0.1, 0.2] {
-                assert!(!state.control_changed(true, start));
+                assert!(!state.control_changed(LEFT, true, start));
                 state.cancel();
-                assert!(!state.control_changed(false, start + 0.05));
+                assert!(!state.control_changed(LEFT, false, start + 0.05));
             }
             assert!(!tap(&mut state, 0.3));
             state.cancel();
@@ -166,10 +184,35 @@ mod macos {
         }
 
         #[test]
+        fn repeated_edges_during_activation_do_not_swallow_the_next_toggle() {
+            let mut state = ControlTapState::default();
+            for base in [0.0, 0.55, 1.1] {
+                assert!(!tap(&mut state, base));
+                assert!(!state.control_changed(LEFT, true, base + 0.38));
+                assert!(!state.control_changed(LEFT, true, base + 0.38));
+                assert!(!state.control_changed(LEFT, false, base + 0.05));
+                assert!(state.control_changed(LEFT, false, base + 0.43));
+                assert!(!state.control_changed(LEFT, false, base + 0.44));
+            }
+        }
+
+        #[test]
+        fn lost_release_recovers_and_overlapping_controls_do_not_toggle() {
+            let mut state = ControlTapState::default();
+            assert!(!state.control_changed(LEFT, true, 0.0));
+            assert!(!tap(&mut state, 0.7));
+            assert!(tap(&mut state, 0.9));
+            assert!(!tap(&mut state, 1.1));
+            assert!(!state.control_changed(LEFT, true, 1.2));
+            assert!(!state.control_changed(RIGHT, true, 1.21));
+            assert!(!state.control_changed(LEFT, false, 1.25));
+        }
+
+        #[test]
         fn long_holds_and_slow_pairs_do_not_toggle() {
             let mut state = ControlTapState::default();
-            assert!(!state.control_changed(true, 0.0));
-            assert!(!state.control_changed(false, 0.6));
+            assert!(!state.control_changed(LEFT, true, 0.0));
+            assert!(!state.control_changed(LEFT, false, 0.6));
             assert!(!tap(&mut state, 0.7));
             assert!(!tap(&mut state, 1.2));
         }

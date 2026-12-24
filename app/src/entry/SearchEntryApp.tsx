@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -5,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BUILTIN_FEATURES, QUICK_BUILTINS } from "@/builtins/catalog";
 import { hub } from "@/builtins/filehub/api";
 import { loadConfig } from "@/api/config";
+import { loadActionImages } from "@/icons/actionImages";
 import type { OperationsDesktop } from "@/operations/model";
 import {
   buildBuiltinActionRecords,
@@ -61,7 +63,7 @@ export function SearchEntryApp() {
         }).catch(reason => {
           if (!active) return;
           setAsyncResults({ query: asyncQuery, items: [] });
-          setError("剪贴记录加载失败 · " + String(reason));
+          setError(tr("剪贴记录加载失败 · ", "Clipboard unavailable · ") + String(reason));
         });
         return;
       }
@@ -70,9 +72,9 @@ export function SearchEntryApp() {
       void hub.search(text, recent).then(files => {
         if (!active) return;
         setAsyncResults({ query: asyncQuery, items: files.map(f => ({
-          id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id,
+          id: `file:${f.id}`, source: "file", actionKind: "open-file", fileId: f.id, favorite: f.favorite, restrictedFile: f.sensitive || f.missing,
           title: f.name, subtitle: [
-            recent ? "使用 " + activityTime(f.used) : undefined, f.project, f.source, f.kind,
+            recent ? tr("使用 ", "Use ") + activityTime(f.used) : undefined, f.project, f.source, f.kind,
             recent ? undefined : new Date(f.created).toLocaleDateString(),
           ].filter(Boolean).join(" · "),
           keywords: [],
@@ -80,7 +82,7 @@ export function SearchEntryApp() {
       }).catch(reason => {
         if (!active) return;
         setAsyncResults({ query: asyncQuery, items: [] });
-        setError(`文件检索失败 · ${String(reason)}`);
+        setError(tr(`文件检索失败 · ${String(reason)}`, `File search failed · ${String(reason)}`));
       });
     }, (filter === "最近文件" || searchClipboardOnly) && !term ? 0 : 120);
     return () => { active = false; window.clearTimeout(timer); };
@@ -100,16 +102,20 @@ export function SearchEntryApp() {
 
   useEffect(() => {
     const refresh = () => setRevision(current => current + 1);
+    const refreshOnFocus = () => {
+      // Picking a foreground app opens a native dialog. Keep the binding draft on return.
+      if (!document.querySelector("dialog.bind-tool[open]")) refresh();
+    };
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<SearchPrefillPayload>).detail;
       setQuery(detail?.text ?? "");
     };
     window.addEventListener(SEARCH_PREFILL_EVENT, handler);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", refreshOnFocus);
     const listener = listen("plugins-changed", refresh).catch(console.error);
     return () => {
       window.removeEventListener(SEARCH_PREFILL_EVENT, handler);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", refreshOnFocus);
       void listener.then(unlisten => unlisten?.());
     };
   }, []);
@@ -124,12 +130,14 @@ export function SearchEntryApp() {
         const config = keyboard.status === "fulfilled" ? keyboard.value : null;
         const projects = desktop.status === "fulfilled" ? desktop.value.projects : [];
         const installed = plugins.status === "fulfilled" ? plugins.value : [];
+        const bindings = buildKeyboardActionRecords(config);
+        loadActionImages(bindings.map(item => item.action));
         setRecords(mergeActionRecords([
           ...buildProjectActionRecords(projects, config), ...tools, ...buildPluginActionRecords(installed),
-        ], buildKeyboardActionRecords(config), loadRecentActions()));
+        ], bindings, loadRecentActions()));
         const missing = [keyboard, desktop, plugins].flatMap((result, i) =>
-          result.status === "rejected" ? ["键位", "项目", "插件"][i] : []);
-        setLoadError(missing.length ? `${missing.join("、")}加载失败` : "");
+          result.status === "rejected" ? [tr("键位", "Keys"), tr("项目", "Projects"), tr("插件", "Plugins")][i] : []);
+        setLoadError(missing.length ? tr(`${missing.join("、")}加载失败`, `Could not load ${missing.join("、")}`) : "");
         setLoading(false);
       });
     return () => { disposed = true; };
@@ -150,7 +158,7 @@ export function SearchEntryApp() {
       } catch (reason) {
         if (!disposed && historyFilter) {
           setHistory({ filter: historyFilter, items: [] });
-          setError(`读取${historyFilter}出错：${String(reason)}`);
+          setError(tr(`读取${historyFilter}出错：${String(reason)}`, `Could not read ${historyFilter}: ${String(reason)}`));
         }
       }
     }
@@ -202,6 +210,7 @@ export function SearchEntryApp() {
       }}
       quickActions={quickActions}
       query={query}
+      onRefresh={() => setRevision(current => current + 1)}
       onQueryChange={value => { setQuery(value); setError(""); }}
       filter={filter}
       recentResults={recentResults}

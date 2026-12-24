@@ -22,6 +22,7 @@ export interface HubFile {
   favorite: boolean;
   temporary: boolean;
   archived: boolean;
+  referenced?: boolean;
   duplicate: boolean;
   version: string; // nonempty for files grouped as versions
   missing: boolean;
@@ -50,7 +51,7 @@ export const hub = {
   search: (query = "", recent = false) => invoke<HubFile[]>("hub_search", recent ? { query, recent } : { query }),
   save: (settings: HubSettings) => invoke<void>("hub_settings", { settings }),
   scan: () => invoke<void>("hub_scan"),
-  add: (paths: string[], mode: Mode = "archive", project = "") =>
+  add: (paths: string[], mode: Mode | "reference" = "archive", project = "") =>
     invoke<ImportResult>("hub_import", { paths, mode, project }),
   fromClipboard: (id: string) => invoke<ImportResult>("hub_import_clipboard", { id }),
   undo: (token: string) => invoke<void>("hub_undo", { token }),

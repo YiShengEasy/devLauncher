@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { Button, Input } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { MacWindowControls } from "@/components/MacWindowControls";
@@ -55,18 +56,18 @@ export function WorkflowImportDialog({
       >
         <header className="projecttasks-workflow-import-header">
           <div>
-            <strong id="projecttasks-workflow-import-title">保存任务到工作流</strong>
+            <strong id="projecttasks-workflow-import-title">{trUi("保存任务到工作流", "Save task to workflow")}</strong>
             <span>{taskName}</span>
           </div>
           <MacWindowControls
             onClose={onClose}
-            closeTitle="关闭工作流导入"
+            closeTitle={trUi("关闭工作流导入", "Close import")}
             showPin={false}
           />
         </header>
 
         <div className="projecttasks-workflow-import-body">
-          <div className="projecttasks-workflow-import-modes" role="tablist" aria-label="导入方式">
+          <div className="projecttasks-workflow-import-modes" role="tablist" aria-label={trUi("导入方式", "Import mode")}>
             <Button variant="ghost"
               type="button"
               role="tab"
@@ -74,7 +75,7 @@ export function WorkflowImportDialog({
               data-active={mode === "new"}
               onClick={() => setMode("new")}
             >
-              新建工作流
+              {trUi("新建工作流", "New workflow")}
             </Button>
             <Button variant="ghost"
               type="button"
@@ -84,13 +85,13 @@ export function WorkflowImportDialog({
               disabled={workflows.length === 0}
               onClick={() => setMode("existing")}
             >
-              加入已有工作流
+              {trUi("加入已有工作流", "Add to existing workflow")}
             </Button>
           </div>
 
           {mode === "new" ? (
             <label className="projecttasks-workflow-import-field">
-              <span>工作流名称</span>
+              <span>{trUi("工作流名称", "Workflow name")}</span>
               <Input
                 autoFocus
                 value={name}
@@ -103,7 +104,7 @@ export function WorkflowImportDialog({
               />
             </label>
           ) : (
-            <div className="projecttasks-workflow-import-list" role="listbox" aria-label="已有工作流">
+            <div className="projecttasks-workflow-import-list" role="listbox" aria-label={trUi("已有工作流", "Existing workflow")}>
               {workflows.map((workflow) => (
                 <Button variant="plain"
                   key={workflow.id}
@@ -114,7 +115,7 @@ export function WorkflowImportDialog({
                   onClick={() => setWorkflowId(workflow.id)}
                 >
                   <span>{workflow.name}</span>
-                  <small>{workflow.steps.length} 个步骤</small>
+                  <small>{workflow.steps.length} {trUi("个步骤", " steps")}</small>
                 </Button>
               ))}
             </div>
@@ -124,7 +125,7 @@ export function WorkflowImportDialog({
         </div>
 
         <footer className="projecttasks-workflow-import-footer">
-          <Button type="button" onClick={onClose} disabled={busy}>取消</Button>
+          <Button type="button" onClick={onClose} disabled={busy}>{trUi("取消", "Cancel")}</Button>
           <Button variant="primary"
             type="button"
             disabled={confirmDisabled}
@@ -134,7 +135,7 @@ export function WorkflowImportDialog({
                 : { type: "existing", workflowId },
             )}
           >
-            {busy ? "正在保存…" : mode === "new" ? "创建并导入" : "添加为步骤"}
+            {busy ? trUi("正在保存…", "Saving…") : mode === "new" ? trUi("创建并导入", "Create and import") : trUi("添加为步骤", "Add step")}
           </Button>
         </footer>
       </div>

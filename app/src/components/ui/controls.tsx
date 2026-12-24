@@ -56,5 +56,5 @@ export function Modal({ className, dismiss, ...props }: ComponentPropsWithoutRef
     return () => dialog?.close();
   }, []);
   return <dialog {...props} ref={ref} className={classes("dl-modal", className)}
-    onCancel={e => { e.preventDefault(); dismiss(); }} onKeyDown={e => e.stopPropagation()}/>;
+    onCancel={e => { e.preventDefault(); e.stopPropagation(); dismiss(); }} onKeyDown={e => e.stopPropagation()}/>;
 }

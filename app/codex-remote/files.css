@@ -1,5 +1,5 @@
 .file-library { padding-inline: 3px; }
-.file-library .ant-segmented { background: #e5ebf4; padding: 3px; }
+.file-library .ant-segmented { background: var(--rail); padding: 3px; }
 .file-library .ant-segmented-item-label { padding-inline: 4px; min-height: 36px; line-height: 36px; font-weight: 550; }
 .file-library .ant-segmented-item-selected { color: var(--accent); }
 .files-filter { display: flex; gap: 8px; margin-top: 12px; }
@@ -26,11 +26,12 @@
 .files-item:disabled { opacity: .52; }
 .files-item:active { background: var(--soft); }
 .files-item > svg { color: var(--muted); }
-.files-item .symbol { color: var(--accent); }
-.files-item .symbol[data-kind="图片"], .files-item .symbol[data-kind="视频"] { color: #7850bb; background: #f3edff; }
-.files-item .symbol[data-kind="表格"], .files-item .symbol[data-kind="音频"] { color: #15835d; background: #e6f7ef; }
-.files-item .symbol[data-kind="压缩包"], .files-item .symbol[data-kind="目录"] { color: #ad6500; background: #fff3da; }
-.files-item .symbol[data-kind="代码"], .files-item .symbol[data-kind="其他"] { color: var(--text); background: var(--wash); }
+.files-item .symbol, .file-library .line .ant-btn.icon:not(:disabled) { color: var(--info); }
+.files-transfer .ant-progress { color: var(--info); }
+.files-item .symbol[data-kind="图片"], .files-item .symbol[data-kind="视频"] { color: var(--violet); }
+.files-item .symbol[data-kind="表格"], .files-item .symbol[data-kind="音频"] { color: var(--success); }
+.files-item .symbol[data-kind="压缩包"], .files-item .symbol[data-kind="目录"] { color: var(--orange); }
+.files-item .symbol[data-kind="代码"], .files-item .symbol[data-kind="其他"] { color: var(--info); }
 .files-item .meta { gap: 8px; white-space: nowrap; }
 .files-item .meta > :first-child { flex: none; }
 .file-library .group + .ant-btn, .file-library .group + .ant-alert { margin-top: 10px; }

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { wrapPanelTab } from "./panelFocus";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +17,7 @@ interface Props {
   onImport: (project: OperationsProject, planId: string) => Promise<void>;
 }
 
-const envLabel = { local: "本地", test: "测试", production: "生产" };
+const envLabel = { local: tr("本地", "Local"), test: tr("测试", "Test"), production: tr("生产", "Production") };
 
 export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
   const [catalog, setCatalog] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
     try {
       const list = await invoke<LocalPlan[]>("local_launch_catalog", { catalog: path });
       if (token !== request.current) return;
-      if (!list.length) throw new Error("清单中没有可导入的启动方案");
+      if (!list.length) throw new Error(tr("清单中没有可导入的启动方案", "No plans to import"));
       setPlans(list);
       chooseSource(list, 0);
     } catch (reason) {
@@ -87,10 +88,10 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
     const extensions = isCatalog ? ["json"] : source.extensions.map(ext => ext.replace(/^\./, ""));
     try {
       const path = await open({
-        title: isCatalog ? "选择 profiles.local.json" : "选择项目内的配置文件",
+        title: isCatalog ? tr("选择 profiles.local.json", "Choose profiles.local.json") : tr("选择项目内的配置文件", "Choose project config"),
         defaultPath: isCatalog ? undefined : source.root,
         multiple: false, directory: false,
-        filters: extensions.length ? [{ name: isCatalog ? "启动清单" : "配置文件", extensions }] : undefined,
+        filters: extensions.length ? [{ name: isCatalog ? tr("启动清单", "Launch manifest") : tr("配置文件", "Config file"), extensions }] : undefined,
       });
       if (typeof path !== "string" || token !== request.current) return;
       if (isCatalog) return void readCatalog(path);
@@ -109,7 +110,7 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
     setSaving(true);
     setError("");
     try {
-      if (projectId && !existing) throw new Error("目标项目已变更，请重新选择");
+      if (projectId && !existing) throw new Error(tr("目标项目已变更，请重新选择", "Project changed. Select again."));
       const result = buildLocalImport(source, {
         existing, projectName, planName, config, replaceId, confirmProduction: confirmed,
       }, () => crypto.randomUUID());
@@ -134,26 +135,26 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
         wrapPanelTab(event, event.currentTarget);
       }}>
       <header>
-        <h2 id="local-launch-title">导入本机启动方案</h2>
+        <h2 id="local-launch-title">{tr("导入本机启动方案", "Import local plan")}</h2>
         <Button type="button" autoFocus disabled={saving} onClick={() => void chooseFile("catalog")}>
-          <FolderOpen size={15} />选择清单
+          <FolderOpen size={15} />{tr("选择清单", "Select manifest")}
         </Button>
-        <Button type="button" disabled={loading || saving} title="重新读取清单" aria-label="重新读取清单"
+        <Button type="button" disabled={loading || saving} title={tr("重新读取清单", "Reload manifest")} aria-label={tr("重新读取清单", "Reload manifest")}
           onClick={() => void readCatalog(catalog)}><RefreshCw size={15} /></Button>
       </header>
       <div className="local-launch-body" inert={saving}>
-        {loading && <p role="status">正在读取本机启动清单…</p>}
-        {!loading && !source && <p>请选择本机的 <code>profiles.local.json</code> 文件。</p>}
+        {loading && <p role="status">{tr("正在读取本机启动清单…", "Loading manifest…")}</p>}
+        {!loading && !source && <p>{tr("请选择本机的", "Choose a local ")} <code>profiles.local.json</code> {tr("文件。", " file.")}</p>}
         {source && <>
           <div className="ops-form-row">
-            <label>清单中的方案
-              <Select aria-label="清单中的方案" value={index} onValueChange={value => chooseSource(plans, Number(value))}>
+            <label>{tr("清单中的方案", "Plans")}
+              <Select aria-label={tr("清单中的方案", "Plans")} value={index} onValueChange={value => chooseSource(plans, Number(value))}>
                 {plans.map((p, i) => <option key={i} value={i}>{p.profile} / {p.plan}</option>)}
               </Select>
             </label>
-            <label>导入到
-              <Select aria-label="导入到" value={projectId} onValueChange={value => chooseTarget(source, projects.find(p => p.id === value))}>
-                <option value="">新建本地项目</option>
+            <label>{tr("导入到", "Import to")}
+              <Select aria-label={tr("导入到", "Import to")} value={projectId} onValueChange={value => chooseTarget(source, projects.find(p => p.id === value))}>
+                <option value="">{tr("新建本地项目", "New local project")}</option>
                 {projects.map(project => {
                   const suggestion = importSuggestion(project, source);
                   return <option key={project.id} value={project.id}>
@@ -164,62 +165,63 @@ export function LocalLaunchImport({ projects, onClose, onImport }: Props) {
             </label>
           </div>
           <div className="ops-form-row">
-            {!existing && <label>项目名称
+            {!existing && <label>{tr("项目名称", "Project name")}
               <Input required maxLength={60} value={projectName} onChange={e => setProjectName(e.target.value)} />
             </label>}
-            <label>方案名称
+            <label>{tr("方案名称", "Plan name")}
               <Input required maxLength={50} value={planName} onChange={e => {
                 setPlanName(e.target.value); setReplaceId(undefined); setError("");
               }} />
             </label>
-            {existing && <p className="local-launch-context">保留原工作流、默认方案及其他检查</p>}
+            {existing && <p className="local-launch-context">{tr("保留原工作流、默认方案及其他检查", "Keep workflow, default plan and other checks")}</p>}
           </div>
           {!existing && projects.some(p => importSuggestion(p, source)) &&
-            <p>已有匹配项目，可在“导入到”中选择并保留原有配置。</p>}
+            <p>{tr("已有匹配项目，可在“导入到”中选择并保留原有配置。", "Select a matching project to retain its settings.")}</p>}
           {source.note && <p>{source.note}</p>}
           <dl>
-            <dt>清单</dt><dd>{source.catalog}</dd>
-            <dt>项目目录</dt><dd>{source.root}</dd>
+            <dt>{tr("清单", "Manifest")}</dt><dd>{source.catalog}</dd>
+            <dt>{tr("项目目录", "Project folder")}</dt><dd>{source.root}</dd>
             {existing?.localDirectory && existing.localDirectory !== source.root && <>
-              <dt>原目录</dt><dd className="local-launch-warning">{existing.localDirectory} · 目录不同，请确认项目和工作树</dd>
+              <dt>{tr("原目录", "Original folder")}</dt><dd className="local-launch-warning">{existing.localDirectory} {tr("· 目录不同，请确认项目和工作树", "· Different folders. Check project and worktree.")}</dd>
             </>}
-            <dt>配置文件</dt>
-            <dd>{selectedFile ?? "由启动命令决定"}{source.configEnv && <span> · 变量 {source.configEnv}</span>}
-              {source.selectable && <Button density="compact" type="button" onClick={() => void chooseFile("config")}>选择文件</Button>}
+            <dt>{tr("配置文件", "Config file")}</dt>
+            <dd>{selectedFile ?? tr("由启动命令决定", "From launch command")}{source.configEnv && <span> {tr("· 变量", "· Variable")} {source.configEnv}</span>}
+              {source.selectable && <Button density="compact" type="button" onClick={() => void chooseFile("config")}>{tr("选择文件", "Choose file")}</Button>}
               {config && <Button density="compact" type="button" onClick={() => {
                 setConfig(null); setReplaceId(undefined); setError("");
-              }}>恢复默认</Button>}
+              }}>{tr("恢复默认", "Reset")}</Button>}
             </dd>
           </dl>
-          <ol aria-label="服务和检查">
+          <ol aria-label={tr("服务和检查", "Services and checks")}>
             {source.services.map(service => <li key={service.stepId}>
               <strong>{service.name}</strong>
               <span>{service.ports.map((port, i) => i === 0 && service.healthPath
                 ? `HTTP :${port}${service.healthPath} → 200` : `TCP :${port}`).join(" · ")}</span>
-              <span>工作树 · {service.worktree}</span>
-              {service.reuse && !config && <span>可复用同一目录、接口身份一致的服务，实际配置需另行核实。</span>}
+              <span>{tr("工作树 ·", "Worktree ·")} {service.worktree}</span>
+              {service.reuse && !config && <span>{tr("可复用同一目录、接口身份一致的服务，实际配置需另行核实。", "Services with matching folders and identity can be reused. Verify settings separately.")}</span>}
+              {service.nativeIni && <span>{tr("使用内置 Go 启动器，临时挂载所选 INI，保留项目原配置。", "The built-in Go launcher mounts the INI temporarily and preserves original settings.")}</span>}
               <code>{service.command.replaceAll("{config}", () => selectedFile ?? "{config}")}</code>
             </li>)}
           </ol>
           {collision && (canUpdate
             ? <label className="ops-check-label"><Input type="checkbox" checked={replaceId === collision.id}
                 onChange={e => setReplaceId(e.target.checked ? collision.id : undefined)} />
-              更新同来源的“{collision.name}”及其服务检查。另存请更换方案名称。
+              {tr("更新同来源的“", "Update “")}{collision.name}{tr("”及其服务检查。另存请更换方案名称。", "” and its checks. Rename to save separately.")}
             </label>
-            : <p className="ops-error" role="alert">名称已被其他方案使用，请更换方案名称。</p>)}
+            : <p className="ops-error" role="alert">{tr("名称已被其他方案使用，请更换方案名称。", "Plan name taken.")}</p>)}
           {production && <label className="ops-check-label local-launch-warning">
             <Input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-            确认绑定到生产分组中的“{existing.name}”
+            {tr("确认绑定到生产分组中的“", "Confirm production project “")}{existing.name}”
           </label>}
         </>}
       </div>
       {error && <p role="alert" className="ops-error">{error}</p>}
       <footer>
-        <span>仅保存方案，不执行命令</span>
-        <Button type="button" disabled={saving} onClick={onClose}>取消</Button>
+        <span>{tr("仅保存方案，不执行命令", "Save without running")}</span>
+        <Button type="button" disabled={saving} onClick={onClose}>{tr("取消", "Cancel")}</Button>
         <Button variant="primary" type="submit" disabled={loading || saving || !source || (production && !confirmed)
           || Boolean(collision && (!canUpdate || replaceId !== collision.id))}>
-          {saving ? "保存中…" : canUpdate ? "更新方案" : existing ? "添加方案" : "新建并导入"}
+          {saving ? tr("保存中…", "Saving…") : canUpdate ? tr("更新方案", "Update plan") : existing ? tr("添加方案", "Add plan") : tr("新建并导入", "Create and import")}
         </Button>
       </footer>
     </form>

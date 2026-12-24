@@ -14,13 +14,12 @@ pub fn config_path(app: &tauri::AppHandle) -> PathBuf {
 
 pub fn default_config() -> KeyboardConfig {
     KeyboardConfig {
-        mac_ctrl_shortcuts: true,
+        mac_ctrl_shortcuts: false,
         schema_version: 2,
         revision: 0,
         pages: vec![],
         workflows: vec![],
         theme: Default::default(),
-        pet: Default::default(),
         widget: Default::default(),
     }
 }
@@ -32,7 +31,11 @@ pub fn read_config_from_path(path: &Path) -> Result<KeyboardConfig, String> {
 
 pub(crate) fn read_config_unlocked(path: &Path) -> Result<KeyboardConfig, String> {
     match fs::read_to_string(path) {
-        Ok(content) => serde_yaml::from_str(&content).map_err(|e| e.to_string()),
+        Ok(content) => {
+            let mut config = serde_yaml::from_str(&content).map_err(|e| e.to_string())?;
+            prune_shortcuts(&mut config);
+            Ok(config)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(default_config()),
         Err(e) => Err(e.to_string()),
     }
@@ -128,9 +131,30 @@ pub(crate) fn recover_if_pending(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn prune_shortcuts(config: &mut KeyboardConfig) {
+    for page in &mut config.pages {
+        page.shortcuts.retain(|key, _| page.keys.contains_key(key));
+    }
+}
+
+// CLI edits can remove actions directly from keys. Never reapply those shortcuts
+// when a different action is later bound to the same position.
+fn clean_config(config: &KeyboardConfig) -> std::borrow::Cow<'_, KeyboardConfig> {
+    let mut clean = std::borrow::Cow::Borrowed(config);
+    if config.pages.iter().any(|page| {
+        page.shortcuts
+            .keys()
+            .any(|key| !page.keys.contains_key(key))
+    }) {
+        prune_shortcuts(clean.to_mut());
+    }
+    clean
+}
+
 impl ConfigLock {
     pub fn write(&self, config: &KeyboardConfig) -> Result<(), String> {
-        let content = serde_yaml::to_string(config).map_err(|e| e.to_string())?;
+        let content =
+            serde_yaml::to_string(clean_config(config).as_ref()).map_err(|e| e.to_string())?;
         match fs::read(&self.config) {
             Ok(previous) => atomic_write(&self.config.with_extension("yaml.bak"), &previous)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -141,14 +165,7 @@ impl ConfigLock {
 }
 
 fn fields(config: &KeyboardConfig) -> Result<serde_json::Value, String> {
-    let mut value = serde_json::to_value(config).map_err(|e| e.to_string())?;
-    // The desktop pads empty pet slots for display. Older configs omit them.
-    if let Some(slots) = value["pet"]["menu"]["customActions"].as_array_mut() {
-        while slots.last().is_some_and(serde_json::Value::is_null) {
-            slots.pop();
-        }
-    }
-    Ok(value)
+    serde_json::to_value(clean_config(config)).map_err(|e| e.to_string())
 }
 
 pub fn save_edits(
@@ -165,14 +182,7 @@ pub fn save_edits(
     let proposed = fields(next)?;
     let mut merged = fields(&current)?;
     let mut changed = false;
-    for key in [
-        "pages",
-        "workflows",
-        "theme",
-        "pet",
-        "widget",
-        "macCtrlShortcuts",
-    ] {
+    for key in ["pages", "workflows", "theme", "widget", "macCtrlShortcuts"] {
         if proposed[key] == base[key] || proposed[key] == merged[key] {
             continue;
         }
@@ -280,6 +290,7 @@ mod tests {
     fn old_keyboards_default_to_control_and_can_restore_three_key_bindings() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("keyboard.yaml");
+        assert!(!read_config_from_path(&path).unwrap().mac_ctrl_shortcuts);
         fs::write(&path, "pages: []\n").unwrap();
         let base = read_config_from_path(&path).unwrap();
         assert!(base.mac_ctrl_shortcuts);
@@ -293,13 +304,31 @@ mod tests {
     }
 
     #[test]
-    fn old_empty_pet_slots_compare_equal_to_desktop_padding() {
+    fn shortcut_edits_survive_unrelated_saves_and_are_removed_with_their_keys() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("keyboard.yaml");
-        let mut base = default_config();
-        base.pet.menu.custom_actions = vec![None; 5];
+        let base = default_config();
         let mut next = base.clone();
-        next.pet.codex.enabled = true;
-        assert!(save_edits(&path, &base, &next).unwrap().pet.codex.enabled);
+        let page = json!({
+            "name": "Tools",
+            "keys": {"Q": {"type":"app","name":"Editor","target":"Editor"}},
+            "shortcuts": {"Q":{"scope":"app","app":"Editor","modifier":"cmdOption"}}
+        });
+        next.pages
+            .push(serde_json::from_value(page.clone()).unwrap());
+        save_edits(&path, &base, &next).unwrap();
+        let mut theme = base.clone();
+        theme.theme.bg_color = "#212121".into();
+        save_edits(&path, &base, &theme).unwrap();
+        let mut cli = read_config_from_path(&path).unwrap();
+        assert_eq!(serde_json::to_value(&cli.pages[0]).unwrap(), page);
+        cli.pages[0].keys.remove("Q");
+        lock_config(&path).unwrap().write(&cli).unwrap();
+        let yaml = fs::read_to_string(&path).unwrap();
+        let raw: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+        assert!(raw["pages"][0].get("shortcuts").is_none());
+        assert!(read_config_from_path(&path).unwrap().pages[0]
+            .shortcuts
+            .is_empty());
     }
 }

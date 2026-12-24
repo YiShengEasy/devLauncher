@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Button, isSelectPopupTarget } from "@/components/ui/controls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CloseIcon } from "@/icons";
@@ -55,7 +56,7 @@ export function useConfirmDialog() {
 export function ConfirmDialog({
   title,
   message,
-  confirmLabel = "确认",
+  confirmLabel = t("确认", "Confirm"),
   tone = "danger",
   onConfirm,
   onCancel,
@@ -99,7 +100,6 @@ export function ConfirmDialog({
         display: "grid",
         placeItems: "center",
         padding: 20,
-        background: "rgba(3,7,18,0.58)",
       }}
     >
       <div
@@ -113,7 +113,6 @@ export function ConfirmDialog({
           maxWidth: "calc(100vw - 32px)",
           borderRadius: 12,
           overflow: "hidden",
-          background: "var(--theme-bg, rgba(16,22,34,0.96))",
         }}
       >
         <header
@@ -123,15 +122,15 @@ export function ConfirmDialog({
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 12px 0 15px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--dl-border)",
           }}
         >
-          <span id="confirm-dialog-title" style={{ fontSize: "var(--dl-font-size)", fontWeight: 750, color: "rgba(255,255,255,0.9)" }}>
+          <span id="confirm-dialog-title" style={{ fontSize: "var(--dl-font-size)", fontWeight: 750, color: "var(--dl-text)" }}>
             {title}
           </span>
           <Button variant="ghost" density="compact"
             type="button"
-            aria-label="关闭确认框"
+            aria-label={t("关闭确认框", "Close confirmation")}
             onClick={onCancel}
             disabled={busy}
             style={{ width: 28, padding: 0 }}
@@ -144,7 +143,7 @@ export function ConfirmDialog({
             id="confirm-dialog-message"
             style={{
               margin: 0,
-              color: "rgba(255,255,255,0.64)",
+              color: "var(--dl-muted)",
               fontSize: "var(--dl-font-size-sm)",
               lineHeight: 1.7,
               whiteSpace: "pre-line",
@@ -160,7 +159,7 @@ export function ConfirmDialog({
               disabled={busy}
               style={{ minWidth: 70 }}
             >
-              取消
+              {t("取消", "Cancel")}
             </Button>
             <Button variant={tone}
               type="button"
@@ -168,7 +167,7 @@ export function ConfirmDialog({
               disabled={busy}
               style={{ minWidth: 86 }}
             >
-              {busy ? "处理中…" : confirmLabel}
+              {busy ? t("处理中…", "Working…") : confirmLabel}
             </Button>
           </div>
         </div>

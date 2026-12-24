@@ -1,0 +1,74 @@
+.keyboard-welcome.first-keyboard {
+  min-height: 0;
+  width: min(100%, 590px);
+  overflow: auto;
+  padding: 16px 24px;
+}
+.first-keyboard .first-layouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--dl-input-bg);
+}
+.first-layouts button {
+  min-height: var(--dl-control-height);
+  color: var(--dl-muted);
+  border-radius: var(--dl-radius);
+}
+.first-layouts button:hover { color: var(--dl-text); }
+.first-layouts button[aria-pressed="true"] {
+  background: var(--dl-control-hover);
+  color: var(--dl-text);
+  font-weight: 600;
+}
+.first-keyboard fieldset,
+.first-keyboard .first-blank {
+  margin-block: 14px;
+  min-height: 112px;
+}
+.first-keyboard fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.first-keyboard label,
+.first-keyboard .first-blank {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--dl-border);
+  border-radius: 9px;
+  padding: 8px 13px;
+}
+.first-keyboard .first-blank { flex-direction: column; justify-content: center; }
+.first-keyboard label { cursor: pointer; text-align: left; }
+.first-keyboard label:hover { background: var(--dl-control-bg); }
+.first-keyboard label:has(:checked) {
+  border-color: color-mix(in srgb, var(--dl-focus) 38%, transparent);
+  background: color-mix(in srgb, var(--dl-highlight) 50%, transparent);
+}
+.first-keyboard input { margin-left: auto; }
+.first-keyboard kbd {
+  font-family: var(--dl-mono);
+  font-size: var(--dl-font-size-lg);
+  text-align: center;
+  min-width: 28px;
+  line-height: 27px;
+  border: 1px solid var(--dl-border);
+  border-radius: 6px;
+  background: var(--dl-control-bg);
+  box-shadow: 0 2px var(--dl-border);
+}
+.first-keyboard .first-summary {
+  font-size: var(--dl-font-size-sm);
+  color: var(--dl-muted);
+  margin-bottom: 16px;
+}
+.first-keyboard [role="alert"] { color: var(--dl-danger); overflow-wrap: anywhere; margin-bottom: 10px; }
+@media (max-width: 540px) {
+  .first-keyboard fieldset { grid-template-columns: 1fr; }
+  .first-keyboard > div:last-child { flex-wrap: wrap; }
+}

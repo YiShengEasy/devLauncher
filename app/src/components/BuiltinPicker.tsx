@@ -1,8 +1,9 @@
+import { t } from "../i18n";
 import { Input } from "@/components/ui/controls";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { BUILTIN_FEATURES, builtinGroupsForBinding, isBuiltinFeature, type BuiltinFeature } from "@/builtins/catalog";
-import { BuiltinIcon } from "./BuiltinIcon";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import "./builtinPicker.css";
 
 interface BuiltinPickerProps {
@@ -22,9 +23,9 @@ export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
   }, []);
 
   return (
-    <div className="builtin-picker" role="radiogroup" aria-label="内置工具">
+    <div className="builtin-picker" role="radiogroup" aria-label={t("内置工具", "Built-in tools")}>
       <p aria-live="polite">
-        {current ? <><strong>{current.name}</strong>{current.description}</> : "请选择新的内置工具"}
+        {current ? <><strong>{current.name}</strong>{current.description}</> : t("请选择新的内置工具", "Select a new built-in tool")}
       </p>
       {groups.map(group => (
         <fieldset key={group.name}>
@@ -43,7 +44,7 @@ export function BuiltinPicker({ value, onChange }: BuiltinPickerProps) {
                   onChange={() => onChange(feature)}
                 />
                 <span>
-                  <BuiltinIcon feature={feature} size={19} />
+                  <ThemedIcon kind={feature} size={19} />
                   {tool.name}
                   {checked && <Check size={16} aria-hidden="true" />}
                 </span>

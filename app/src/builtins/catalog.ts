@@ -1,6 +1,6 @@
+import { t as trUi } from "../i18n";
 import { manifest as filehub } from "./filehub/manifest";
 import { manifest as clipboard } from "./clipboard/manifest";
-import { manifest as codexremote } from "./codexremote/manifest";
 import { manifest as json } from "./json/manifest";
 import { manifest as operations } from "./operations/manifest";
 import { manifest as projecttasks } from "./projecttasks/manifest";
@@ -19,10 +19,16 @@ export const BUILTIN_FEATURES = {
   operations, projecttasks, terminal,
   screenshot, screenrecord, screenshotai,
   clipboard, filehub, quickmemory, json,
-  codexremote, remotedesk, webaccounts, totp,
+  remotedesk, webaccounts, totp,
 } satisfies Record<string, BuiltinManifest>;
 
 export type BuiltinFeature = keyof typeof BUILTIN_FEATURES;
+
+// Preserve stored IDs for existing shortcuts and workflows.
+export type BoundFeature = BuiltinFeature | "codexremote";
+export function catalogFeature(feature: BoundFeature): BuiltinFeature {
+  return feature === "codexremote" ? "remotedesk" : feature;
+}
 
 // Stored bindings can refer to tools that are no longer registered.
 export function isBuiltinFeature(feature: string): feature is BuiltinFeature {
@@ -30,10 +36,10 @@ export function isBuiltinFeature(feature: string): feature is BuiltinFeature {
 }
 
 const groups: readonly { name: string; features: readonly BuiltinFeature[] }[] = [
-  { name: "项目开发", features: ["operations", "projecttasks", "terminal"] },
-  { name: "截图与录屏", features: ["screenshot", "screenrecord", "screenshotai"] },
-  { name: "日常工具", features: ["clipboard", "filehub", "quickmemory", "json"] },
-  { name: "远程与账号", features: ["codexremote", "remotedesk", "webaccounts", "totp"] },
+  { name: trUi("项目开发", "Development"), features: ["operations", "projecttasks", "terminal"] },
+  { name: trUi("截图与录屏", "Screen capture"), features: ["screenshot", "screenrecord", "screenshotai"] },
+  { name: trUi("日常工具", "Utilities"), features: ["clipboard", "filehub", "quickmemory", "json"] },
+  { name: trUi("远程与账号", "Remote access & accounts"), features: ["remotedesk", "webaccounts", "totp"] },
 ];
 
 // Secondary views remain searchable and routable. Only offer one in the
@@ -50,5 +56,5 @@ export function builtinGroupsForBinding(saved?: BuiltinFeature) {
 export const BUILTIN_GROUPS = builtinGroupsForBinding();
 
 export const QUICK_BUILTINS: readonly BuiltinFeature[] = [
-  "operations", "screenshot", "clipboard", "quickmemory", "codexremote",
+  "operations", "screenshot", "clipboard", "filehub", "remotedesk",
 ];

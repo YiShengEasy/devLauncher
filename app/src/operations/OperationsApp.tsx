@@ -1,3 +1,5 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as tr } from "../i18n";
 import { Button, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -22,13 +24,13 @@ const TaskPanel = lazy(() => import("./ProjectTasks").then(m => ({ default: m.Ta
 const ProjectWorkflowEditor = lazy(() => import("./ProjectWorkflowEditor").then(m => ({ default: m.ProjectWorkflowEditor })));
 
 const preview = new URLSearchParams(location.search).get("preview") === "operations";
-interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows"; serial: number }
+interface Navigation { projectId?: string; runId?: string; planId?: string; section?: "tasks" | "workflows" | "mysql" | "postgres" | "files"; prefill?: string; serial: number }
 type Panel = { type: "import" }
   | { type: "history"; runId: string }
   | { type: "files"; file?: LocalConfigFile }
-  | { type: "tool"; tool: Tool; port?: number }
+  | { type: "tool"; tool: Tool; port?: number; initialSql?: string }
   | { type: "workflow"; workflowId?: string; adding?: boolean; saved?: string; environment?: OperationsProject["environment"] }
-  | { type: "editor"; workflowId?: string; project?: OperationsProject; environment?: OperationsProject["environment"]; checks?: boolean };
+  | { type: "editor"; directory?: string; workflowId?: string; project?: OperationsProject; environment?: OperationsProject["environment"]; checks?: boolean };
 
 export function OperationsApp() {
   const [panel, setPanel] = useState<Panel>();
@@ -48,7 +50,7 @@ export function OperationsApp() {
     if (preview || blocked) return;
     const key = (event: KeyboardEvent) => {
       if (isSelectPopupTarget(event.target)) return;
-      if (event.key === "Escape" && !event.defaultPrevented) void getCurrentWindow().hide().catch(e => setError(String(e)));
+      if (event.key === "Escape" && !event.defaultPrevented) void getCurrentWindow().hide().catch(e => setError(nativeMessage(e)));
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -73,6 +75,11 @@ export function OperationsApp() {
 
   useEffect(() => {
     if (!navigation || blocked) return;
+    if (navigation.section === "mysql" || navigation.section === "postgres") {
+      setPanel({ type: "tool", tool: navigation.section, initialSql: navigation.prefill });
+      setNavigation(undefined);
+      return;
+    }
     if (navigation.section === "tasks" && navigation.runId && !navigation.projectId) {
       setPanel({ type: "history", runId: navigation.runId });
       setNavigation(undefined);
@@ -82,14 +89,16 @@ export function OperationsApp() {
     void reloadCatalog().then(next => {
       if (disposed) return;
       const destination = next.projects.find(item => item.id === navigation.projectId);
-      if (navigation.projectId && !destination) throw new Error("所选项目已移除，请重新搜索");
+      if (navigation.projectId && !destination) throw new Error(tr("所选项目已移除，请重新搜索", "Project removed. Search again."));
       if (navigation.planId && (!destination || !nextLaunchPlan(destination, navigation.planId))) {
-        throw new Error("所选方案已移除，请重新搜索");
+        throw new Error(tr("所选方案已移除，请重新搜索", "Plan removed. Search again."));
       }
       if (navigation.projectId) setSelected(navigation.projectId);
       if (navigation.section === "workflows") setPanel({ type: "workflow" });
+      if (navigation.section === "files" && destination) setPanel({ type: "files" });
+      if (navigation.prefill && !destination) setPanel({ type: "editor", directory: navigation.prefill });
       setView(navigation.section === "tasks" ? "tasks" : "services");
-      setTarget(navigation);
+      setTarget(navigation.prefill ? undefined : navigation);
       setListVersion(n => n + 1);
       setError("");
       setNotice("");
@@ -129,7 +138,7 @@ export function OperationsApp() {
     setListVersion(n => n + 1);
     if (exists && planId) await execute(p.id, { type: "select_plan", planId }, next.revision);
     else await refresh();
-    setNotice(p.name + (planId ? " · 已保存启动方案，尚未执行" : " · 已保存"));
+    setNotice(p.name + (planId ? tr(" · 已保存启动方案，尚未执行", " · Plan saved but not started") : tr(" · 已保存", " · Saved")));
     close();
   };
   const removeProject = async (p: OperationsProject) => {
@@ -142,9 +151,9 @@ export function OperationsApp() {
   const visit = (url: string) => {
     try {
       checkUrl(url);
-      if (preview) setNotice("预览访问地址 · " + url);
-      else void openUrl(url).catch(e => setError(String(e)));
-    } catch (e) { setError(String(e)); }
+      if (preview) setNotice(tr("预览访问地址 · ", "Preview URL · ") + url);
+      else void openUrl(url).catch(e => setError(nativeMessage(e)));
+    } catch (e) { setError(nativeMessage(e)); }
   };
   const control = (action: "stop" | "restart") => {
     const activeRunId = status?.activeRunId ?? run?.id;
@@ -153,35 +162,35 @@ export function OperationsApp() {
 
   return <main className="ops-app theme-window-surface">
     <header className="ops-title" data-tauri-drag-region>
-      <div className="ops-traffic">{(["关闭", "最小化", "缩放"] as const).map((label, i) =>
+      <div className="ops-traffic">{([tr("关闭", "Close"), tr("最小化", "Minimize"), tr("缩放", "Zoom")] as const).map((label, i) =>
         <Button variant="plain" key={label} aria-label={label} title={label} disabled={preview} onClick={() => {
           const w = getCurrentWindow();
-          void (i === 0 ? w.hide() : i === 1 ? w.minimize() : w.toggleMaximize()).catch(e => setError(String(e)));
+          void (i === 0 ? w.hide() : i === 1 ? w.minimize() : w.toggleMaximize()).catch(e => setError(nativeMessage(e)));
         }}/>)}</div>
-      <div className="ops-brand"><strong>项目工作台</strong></div>
-      {!blocked && <nav aria-label="本机与远程">
-        <Button variant="ghost" onClick={() => setPanel({ type: "tool", tool: "ports" })}><Network size={14}/>端口</Button>
-        <Button variant="ghost" onClick={() => setPanel({ type: "tool", tool: "containers" })}><Box size={14}/>容器</Button>
-        <Select aria-label="连接工具" value="" onValueChange={value => setPanel({ type: "tool", tool: value as Tool })}>
-          <option value="" disabled>连接</option>
+      <div className="ops-brand"><strong>{tr("项目工作台", "Workspace")}</strong></div>
+      {!blocked && <nav aria-label={tr("本机与远程", "Local & remote")}>
+        <Button variant="ghost" onClick={() => setPanel({ type: "tool", tool: "ports" })}><Network size={14}/>{tr("端口", "Port")}</Button>
+        <Button variant="ghost" onClick={() => setPanel({ type: "tool", tool: "containers" })}><Box size={14}/>{tr("容器", "Containers")}</Button>
+        <Select aria-label={tr("连接工具", "Connection tools")} value="" onValueChange={value => setPanel({ type: "tool", tool: value as Tool })}>
+          <option value="" disabled>{tr("连接", "Connect")}</option>
           <option value="ssh">SSH</option>
           <option value="sftp">SFTP</option>
           <option value="mysql">MySQL</option>
           <option value="postgres">PostgreSQL</option>
           <option value="rabbit">RabbitMQ</option>
         </Select>
-        <Button variant="ghost" aria-label="刷新项目状态" title="刷新项目状态" onClick={() => void refresh(true)}><RefreshCw size={15}/></Button>
+        <Button variant="ghost" aria-label={tr("刷新项目状态", "Refresh status")} title={tr("刷新项目状态", "Refresh status")} onClick={() => void refresh(true)}><RefreshCw size={15}/></Button>
       </nav>}
     </header>
-    {navigation && blocked && <div className="ops-message" role="status">请先完成当前操作，关闭面板后将打开搜索结果。</div>}
-    {stale && <div className="ops-message ops-error" role="alert">状态检查失败，当前数据可能已过期。{stale}
-      <Button density="compact" onClick={() => void refresh(true)}>重新检查</Button></div>}
-    {error && <div className="ops-message ops-error" role="alert">{error}<Button variant="ghost" density="compact" aria-label="关闭错误" onClick={() => setError("")}><X size={16}/></Button></div>}
-    {notice && <div className="ops-message" role="status">{notice}<Button variant="ghost" density="compact" aria-label="关闭提示" onClick={() => setNotice("")}><X size={16}/></Button></div>}
-    {!blocked && manualStep && run && <div className="ops-message" role="status"><span>{project?.name} · 等待人工确认 · {manualStep.name}</span>
+    {navigation && blocked && <div className="ops-message" role="status">{tr("请先完成当前操作，关闭面板后将打开所选内容。", "Finish the current action. Your selection will open when the panel closes.")}</div>}
+    {stale && <div className="ops-message ops-error" role="alert">{tr("状态检查失败，当前数据可能已过期。", "Status check failed. Data may be stale.")}{stale}
+      <Button density="compact" onClick={() => void refresh(true)}>{tr("重新检查", "Check again")}</Button></div>}
+    {error && <div className="ops-message ops-error" role="alert">{error}<Button variant="ghost" density="compact" aria-label={tr("关闭错误", "Dismiss error")} onClick={() => setError("")}><X size={16}/></Button></div>}
+    {notice && <div className="ops-message" role="status">{notice}<Button variant="ghost" density="compact" aria-label={tr("关闭提示", "Dismiss")} onClick={() => setNotice("")}><X size={16}/></Button></div>}
+    {!blocked && manualStep && run && <div className="ops-message" role="status"><span>{project?.name} {tr("· 等待人工确认 ·", "· Awaiting confirmation ·")} {manualStep.name}</span>
       <Button density="compact" disabled={preview || unavailable} onClick={() => void confirmWorkflowStep(run.id, manualStep.stepId)
-        .then(() => refresh()).catch(e => setError(String(e)))}>确认上一步已完成</Button></div>}
-    {panel?.type === "workflow" ? <Suspense fallback={<p role="status">正在读取启动步骤…</p>}>
+        .then(() => refresh()).catch(e => setError(nativeMessage(e)))}>{tr("确认上一步已完成", "Confirm previous step")}</Button></div>}
+    {panel?.type === "workflow" ? <Suspense fallback={<p role="status">{tr("正在读取启动步骤…", "Loading steps…")}</p>}>
       <ProjectWorkflowEditor workflowId={panel.workflowId} preview={preview}
         onClose={() => {
           if (!panel.adding) return close();
@@ -197,7 +206,8 @@ export function OperationsApp() {
         locked={blocked}
         loading={loading || !!stale} selected={selected} onAdd={environment => setPanel({ type: "editor", environment })}
         onSelect={(id, planId) => {
-          setView("services");
+          // Keep the current task browser open when switching between projects.
+          if (planId) setView("services");
           setSelected(id);
           setTarget(planId ? { projectId: id, planId, serial: 0 } : undefined);
         }}/>
@@ -218,12 +228,12 @@ export function OperationsApp() {
       onFiles={file => setPanel(project ? { type: "files", file } : { type: "editor" })} onAdd={() => setPanel({ type: "editor" })} onMessage={setNotice}
       onWorkflow={workflowId => setPanel({ type: "workflow", workflowId })}
       onFavorite={() => void persist({ ...desktop, projects: desktop.projects.map(p =>
-        p.id === selected ? { ...p, favorite: !p.favorite } : p) }).catch(e => setError(String(e)))}
+        p.id === selected ? { ...p, favorite: !p.favorite } : p) }).catch(e => setError(nativeMessage(e)))}
       busy={busy.includes(selected)} canPrepare={canLaunch(plan, workflows)} loading={loading || !!navigation || !!project && unavailable}
       preview={preview} onCopy={text => {
-        if (preview) return setNotice("预览模式不写入剪贴板");
+        if (preview) return setNotice(tr("预览模式不写入剪贴板", "Clipboard disabled in preview"));
         void invoke("set_clipboard_text", { text, suppressHistory: true })
-          .then(() => setNotice("已复制诊断信息，可粘贴到 Codex")).catch(reason => setError(String(reason)));
+          .then(() => setNotice(tr("已复制诊断信息，可粘贴到 Codex", "Diagnostics copied for Codex"))).catch(reason => setError(String(reason)));
       }}
       onStop={() => control("stop")} onRestart={() => control("restart")}
       onPlan={planId => {
@@ -235,13 +245,13 @@ export function OperationsApp() {
         : { type: "prepare_environment", planId: plan.id })}/>
       }
     </div>}
-    {panel?.type === "tool" && <OperationsTools tool={panel.tool} port={panel.port} preview={preview}
+    {panel?.type === "tool" && <OperationsTools tool={panel.tool} port={panel.port} initialSql={panel.initialSql} preview={preview}
       onClose={() => { close(); void refresh(); }}/>}
-    {panel?.type === "history" && <Suspense fallback={<p role="status">正在读取工作流记录…</p>}>
+    {panel?.type === "history" && <Suspense fallback={<p role="status">{tr("正在读取工作流记录…", "Loading history…")}</p>}>
       <TaskPanel panel="history" root="" targetRunId={panel.runId} onClose={close}/>
     </Suspense>}
     {panel?.type === "import" && <LocalLaunchImport projects={desktop.projects} onClose={close} onImport={saveProject}/>}
-    {panel?.type === "editor" && <ProjectEditor initial={panel.project} workflowId={panel.workflowId}
+    {panel?.type === "editor" && <ProjectEditor initial={panel.project} directory={panel.directory} workflowId={panel.workflowId}
       onSteps={() => setPanel({ type: "workflow", adding: true, environment: panel.environment })} projects={desktop.projects} workflows={workflows}
       environment={panel.environment} checks={!!panel.checks} canRemove={!unavailable && !busy.includes(selected) && !canStop(status)}
       preview={preview} onClose={close} onSave={saveProject} onRemove={removeProject} onImport={() => setPanel({ type: "import" })}/>}

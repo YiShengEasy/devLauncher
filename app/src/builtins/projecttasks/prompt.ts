@@ -1,3 +1,5 @@
+import { locale } from "../../i18n";
+
 export interface RunmeRefactorPromptContext {
   root: string;
   projectName: string;
@@ -6,6 +8,53 @@ export interface RunmeRefactorPromptContext {
 }
 
 export function buildRunmeRefactorPrompt(context: RunmeRefactorPromptContext): string {
+  if (locale === "en") {
+    const directory = context.root.trim() || "<project root>";
+    return [
+      "# Role",
+      "As a senior project automation and documentation engineer, inspect and edit this project so Runme and DevLauncher discover its real development tasks.",
+      "",
+      "# Project",
+      `- Name: ${context.projectName.trim() || "Current project"}`,
+      `- Root: ${directory}`,
+      `- Markdown files scanned: ${context.scannedFiles}`,
+      `- Explicit tasks: ${context.taskCount}`,
+      "",
+      "# Goals",
+      "1. Check the README, package.json, Makefile, scripts, containers, CI and source entry points for existing setup, development, test, check, build, release, deploy, migration and maintenance commands.",
+      "2. Prefer a root TASKS.md with a short link from the README, unless the README already provides a suitable task list.",
+      "3. Name only verified commands runnable from the project root. Exclude logs, directory trees, configuration and API examples, and prose.",
+      "",
+      "# Runme conventions",
+      "Use fenced shell blocks with explicit names, for example:",
+      "~~~~markdown",
+      "```sh { name=dev-start }",
+      "./run-local.sh",
+      "```",
+      "~~~~",
+      "Use unique lowercase kebab-case names containing only English letters, digits and hyphens. Avoid anonymous tasks.",
+      "Use setup/deps/install, dev/start/serve, test/lint/check, build/package, release/publish, deploy, database/migrate/backup or ops prefixes as appropriate.",
+      "For long-running tasks use interactive=true background=true closeTerminalOnSuccess=false.",
+      "Use relative paths and existing scripts, package managers, caches and configuration. Mark examples as text, json, yaml or ignore=true.",
+      "",
+      "# Ongoing maintenance",
+      "Create AGENTS.md at the root if missing. Otherwise preserve its contents and merge a Runme task maintenance section.",
+      "Require future coding assistants to assess added or changed scripts, package scripts, Makefile targets, container, deployment and operations commands. Add or update explicitly named TASKS.md blocks for repeatable tasks in the same change.",
+      "Call existing commands without duplicating implementation. Keep entries in sync with renames, removals and argument changes. Verify with runme list.",
+      "",
+      "# Boundaries",
+      "Preserve product, architecture and installation information. Avoid unrelated rewrites or duplicate build systems.",
+      "Do not invent commands, variables, services, databases or targets. Use placeholders and exclude credentials, tokens, keys, personal paths, proxies and machine-specific values.",
+      "Only run read-only checks and confirmed safe tests or builds. Do not publish, deploy, migrate, delete, clean up or perform other side effects.",
+      "Leave changes uncommitted for review.",
+      "",
+      "# Acceptance",
+      `1. In ${directory}, run: runme list --json --project ${JSON.stringify(directory)}`,
+      "2. Verify that only runnable, explicitly named tasks appear and check each name, source and command.",
+      "3. Confirm that AGENTS.md requires ongoing TASKS.md maintenance.",
+      "4. Report changed files, task names, underlying commands and high-risk checks skipped.",
+    ].join("\n");
+  }
   const root = context.root.trim() || "<项目根目录>";
   const projectName = context.projectName.trim() || "当前项目";
 

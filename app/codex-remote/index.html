@@ -2,16 +2,29 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=auto,interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#f6f6f6" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Codex Remote</title>
+    <title>远程办公</title>
   </head>
   <body>
-    <div id="root"></div>
+    <style>
+      #boot { min-height: 95vh; display: grid; place-content: center; gap: 16px; text-align: center; color: #526074; font: 16px system-ui; }
+      #boot progress { margin: auto; width: 120px; height: 5px; }
+      #boot a { color: inherit; font-size: 14px; animation: reveal 0s 8s both; }
+      @keyframes reveal { from { visibility: hidden } to { visibility: visible } }
+      @media (prefers-color-scheme: dark) { body:has(#boot) { background: #252932 } #boot { color: #edeff3 } }
+    </style>
+    <div id="root">
+      <div id="boot" role="status">
+        <strong>远程办公</strong>
+        <progress aria-label="Loading"></progress>
+        <a href="/">重新加载 / Reload</a>
+      </div>
+    </div>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

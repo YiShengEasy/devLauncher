@@ -1,8 +1,13 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import type { Action, ActionType, AppAction, BuiltinAction, BuiltinFeature, PluginAction, ScriptAction, UrlAction } from "@/types/actions";
+import { actionDisplayName, type Action, type ActionType, type ScriptAction } from "@/types/actions";
+import { catalogFeature } from "@/builtins/catalog";
 import { useKeyboardStore } from "@/store/useKeyboardStore";
 import { BuiltinIcon } from "@/components/BuiltinIcon";
+import { LauncherIcon, hasLauncherIcon } from "@/icons/LauncherIcon";
+import { useIconSkin } from "@/icons/iconSkin";
+import { appIconTarget, supportsSiteCache, websiteOrigin } from "@/icons/actionImages";
+import { SystemCommandIcon } from "@/icons/SystemCommandIcon";
 import { ACTION_ICON_COMPONENTS } from "@/icons";
 import type { IconComponent } from "@/icons";
 import { iconColors } from "@/icons/palette";
@@ -23,6 +28,7 @@ function IconTile({
 }) {
   return (
     <div
+      className="action-icon-tile"
       aria-hidden="true"
       title={label}
       style={{
@@ -52,29 +58,13 @@ function IconTile({
   );
 }
 
-function ImageTile({ src, action, size, onError }: {
-  src: string;
-  action: Action;
-  size: number;
-  onError: () => void;
-}) {
+function ImageTile({ src, size, onError }: { src: string; size: number; onError: () => void }) {
   return (
-    <IconTile size={size} accent={actionIconAccent(action)} label={action.name}>
-      <img
-        src={src}
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "block",
-          objectFit: "cover",
-          padding: Math.max(1, Math.round(size * 0.06)),
-          borderRadius: Math.max(4, size * 0.21),
-        }}
-        referrerPolicy="no-referrer"
-        onError={onError}
-        alt=""
-      />
-    </IconTile>
+    <div style={{ width: size, height: size, flexShrink: 0 }} aria-hidden="true">
+      <img className="launcher-icon" src={src} width={size} height={size} draggable={false}
+        style={{ display: "block", height: "100%", objectFit: "contain" }}
+        referrerPolicy="no-referrer" onError={onError} alt="" />
+    </div>
   );
 }
 
@@ -94,8 +84,9 @@ function IdentityIcon({
   const showTypeMark = !keyboard && size >= 24;
 
   return (
-    <IconTile size={size} accent={accent} label={action.name}>
+    <IconTile size={size} accent={accent} label={actionDisplayName(action)}>
       <span
+        className="launcher-icon"
         style={{
           color: "rgba(255,255,255,0.95)",
           fontSize: Math.max(8, size * 0.38),
@@ -143,7 +134,7 @@ function SemanticIcon({
   children: ReactNode;
 }) {
   return (
-    <IconTile size={size} accent={accent} label={action.name}>
+    <IconTile size={size} accent={accent} label={actionDisplayName(action)}>
       <span aria-hidden="true" style={{ display: "grid", placeItems: "center", color: accent }}>
         {children}
       </span>
@@ -151,89 +142,44 @@ function SemanticIcon({
   );
 }
 
-function websiteOrigin(target: string): string | null {
-  try {
-    const url = new URL(target.trim());
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-function UrlFavicon({ action, size, fallback }: { action: UrlAction; size: number; fallback: ReactNode }) {
-  const favicons = useKeyboardStore(state => state.favicons);
-  const origin = websiteOrigin(action.target);
-  const cachedSrc = origin ? favicons[origin] : null;
-  const faviconUrl = origin ? `${origin}/favicon.ico` : null;
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const [failedCachedSrc, setFailedCachedSrc] = useState<string | null>(null);
-
-  if (cachedSrc && failedCachedSrc !== cachedSrc) {
-    return (
-      <ImageTile
-        src={cachedSrc}
-        action={action}
-        size={size}
-        onError={() => setFailedCachedSrc(cachedSrc)}
-      />
-    );
-  }
-
-  if (!faviconUrl || failedUrl === faviconUrl) {
-    return <>{fallback}</>;
-  }
-
-  return (
-    <ImageTile
-      src={faviconUrl}
-      action={action}
-      size={size}
-      onError={() => setFailedUrl(faviconUrl)}
-    />
-  );
-}
-
 interface ActionIconProps {
   action: Action;
   size?: number;
+  imageSize?: number;
   keyboard?: "labeled" | "icons";
+  searchResult?: boolean;
 }
 
-export function ActionIcon({ action, size = 36, keyboard }: ActionIconProps) {
+export function ActionIcon({ action, size = 36, imageSize = size, keyboard, searchResult }: ActionIconProps) {
   const Icon = TYPE_ICONS[action.type];
-  const appIcons = useKeyboardStore(state => state.appIcons);
-  const pluginIcons = useKeyboardStore(state => state.pluginIcons);
-  const pluginIcon = action.type === "plugin" ? pluginIcons[(action as PluginAction).pluginId] : null;
-  const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
-  const actionImageSrc = pluginIcon ?? action.icon;
-
-  if (actionImageSrc && failedImageSrc !== actionImageSrc) {
-    return (
-      <ImageTile
-        src={actionImageSrc}
-        action={action}
-        size={size}
-        onError={() => setFailedImageSrc(actionImageSrc)}
-      />
-    );
+  const skin = useIconSkin();
+  const plain = skin === "minimal" || searchResult;
+  const path = action.type === "app" ? appIconTarget(action) : undefined;
+  const origin = action.type === "url" ? websiteOrigin(action.target) : null;
+  const cached = useKeyboardStore(state => {
+    if (path) return state.appIcons[path];
+    if (origin) return state.favicons[origin];
+    if (action.type === "plugin") return state.pluginIcons[action.pluginId];
+  });
+  const [failed, setFailed] = useState<string[]>([]);
+  const artwork = path && cached ? `data:image/png;base64,${cached}` : cached;
+  const direct = origin && !supportsSiteCache(origin) ? `${origin}/favicon.ico` : undefined;
+  const sources = action.type === "plugin" ? [artwork, action.icon] : [action.icon, artwork, direct];
+  const src = sources.find(value => value && !failed.includes(value));
+  if (src) {
+    return <ImageTile src={src} size={imageSize} onError={() => setFailed(prev => [...prev, src])} />;
   }
 
-  if (action.type === "app") {
-    const target = (action as AppAction).target;
-    const cachedIcon = appIcons[target];
-    if (cachedIcon) {
-      const cachedIconSrc = `data:image/png;base64,${cachedIcon}`;
-      if (failedImageSrc !== cachedIconSrc) {
-        return (
-          <ImageTile
-            src={cachedIconSrc}
-            action={action}
-            size={size}
-            onError={() => setFailedImageSrc(cachedIconSrc)}
-          />
-        );
-      }
+  if (plain) {
+    const kind = action.type === "builtin" ? catalogFeature(action.feature) : action.type;
+    if (hasLauncherIcon(kind)) {
+      return (
+        <div style={{ flexShrink: 0 }}>
+          {action.type === "system" && skin === "minimal"
+            ? <SystemCommandIcon command={action.command} size={size} />
+            : <LauncherIcon skin={skin} kind={kind} size={size} />}
+        </div>
+      );
     }
   }
 
@@ -242,12 +188,12 @@ export function ActionIcon({ action, size = 36, keyboard }: ActionIconProps) {
   if (keyboard === "labeled" && !["builtin", "url", "app", "plugin"].includes(action.type)) {
     const accent = actionIconAccent(action);
     return <SemanticIcon action={action} size={size} accent={accent}>
-      <Icon size={size * 0.66} color={accent} decorative />
+      <Icon className="launcher-icon" size={size * 0.66} color={accent} decorative />
     </SemanticIcon>;
   }
 
   if (action.type === "builtin") {
-    const feature = (action as BuiltinAction).feature as BuiltinFeature;
+    const feature = catalogFeature(action.feature);
     const accent = iconColors[feature as keyof typeof iconColors] ?? actionIconAccent(action);
     return (
       <SemanticIcon action={action} size={size} accent={accent}>
@@ -262,11 +208,6 @@ export function ActionIcon({ action, size = 36, keyboard }: ActionIconProps) {
         <BuiltinIcon feature="terminal" size={size * 0.68} />
       </SemanticIcon>
     );
-  }
-
-  if (action.type === "url") {
-    const fallback = <IdentityIcon action={action} Icon={Icon} size={size} keyboard={!!keyboard} />;
-    return <UrlFavicon action={action as UrlAction} size={size} fallback={fallback} />;
   }
 
   return <IdentityIcon action={action} Icon={Icon} size={size} keyboard={!!keyboard} />;

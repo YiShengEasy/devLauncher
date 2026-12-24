@@ -53,16 +53,6 @@ export function RemoteDeskIcon(props: IconProps) {
   );
 }
 
-export function CodexRemoteIcon(props: IconProps) {
-  return (
-    <IconBase {...withIconColor(props, iconColors.codexremote)}>
-      <rect x="5" y="2" width="14" height="20" rx="3" />
-      <path d="m8.5 8 2.5 2.5L8.5 13M13 13h2.5" />
-      <path d="M10.5 18.5h3" opacity={0.7} />
-    </IconBase>
-  );
-}
-
 export function TerminalIcon(props: IconProps) {
   return (
     <IconBase {...withIconColor(props, iconColors.terminal)}>
@@ -136,7 +126,6 @@ export const BUILTIN_ICON_COMPONENTS = {
   json: JsonIcon,
   totp: TotpIcon,
   remotedesk: RemoteDeskIcon,
-  codexremote: CodexRemoteIcon,
   terminal: TerminalIcon,
   screenshot: ScreenshotIcon,
   screenrecord: (props: IconProps) => (

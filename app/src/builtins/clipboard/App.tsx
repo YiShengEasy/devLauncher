@@ -12,7 +12,7 @@ export function ClipboardApp() {
 
   const refresh = useCallback(async () => {
     try {
-      const hist = await invoke<ClipboardEntry[]>("get_clipboard_history");
+      const hist = await invoke<ClipboardEntry[]>("get_clipboard_history", { previews: true });
       setItems(hist);
     } catch {
       setItems([]);
@@ -67,9 +67,9 @@ export function ClipboardApp() {
     }
   };
 
-  const handleCopyImage = async (data: string, options?: { keepOpen?: boolean }) => {
+  const handleCopyImage = async (id: string, options?: { keepOpen?: boolean }) => {
     try {
-      await invoke("set_clipboard_image", { data, suppressHistory: true });
+      await invoke("copy_clipboard_entry", { id });
       if (!options?.keepOpen) {
         getCurrentWindow().hide().catch(() => {});
       }
@@ -88,7 +88,9 @@ export function ClipboardApp() {
     if (isFav) {
       await invoke("remove_favorite", { id: entry.id });
     } else {
-      await invoke("add_favorite", { entry });
+      await invoke("add_favorite", entry.kind === "image"
+        ? { entry: { ...entry, data: "" }, fromHistory: true }
+        : { entry });
     }
     refreshFavorites();
   };

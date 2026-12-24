@@ -1,7 +1,8 @@
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// The same key always brings controls forward, including while a recording is hidden.
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_screenrecord_window(app: AppHandle) -> Result<(), String> {
     let window = match app.get_webview_window("screenrecord") {
         Some(window) => window,

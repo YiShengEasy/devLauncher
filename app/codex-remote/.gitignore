@@ -1,9 +1,9 @@
 dist/
+runtime/
 
 .env
 .env.*
-frp/
-origin.txt
+store-origin
 phone.html
 devices.json
 access.jsonl

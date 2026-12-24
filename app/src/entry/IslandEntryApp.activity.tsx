@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -26,22 +27,22 @@ export function activityLinks(rows: ActivityRow[], now = Date.now()) {
     if (!latest) return [];
     const failure = i === 1;
     const progress = failure ? undefined : latest.progress;
-    const label = failure ? "失败" : progress ? progress.waiting ? "等待" : progress.step ? "执行" : "排队" : "运行中";
+    const label = failure ? tr("失败", "Failed") : progress ? progress.waiting ? tr("等待", "Waiting") : progress.step ? tr("执行", "Run") : tr("排队", "Queued") : tr("运行中", "Running");
     const position = progress?.total && progress.step ? ` ${progress.step}/${progress.total}` : "";
-    const title = failure ? "查看最近失败详情：" + latest.name
-      : progress ? `${latest.name} · ${label}${position} · 查看运行记录` : "打开运行中的项目：" + latest.name;
+    const title = failure ? tr("查看最近失败详情：", "View latest failure: ") + latest.name
+      : progress ? tr(`${latest.name} · ${label}${position} · 查看运行记录`, `${latest.name} · ${label}${position} · View history`) : tr("打开运行中的项目：", "Open running project: ") + latest.name;
     const runId = failure ? latest.failedRunId : progress?.runId;
     const target: ProjectTarget = latest.projectId
       ? { projectId: latest.projectId, ...(runId && { runId }) }
       : { section: "tasks", runId: progress!.runId };
     return [{
       label, failure, target, name: latest.name, count: group.length, position, progress: !!progress,
-      title: group.length > 1 ? title + "（共 " + group.length + " 项" + (failure ? "失败" : "运行中") + "）" : title,
+      title: group.length > 1 ? title + tr("（共 ", " (") + group.length + tr(" 项", " items") + (failure ? tr("失败", "Failed") : tr("运行中", "Running")) + "）" : title,
     }];
   });
 }
 
-// Only mounted while the action row is expanded. Coalesce workflow updates,
+// Coalesce workflow updates for the action row,
 // and recheck active sessions occasionally because their terminal can exit independently.
 export function watchActivity(render: (links: ReturnType<typeof activityLinks>) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -85,14 +86,14 @@ export function IslandActivity({ open }: { open: (target: ProjectTarget) => void
   }, []);
   if (!links.length) return null;
   return (
-    <div className="island-activity" role="group" aria-label="工作台状态">
+    <div className="island-activity" role="group" aria-label={tr("工作台状态", "Workspace status")}>
       {links.map(({ failure, title, target, count, name, label, position, progress }) => {
         const Icon = failure ? CircleAlert : Activity;
         return (
           <Button variant="plain" type="button" key={label} data-failure={failure} aria-label={title} title={title}
             onClick={() => open(target)}>
             <Icon size={13} aria-hidden="true" />
-            {links.length === 1 && count === 1 ? <span>{name}</span> : null}
+            {(progress || (links.length === 1 && count === 1)) ? <span>{name}</span> : null}
             {progress ? label + position : links.length === 1 && count === 1 ? label : `${label} ${count}`}
           </Button>
         );

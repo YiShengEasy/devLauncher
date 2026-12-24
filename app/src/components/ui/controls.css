@@ -9,6 +9,7 @@
   --dl-title: 16px;
   --dl-control-height: 32px;
   --dl-radius: 7px;
+  --dl-input-focus: #aaa;
   --dl-text: #f1f4f9;
   --dl-muted: #aab3c1;
   --dl-border: rgb(207 224 251 / 20%);
@@ -19,7 +20,79 @@
   --dl-focus: #78b6ff;
   --dl-accent: #176bd1;
   --dl-danger: #ffacaa;
+  --dl-warning: #f9cd77;
+  --dl-success: #76d9ac;
+  --dl-panel: rgb(211 225 255 / 5%);
+  --dl-backdrop: rgb(3 7 18 / 52%);
   --dl-highlight: rgb(92 159 255 / 20%);
+}
+
+/* Set on the document so portals and secondary windows share the same colors. */
+:root[data-keyboard-skin="silver"] {
+  --dl-color-scheme: light;
+  --dl-backdrop: rgb(0 0 0 / 24%);
+  --theme-bg-solid: #ededed;
+  --dl-input-focus: #737373;
+  --dl-text: #252525;
+  --dl-muted: #5a5a5a;
+  --dl-border: rgb(0 0 0 / 16%);
+  --dl-panel: #e3e3e3;
+  --dl-surface: #fafafa;
+  --dl-control-bg: #f6f6f6;
+  --dl-control-hover: #dedede;
+  --dl-input-bg: #fff;
+  --dl-focus: #394e69;
+  --dl-accent: #39424e;
+  --dl-highlight: rgb(0 0 0 / 9%);
+  --dl-danger: #ad2b2b;
+  --dl-success: #126548;
+  --dl-warning: #8a5000;
+  --dl-rim-light: #fffe;
+  --dl-press-depth: #0002;
+  --dl-button-shadow: inset 0 1px white, 0 1px 1px #0001;
+  --glyph-paper: #444;
+  --glyph-ink: #fff;
+  --glyph-blue: #306cd2;
+  --glyph-mint: #087e69;
+  --glyph-amber: #db8508;
+  --glyph-red: #de3c4b;
+}
+:root[data-keyboard-skin="graphite"] {
+  --dl-color-scheme: dark;
+  --dl-backdrop: rgb(0 0 0 / 45%);
+  --theme-bg-solid: #252932;
+  --dl-border: rgb(255 255 255 / 15%);
+  --dl-panel: #20232b;
+  --dl-surface: #30343e;
+  --dl-control-bg: #383d48;
+  --dl-control-hover: #454c59;
+  --dl-input-bg: #1c1f26;
+  --dl-focus: #aecdf5;
+  --dl-accent: #466490;
+  --dl-highlight: rgb(199 218 255 / 14%);
+  --dl-rim-light: #eef5ff45;
+  --dl-press-depth: #0007;
+  --dl-button-shadow: inset 0 1px #ffffff0b, 0 1px 1px #0003;
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) {
+  color-scheme: var(--dl-color-scheme);
+  --dl-floating: var(--dl-surface);
+  --dl-floating-panel: var(--dl-panel);
+  --theme-bg: var(--theme-bg-solid);
+  --theme-border: var(--dl-border);
+  --theme-blur: 0px;
+  --dl-window-text: var(--dl-text);
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) :where(.glass:not(.keyboard-shell), .theme-window-surface, .theme-dialog-surface, .theme-popover-surface) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root:is([data-keyboard-skin="silver"], [data-keyboard-skin="graphite"]) .theme-dialog-surface {
+  box-shadow: 0 8px 30px #0003;
+}
+:root[data-keyboard-skin="silver"] .action-icon-tile { background-color: #404040 !important; }
+:root[data-keyboard-skin="silver"] :where(.dl-button:not([data-variant="primary"]), .launcher-result, .launcher-island) > svg[color]:not(.minimal-icon, .lucide) {
+  color: var(--dl-focus);
 }
 
 :where(.dl-field, .dl-button, .dl-popup, .dl-modal) {
@@ -78,6 +151,9 @@
   border-color: transparent;
   color: white;
 }
+.dl-button:where([data-variant="secondary"]:not(.keyboard-actions > *)) {
+  box-shadow: var(--dl-button-shadow, none);
+}
 .dl-button:where([data-variant="danger"]) {
   background: color-mix(in srgb, var(--dl-danger) 10%, transparent);
   border-color: color-mix(in srgb, var(--dl-danger) 30%, transparent);
@@ -103,8 +179,20 @@
 .window-pin-button:hover > svg { color: var(--dl-text); }
 .dl-field:where(:not([data-density="plain"],:disabled)):hover { border-color: color-mix(in srgb, var(--dl-text) 35%, transparent); }
 :where(.dl-field, .dl-button):disabled { opacity: .48; cursor: default; }
-:where(.dl-button, .dl-field):focus-visible,
+:where(.dl-button, .dl-select, .dl-field:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])):focus-visible,
 .dl-select[aria-expanded="true"] { outline: 2px solid var(--dl-focus); outline-offset: 1px; }
+/* A search control with a leading icon owns its border on the wrapper. */
+:is(input, textarea).dl-field:not([type=radio], [type=checkbox], [type=range], [type=color], [type=file]):focus {
+  outline: none;
+  box-shadow: none;
+}
+.dl-field:not([data-density="plain"], [aria-invalid="true"], [type=radio], [type=checkbox], [type=range], [type=color], [type=file]):is(input, textarea):focus {
+  border-color: var(--dl-input-focus);
+}
+.dl-search-field { border-color: var(--dl-border); }
+label:has(> input.dl-field[data-density="plain"]:focus) {
+  border-color: var(--dl-input-focus);
+}
 .dl-field[aria-invalid="true"] { border-color: var(--dl-danger); }
 .dl-field::placeholder { color: var(--dl-muted); opacity: .85; }
 textarea.dl-field:where(:not([data-density="plain"])) { padding-block: 7px; resize: vertical; }
@@ -214,7 +302,7 @@ input.dl-field[type="range"] { min-height: 22px; }
   outline: none;
   box-shadow: none;
 }
-.dl-filter:focus-within { color: var(--dl-focus); }
+.dl-filter:focus-within { color: var(--dl-text); border-color: var(--dl-input-focus); }
 .dl-no-matches:not(:empty) { padding: 12px; text-align: center; color: var(--dl-muted); }
 .dl-modal {
   margin: auto;
@@ -226,7 +314,7 @@ input.dl-field[type="range"] { min-height: 22px; }
   max-height: 85vh;
   overflow: auto;
 }
-.dl-modal::backdrop { background: #111321a8; }
+.dl-modal::backdrop { background: var(--dl-backdrop); }
 
 .dl-switch-label {
   display: inline-flex;
@@ -261,4 +349,21 @@ input.dl-field[type="range"] { min-height: 22px; }
 @media (prefers-reduced-motion: no-preference) {
   .dl-switch { transition: background-color 140ms ease; }
   .dl-switch-thumb { transition: transform 140ms ease; }
+}
+
+/* The same bevel as the keycaps. Only the surface responds, never the icon. */
+@media (hover: hover) {
+  .dl-button:is([data-variant="primary"], [data-variant="danger"]):enabled:hover {
+    box-shadow: inset 0 1px var(--dl-rim-light, #fff4), inset 0 0 0 1px #ffffff26;
+    background-image: linear-gradient(#ffffff15, transparent);
+  }
+  .dl-button[data-variant="secondary"]:enabled:hover,
+  .dl-select:not([data-disabled]):hover {
+    box-shadow: inset 0 1px var(--dl-rim-light, #fff3), 0 1px 2px #0002;
+  }
+}
+.dl-button:is([data-variant="primary"], [data-variant="danger"], [data-variant="secondary"]):enabled:active,
+.dl-select:not([data-disabled]):active {
+  box-shadow: inset 0 2px 4px var(--dl-press-depth, #0004);
+  transition-duration: 55ms;
 }

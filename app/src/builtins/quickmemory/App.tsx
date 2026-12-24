@@ -1,7 +1,10 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as trUi } from "../../i18n";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { Button, Input, Modal, Select, TextArea } from "@/components/ui/controls";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { CloseIcon } from "@/icons/controlIcons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { WindowPinButton } from "@/components/WindowPinButton";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import { animateListEnter, animatePanelEnter } from "@/motion/presets";
@@ -32,6 +35,11 @@ import {
 import { loadQuickMemoryData, saveQuickMemoryData } from "./storage";
 import { manifest } from "./manifest";
 
+// Category colors are user-defined. Blend their labels with the theme foreground for contrast.
+function categoryInk(accent: string) {
+  return `color-mix(in srgb, var(--dl-text) 70%, ${accent})`;
+}
+
 async function copyText(value: string) {
   await navigator.clipboard.writeText(value);
 }
@@ -54,7 +62,7 @@ const dialogTitleStyle: CSSProperties = {
 
 const dialogErrorStyle: CSSProperties = {
   fontSize: 12,
-  color: "#fca5a5",
+  color: "var(--dl-danger)",
 };
 
 const dialogActionsStyle: CSSProperties = {
@@ -109,7 +117,7 @@ export function QuickMemoryApp() {
       })
       .catch((error) => {
         if (cancelled) return;
-        setLoadError(error instanceof Error ? error.message : String(error));
+        setLoadError(error instanceof Error ? error.message : nativeMessage(error));
       });
     return () => {
       cancelled = true;
@@ -143,7 +151,7 @@ export function QuickMemoryApp() {
     if (draggingId || !cardListRef.current) return;
     const cards = Array.from(cardListRef.current.querySelectorAll<HTMLElement>("[data-memory-card-id]"));
     animateListEnter(cards, reducedMotion);
-  }, [activeCategory, query, filteredItems.length, draggingId, reducedMotion]);
+  }, [activeCategory, reducedMotion]);
 
   const closeWindow = () => {
     getCurrentWindow().hide().catch((error) => {
@@ -171,7 +179,7 @@ export function QuickMemoryApp() {
       await saveQuickMemoryData(next);
       setSaveError(null);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveError(error instanceof Error ? error.message : nativeMessage(error));
     }
   };
 
@@ -288,9 +296,9 @@ export function QuickMemoryApp() {
     const category = categories.find((entry) => entry.id === categoryId);
     if (!category || category.source !== "custom") return;
     const confirmed = await confirmAction({
-      title: "删除分类",
-      message: `将删除“${category.name}”以及其中的全部自定义记忆。此操作无法撤销。`,
-      confirmLabel: "删除分类",
+      title: trUi("删除分类", "Delete category"),
+      message: trUi(`将删除“${category.name}”以及其中的全部自定义记忆。此操作无法撤销。`, `Permanently delete “${category.name}” and all its custom entries?`),
+      confirmLabel: trUi("删除分类", "Delete category"),
     });
     if (!confirmed) return;
     const next = deleteCustomCategory(quickMemoryData, categoryId);
@@ -302,9 +310,9 @@ export function QuickMemoryApp() {
     const item = memoryItems.find((entry) => entry.id === itemId);
     if (!item || item.source !== "custom") return;
     const confirmed = await confirmAction({
-      title: "删除记忆",
-      message: `将删除“${item.title}”。此操作无法撤销。`,
-      confirmLabel: "删除记忆",
+      title: trUi("删除记忆", "Delete entry"),
+      message: trUi(`将删除“${item.title}”。此操作无法撤销。`, `Permanently delete “${item.title}”?`),
+      confirmLabel: trUi("删除记忆", "Delete entry"),
     });
     if (!confirmed) return;
     await persistQuickMemoryData(deleteCustomItem(quickMemoryData, itemId));
@@ -430,31 +438,31 @@ export function QuickMemoryApp() {
           left: dragPos.x - 95,
           top: dragPos.y - 58,
           width: 190,
-          minHeight: 116,
+          minHeight: 154,
           borderRadius: 8,
           border: `1px solid ${activeMeta.accent}`,
-          background: "rgba(15,23,42,0.96)",
+          background: "var(--dl-surface)",
           padding: 9,
           display: "grid",
-          gridTemplateRows: "auto auto 1fr auto",
+          gridTemplateColumns: "minmax(0, 1fr)",
+          gridTemplateRows: "auto auto minmax(30px, 1fr) auto",
           gap: 6,
           pointerEvents: "none",
           zIndex: 9999,
           opacity: 0.9,
-          transform: "scale(1.04)",
           transition: "none",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {item.title}
           </span>
           <span
             style={{
               fontSize: 10,
-              color: item.kind === "command" ? "#bae6fd" : "#fed7aa",
-              border: "1px solid rgba(255,255,255,0.10)",
-              background: "rgba(255,255,255,0.06)",
+              color: item.kind === "command" ? "var(--dl-focus)" : "var(--dl-warning)",
+              border: "1px solid var(--dl-border)",
+              background: "var(--dl-control-bg)",
               borderRadius: 999,
               padding: "2px 6px",
               flexShrink: 0,
@@ -467,9 +475,9 @@ export function QuickMemoryApp() {
           style={{
             minHeight: 30,
             borderRadius: 8,
-            border: "1px solid rgba(255,255,255,0.10)",
-            background: "rgba(3,7,18,0.52)",
-            color: "#e2e8f0",
+            border: "1px solid var(--dl-border)",
+            background: "var(--dl-input-bg)",
+            color: "var(--dl-text)",
             padding: "6px 8px",
             fontFamily: "var(--dl-mono)",
             fontSize: 11,
@@ -479,10 +487,10 @@ export function QuickMemoryApp() {
         >
           {item.value}
         </div>
-        <p style={{ margin: 0, color: "rgba(226,232,240,0.60)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+        <p style={{ margin: 0, color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
           {item.detail}
         </p>
-        <span style={{ fontSize: 10, color: activeMeta.accent }}>拖拽排序</span>
+        <span style={{ fontSize: 10, color: categoryInk(activeMeta.accent) }}>{trUi("拖拽排序", "Drag to sort")}</span>
       </div>
     );
   };
@@ -496,7 +504,7 @@ export function QuickMemoryApp() {
         alignItems: "center",
         justifyContent: "center",
         background: "transparent",
-        color: "#eef2ff",
+        color: "var(--dl-text)",
         overflow: "hidden",
       }}
     >
@@ -523,12 +531,12 @@ export function QuickMemoryApp() {
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 16px",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
+            borderBottom: "1px solid var(--dl-border)",
             cursor: "move",
           }}
         >
           <div
-            title="拖动移动窗口"
+            title={trUi("拖动移动窗口", "Drag to move")}
             style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, alignSelf: "stretch", minWidth: 0 }}
           >
             <div
@@ -539,22 +547,22 @@ export function QuickMemoryApp() {
                 display: "grid",
                 placeItems: "center",
                 background: "linear-gradient(135deg, rgba(94,234,212,0.22), rgba(249,115,22,0.20))",
-                border: "1px solid rgba(255,255,255,0.12)",
-                color: "#bffbf0",
+                border: "1px solid var(--dl-border)",
+                color: "var(--dl-text)",
                 fontSize: 12,
                 fontWeight: 800,
               }}
             >
-              MEM
+              <ThemedIcon kind="quickmemory" size={24} classic={<>MEM</>} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: 0 }}>{manifest.name}</div>
-              <div style={{ fontSize: 11, color: "rgba(226,232,240,0.56)", marginTop: 2 }}>
-                开发常用命令与快捷键速查
+              <div style={{ fontSize: 11, color: "var(--dl-muted)", marginTop: 2 }}>
+                {trUi("开发常用命令与快捷键速查", "Developer commands and shortcuts")}
               </div>
               {(loadError || saveError) && (
-                <div style={{ fontSize: 11, color: "#fca5a5", marginTop: 2 }}>
-                  {loadError ? `加载失败：${loadError}` : `保存失败：${saveError}`}
+                <div style={{ fontSize: 11, color: "var(--dl-danger)", marginTop: 2 }}>
+                  {loadError ? trUi(`加载失败：${loadError}`, `Load failed: ${loadError}`) : trUi(`保存失败：${saveError}`, `Save failed: ${saveError}`)}
                 </div>
               )}
             </div>
@@ -567,9 +575,17 @@ export function QuickMemoryApp() {
             <Input
               onMouseDown={(event) => event.stopPropagation()}
               value={query}
+              type="search"
+              onKeyDown={e => {
+                if (e.key === "Escape" && query && !e.nativeEvent.isComposing) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="搜索命令、快捷键、标签"
-              placeholder="搜索命令、快捷键、标签"
+              aria-label={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
+              placeholder={trUi("搜索命令、快捷键、标签", "Search commands or tags")}
               style={{ width: 240 }}
             />
             <WindowPinButton />
@@ -577,8 +593,8 @@ export function QuickMemoryApp() {
               onMouseDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handleClose}
-              title="关闭 (Esc)"
-              aria-label={`关闭${manifest.name}`}
+              title={trUi("关闭 (Esc)", "Close (Esc)")}
+              aria-label={trUi(`关闭${manifest.name}`, `Close ${manifest.name}`)}
               density="compact"
               style={{ width: 28, padding: 0 }}
             >
@@ -590,14 +606,14 @@ export function QuickMemoryApp() {
         <div style={{ display: "grid", gridTemplateColumns: "190px 1fr", minHeight: 0 }}>
           <aside
             style={{
-              borderRight: "1px solid rgba(255,255,255,0.08)",
+              borderRight: "1px solid var(--dl-border)",
               overflowY: "auto",
               padding: 8,
               display: "flex",
               flexDirection: "column",
               gap: 6,
               minHeight: 0,
-              background: "rgba(255,255,255,0.025)",
+              background: "var(--dl-panel)",
             }}
           >
             <Button
@@ -605,7 +621,7 @@ export function QuickMemoryApp() {
               onMouseDown={(event) => event.stopPropagation()}
               style={{ width: "100%" }}
             >
-              新增类别
+              {trUi("新增类别", "New category")}
             </Button>
             {categories.map((category) => {
               const selected = category.id === activeCategory;
@@ -626,9 +642,9 @@ export function QuickMemoryApp() {
                     width: "100%",
                     minHeight: 50,
                     borderRadius: 8,
-                    border: selected ? `1px solid ${category.accent}` : "1px solid rgba(255,255,255,0.07)",
-                    background: selected ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.025)",
-                    color: "#f8fafc",
+                    border: selected ? `1px solid ${category.accent}` : "1px solid var(--dl-border)",
+                    background: selected ? "var(--dl-control-bg)" : "var(--dl-panel)",
+                    color: "var(--dl-text)",
                     cursor: "pointer",
                     padding: "7px 9px",
                     textAlign: "left",
@@ -639,7 +655,7 @@ export function QuickMemoryApp() {
                 >
                   <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                     <span style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{category.name}</span>
-                    <span style={{ fontSize: 11, color: selected ? category.accent : "rgba(226,232,240,0.42)" }}>
+                    <span style={{ fontSize: 11, color: selected ? categoryInk(category.accent) : "var(--dl-muted)" }}>
                       {count}
                     </span>
                   </span>
@@ -653,7 +669,7 @@ export function QuickMemoryApp() {
                         onMouseDown={(event) => event.stopPropagation()}
                         density="compact"
                       >
-                        编辑
+                        {trUi("编辑", "Edit")}
                       </Button>
                       <Button
                         onClick={(event) => {
@@ -663,11 +679,11 @@ export function QuickMemoryApp() {
                         onMouseDown={(event) => event.stopPropagation()}
                         density="compact" variant="danger"
                       >
-                        删除
+                        {trUi("删除", "Delete")}
                       </Button>
                     </span>
                   )}
-                  <span style={{ fontSize: 10, color: "rgba(226,232,240,0.52)", lineHeight: 1.3 }}>
+                  <span style={{ fontSize: 10, color: "var(--dl-muted)", lineHeight: 1.3 }}>
                     {category.subtitle}
                   </span>
                 </div>
@@ -680,7 +696,7 @@ export function QuickMemoryApp() {
               ref={cardListRef}
               style={{
                 padding: "10px 14px",
-                borderBottom: "1px solid rgba(255,255,255,0.08)",
+                borderBottom: "1px solid var(--dl-border)",
                 display: "grid",
                 gridTemplateColumns: "1fr auto",
                 gap: 10,
@@ -694,31 +710,31 @@ export function QuickMemoryApp() {
                   <span
                     style={{
                       fontSize: 11,
-                      color: activeMeta.accent,
+                      color: categoryInk(activeMeta.accent),
                       border: `1px solid ${activeMeta.accent}55`,
                       borderRadius: 999,
                       padding: "2px 8px",
                       background: `${activeMeta.accent}12`,
                     }}
                   >
-                    {categoryCount} 条
+                    {categoryCount} {trUi("条", " entries")}
                   </span>
                 </div>
-                <p style={{ margin: "4px 0 0", fontSize: 11, color: "rgba(226,232,240,0.58)", lineHeight: 1.35 }}>
-                  左侧用于切换分类；中间卡片是速查内容，点击命令或快捷键即可复制。
+                <p style={{ margin: "4px 0 0", fontSize: 11, color: "var(--dl-muted)", lineHeight: 1.35 }}>
+                  {trUi("左侧用于切换分类；中间卡片是速查内容，点击命令或快捷键即可复制。", "Choose a category on the left. Click a command or shortcut to copy it.")}
                 </p>
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 11, color: "rgba(226,232,240,0.42)" }}>
-                  {query ? `匹配 ${filteredItems.length} 条` : "拖拽卡片交换排序"}
+                <span style={{ fontSize: 11, color: "var(--dl-muted)" }}>
+                  {query ? trUi(`匹配 ${filteredItems.length} 条`, `${filteredItems.length} matches`) : trUi("拖拽卡片交换排序", "Drag cards to reorder")}
                 </span>
                 <Button
                   onClick={openCreateItem}
                   onMouseDown={(event) => event.stopPropagation()}
                   variant="primary"
                 >
-                  新增记忆
+                  {trUi("新增记忆", "New entry")}
                 </Button>
               </div>
             </section>
@@ -729,9 +745,9 @@ export function QuickMemoryApp() {
                 overflow: "auto",
                 padding: 10,
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
+                gridTemplateColumns: trUi("repeat(auto-fill, minmax(190px, 1fr))", "repeat(auto-fill, minmax(min(100%, 250px), 1fr))"),
                 alignContent: "start",
-                gap: 8,
+                gap: "12px 8px",
               }}
             >
               {filteredItems.map((item) => (
@@ -743,7 +759,7 @@ export function QuickMemoryApp() {
                   onMouseDown={(event) => handleCardMouseDown(item, event)}
                   role="button"
                   tabIndex={0}
-                  title="点击复制，拖动排序"
+                  title={trUi("点击复制，拖动排序", "Click to copy, drag to reorder")}
                   onKeyDown={(event) => {
                     if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                       event.preventDefault();
@@ -751,45 +767,45 @@ export function QuickMemoryApp() {
                     }
                   }}
                   style={{
-                    minHeight: 118,
+                    minHeight: 154,
                     borderRadius: 8,
-                    border: dropTarget === item.id ? `1px solid ${activeMeta.accent}` : "1px solid rgba(255,255,255,0.08)",
-                    background: dropTarget === item.id ? `${activeMeta.accent}16` : "rgba(255,255,255,0.045)",
+                    border: dropTarget === item.id ? `1px solid ${activeMeta.accent}` : "1px solid var(--dl-border)",
+                    background: dropTarget === item.id ? `${activeMeta.accent}16` : "var(--dl-panel)",
                     padding: 9,
                     display: "grid",
-                    gridTemplateRows: "auto auto 1fr auto",
+                    gridTemplateColumns: "minmax(0, 1fr)",
+                    gridTemplateRows: "auto auto minmax(30px, 1fr) auto",
                     gap: 6,
                     cursor: "grab",
                     opacity: draggingId === item.id ? 0.28 : 1,
                     userSelect: "none",
-                    transform: dropTarget === item.id ? "scale(1.015)" : "scale(1)",
                     boxShadow: dropTarget === item.id ? `0 0 18px ${activeMeta.accent}35` : "none",
-                    transition: "opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease",
+                    transition: "opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: "var(--dl-text)", minWidth: 0, overflowWrap: "anywhere" }}>{item.title}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                       {item.priority && (
                         <span
                           style={{
                             fontSize: 10,
-                            color: activeMeta.accent,
+                            color: categoryInk(activeMeta.accent),
                             border: `1px solid ${activeMeta.accent}55`,
                             background: `${activeMeta.accent}12`,
                             borderRadius: 999,
                             padding: "2px 6px",
                           }}
                         >
-                          高频
+                          {trUi("高频", "Frequent")}
                         </span>
                       )}
                       <span
                         style={{
                           fontSize: 10,
-                          color: item.kind === "command" ? "#bae6fd" : "#fed7aa",
-                          border: "1px solid rgba(255,255,255,0.10)",
-                          background: "rgba(255,255,255,0.06)",
+                          color: item.kind === "command" ? "var(--dl-focus)" : "var(--dl-warning)",
+                          border: "1px solid var(--dl-border)",
+                          background: "var(--dl-control-bg)",
                           borderRadius: 999,
                           padding: "2px 6px",
                         }}
@@ -804,9 +820,9 @@ export function QuickMemoryApp() {
                       width: "100%",
                       minHeight: 30,
                       borderRadius: 8,
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      background: "rgba(3,7,18,0.52)",
-                      color: "#e2e8f0",
+                      border: "1px solid var(--dl-border)",
+                      background: "var(--dl-input-bg)",
+                      color: "var(--dl-text)",
                       padding: "6px 8px",
                       textAlign: "left",
                       fontFamily: "var(--dl-mono)",
@@ -818,19 +834,19 @@ export function QuickMemoryApp() {
                     {item.value}
                   </div>
 
-                  <p style={{ margin: 0, color: "rgba(226,232,240,0.60)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                  <p style={{ margin: 0, color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                     {item.detail}
                   </p>
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", overflowWrap: "anywhere" }}>
                       {item.tags.map((tag) => (
                         <span
                           key={tag}
                           style={{
                             fontSize: 10,
-                            color: "rgba(226,232,240,0.50)",
-                            border: "1px solid rgba(255,255,255,0.08)",
+                            color: "var(--dl-muted)",
+                            border: "1px solid var(--dl-border)",
                             borderRadius: 999,
                             padding: "1px 5px",
                           }}
@@ -849,7 +865,7 @@ export function QuickMemoryApp() {
                           onMouseDown={(event) => event.stopPropagation()}
                           density="compact"
                         >
-                          编辑
+                          {trUi("编辑", "Edit")}
                         </Button>
                         <Button
                           onClick={(event) => {
@@ -859,12 +875,12 @@ export function QuickMemoryApp() {
                           onMouseDown={(event) => event.stopPropagation()}
                           density="compact" variant="danger"
                         >
-                          删除
+                          {trUi("删除", "Delete")}
                         </Button>
                       </span>
                     )}
-                    <span style={{ fontSize: 10, color: copiedId === item.id ? activeMeta.accent : "rgba(226,232,240,0.38)", flexShrink: 0 }}>
-                      {copiedId === item.id ? "已复制" : `复制 ${copyCounts[item.id] ?? 0} 次`}
+                    <span style={{ fontSize: 10, color: copiedId === item.id ? categoryInk(activeMeta.accent) : "var(--dl-muted)", flexShrink: 0 }}>
+                      {copiedId === item.id ? trUi("已复制", "Copied") : trUi(`复制 ${copyCounts[item.id] ?? 0} 次`, `Copied ${copyCounts[item.id] ?? 0} times`)}
                     </span>
                   </div>
                 </article>
@@ -876,43 +892,43 @@ export function QuickMemoryApp() {
                     gridColumn: "1 / -1",
                     height: 220,
                     borderRadius: 8,
-                    border: "1px dashed rgba(255,255,255,0.12)",
+                    border: "1px dashed var(--dl-border)",
                     display: "grid",
                     placeItems: "center",
-                    color: "rgba(226,232,240,0.46)",
+                    color: "var(--dl-muted)",
                     fontSize: 13,
                   }}
                 >
-                  没有匹配的记忆项
+                  {trUi("没有匹配的记忆项", "No matching entries")}
                 </div>
               )}
               {renderDragGhost()}
               {categoryDialog && (
                 <Modal aria-labelledby="memory-category-title" dismiss={() => setCategoryDialog(null)} style={{ width: "min(420px, 92vw)" }}>
                   <form style={memoryFormStyle} onSubmit={(event) => { event.preventDefault(); void saveCategoryDraft(); }}>
-                    <h2 id="memory-category-title" style={dialogTitleStyle}>{categoryDialog.mode === "create" ? "新增类别" : "编辑类别"}</h2>
+                    <h2 id="memory-category-title" style={dialogTitleStyle}>{categoryDialog.mode === "create" ? trUi("新增类别", "New category") : trUi("编辑类别", "Edit category")}</h2>
                     <Input
-                      aria-label="类别名称"
+                      aria-label={trUi("类别名称", "Category name")}
                       value={categoryDraft.name}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, name: event.target.value }))}
-                      placeholder="类别名称"
+                      placeholder={trUi("类别名称", "Category name")}
                     />
                     <Input
-                      aria-label="类别说明"
+                      aria-label={trUi("类别说明", "Category description")}
                       value={categoryDraft.subtitle}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, subtitle: event.target.value }))}
-                      placeholder="说明"
+                      placeholder={trUi("说明", "Description")}
                     />
                     <Input
-                      aria-label="类别颜色"
+                      aria-label={trUi("类别颜色", "Category color")}
                       value={categoryDraft.accent}
                       onChange={(event) => setCategoryDraft((draft) => ({ ...draft, accent: event.target.value }))}
                       placeholder="#5eead4"
                     />
                     {formError && <div role="alert" style={dialogErrorStyle}>{formError}</div>}
                     <div style={dialogActionsStyle}>
-                      <Button onClick={() => setCategoryDialog(null)}>取消</Button>
-                      <Button type="submit" variant="primary">保存</Button>
+                      <Button onClick={() => setCategoryDialog(null)}>{trUi("取消", "Cancel")}</Button>
+                      <Button type="submit" variant="primary">{trUi("保存", "Save")}</Button>
                     </div>
                   </form>
                 </Modal>
@@ -920,9 +936,9 @@ export function QuickMemoryApp() {
               {itemDialog && (
                 <Modal aria-labelledby="memory-item-title" dismiss={() => setItemDialog(null)} style={{ width: "min(420px, 92vw)" }}>
                   <form style={memoryFormStyle} onSubmit={(event) => { event.preventDefault(); void saveItemDraft(); }}>
-                    <h2 id="memory-item-title" style={dialogTitleStyle}>{itemDialog.mode === "create" ? "新增记忆" : "编辑记忆"}</h2>
+                    <h2 id="memory-item-title" style={dialogTitleStyle}>{itemDialog.mode === "create" ? trUi("新增记忆", "New entry") : trUi("编辑记忆", "Edit entry")}</h2>
                     <Select
-                      aria-label="记忆类别"
+                      aria-label={trUi("记忆类别", "Category")}
                       value={itemDraft.category}
                       onValueChange={value => setItemDraft((draft) => ({ ...draft, category: value }))}
                     >
@@ -931,51 +947,51 @@ export function QuickMemoryApp() {
                       ))}
                     </Select>
                     <Input
-                      aria-label="记忆标题"
+                      aria-label={trUi("记忆标题", "Entry title")}
                       value={itemDraft.title}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, title: event.target.value }))}
-                      placeholder="标题"
+                      placeholder={trUi("标题", "Title")}
                     />
                     <TextArea
-                      aria-label="命令或快捷键"
+                      aria-label={trUi("命令或快捷键", "Command or shortcut")}
                       value={itemDraft.value}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, value: event.target.value }))}
-                      placeholder="命令或快捷键"
+                      placeholder={trUi("命令或快捷键", "Command or shortcut")}
                       style={{ fontFamily: "var(--dl-mono)", minHeight: 70, resize: "vertical" }}
                     />
                     <TextArea
-                      aria-label="记忆说明"
+                      aria-label={trUi("记忆说明", "Entry description")}
                       value={itemDraft.detail}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, detail: event.target.value }))}
-                      placeholder="说明"
+                      placeholder={trUi("说明", "Description")}
                       style={{ minHeight: 60, resize: "vertical" }}
                     />
                     <Select
-                      aria-label="记忆类型"
+                      aria-label={trUi("记忆类型", "Entry type")}
                       value={itemDraft.kind}
                       onValueChange={value => setItemDraft((draft) => ({ ...draft, kind: value as "command" | "shortcut" }))}
                     >
-                      <option value="command">命令</option>
-                      <option value="shortcut">快捷键</option>
+                      <option value="command">{trUi("命令", "Command")}</option>
+                      <option value="shortcut">{trUi("快捷键", "Shortcut")}</option>
                     </Select>
                     <Input
-                      aria-label="标签"
+                      aria-label={trUi("标签", "Tags")}
                       value={itemDraft.tagsText}
                       onChange={(event) => setItemDraft((draft) => ({ ...draft, tagsText: event.target.value }))}
-                      placeholder="标签，用逗号或空格分隔"
+                      placeholder={trUi("标签，用逗号或空格分隔", "Tags separated by commas or spaces")}
                     />
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "rgba(226,232,240,0.72)" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--dl-text)" }}>
                       <Input
                         type="checkbox"
                         checked={itemDraft.priority}
                         onChange={(event) => setItemDraft((draft) => ({ ...draft, priority: event.target.checked }))}
                       />
-                      置顶
+                      {trUi("置顶", "Pin")}
                     </label>
                     {formError && <div role="alert" style={dialogErrorStyle}>{formError}</div>}
                     <div style={dialogActionsStyle}>
-                      <Button onClick={() => setItemDialog(null)}>取消</Button>
-                      <Button type="submit" variant="primary">保存</Button>
+                      <Button onClick={() => setItemDialog(null)}>{trUi("取消", "Cancel")}</Button>
+                      <Button type="submit" variant="primary">{trUi("保存", "Save")}</Button>
                     </div>
                   </form>
                 </Modal>

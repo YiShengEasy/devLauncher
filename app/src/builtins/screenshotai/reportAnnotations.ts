@@ -1,12 +1,13 @@
+import { t as trUi } from "../../i18n";
 import { restoreCalloutGeometry, type StoredScreenshotAnnotation } from "../screenshotStore";
 
 export type MarkerTone = NonNullable<StoredScreenshotAnnotation["tone"]>;
 export type Annotation = StoredScreenshotAnnotation & { tone: MarkerTone; color: string };
 
 export const toneMeta: Record<MarkerTone, { label: string; color: string }> = {
-  problem: { label: "问题", color: "#ff3b30" },
-  expected: { label: "期望", color: "#34c759" },
-  focus: { label: "关注", color: "#ffcc00" },
+  problem: { label: trUi("问题", "Issue"), color: "#ff3b30" },
+  expected: { label: trUi("期望", "Expected"), color: "#34c759" },
+  focus: { label: trUi("关注", "Focus"), color: "#ffcc00" },
 };
 
 export function reportAnnotation(annotation: StoredScreenshotAnnotation): Annotation {
@@ -20,9 +21,9 @@ export function reportAnnotation(annotation: StoredScreenshotAnnotation): Annota
 
 export function describePosition(annotation: Annotation) {
   const box = restoreCalloutGeometry(annotation, { x: 0, y: 0, w: 100, h: 100 });
-  if (!box) return `坐标约 ${Math.round(annotation.x * 100)}%, ${Math.round(annotation.y * 100)}%`;
+  if (!box) return trUi(`坐标约 ${Math.round(annotation.x * 100)}%, ${Math.round(annotation.y * 100)}%`, `Near ${Math.round(annotation.x * 100)}%, ${Math.round(annotation.y * 100)}%`);
   const { x, y, w, h } = box.rect;
-  return `框选区域约 (${Math.round(x)}%, ${Math.round(y)}%) 至 (${Math.round(x + w)}%, ${Math.round(y + h)}%)`;
+  return trUi(`框选区域约 (${Math.round(x)}%, ${Math.round(y)}%) 至 (${Math.round(x + w)}%, ${Math.round(y + h)}%)`, `Region from (${Math.round(x)}%, ${Math.round(y)}%) to (${Math.round(x + w)}%, ${Math.round(y + h)}%)`);
 }
 
 export function drawCalloutBox(

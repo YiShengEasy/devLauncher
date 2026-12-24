@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   Action,
@@ -58,7 +59,7 @@ export function createWorkflowStep(action: Action): WorkflowStep {
   };
 }
 
-export function createWorkflow(name = "新建工作流"): WorkflowDefinition {
+export function createWorkflow(name = t("新建工作流", "New workflow")): WorkflowDefinition {
   const now = new Date().toISOString();
   return {
     id: workflowId("workflow"),
@@ -74,27 +75,27 @@ export function createWorkflow(name = "新建工作流"): WorkflowDefinition {
 
 export function conditionLabel(condition: StepCondition): string {
   switch (condition.type) {
-    case "always": return "始终执行";
-    case "previous_success": return "上一步成功";
-    case "previous_failed": return "上一步失败";
-    case "platform": return `仅 ${condition.platform}`;
-    case "path_exists": return `路径存在：${condition.path}`;
-    case "env_equals": return `环境变量：${condition.name}`;
+    case "always": return t("始终执行", "Always");
+    case "previous_success": return t("上一步成功", "Previous step succeeded");
+    case "previous_failed": return t("上一步失败", "Previous step failed");
+    case "platform": return t(`仅 ${condition.platform}`, `Only ${condition.platform}`);
+    case "path_exists": return t(`路径存在：${condition.path}`, `Path exists: ${condition.path}`);
+    case "env_equals": return t(`环境变量：${condition.name}`, `Variable: ${condition.name}`);
   }
 }
 
 export function completionLabel(completion: CompletionRule): string {
   switch (completion.type) {
-    case "action_resolved": return "已触发";
-    case "capability_completed": return "能力执行完成";
-    case "process_started": return "进程已启动";
-    case "process_exit": return "进程退出且成功";
-    case "port_ready": return `端口 ${completion.port} 可用`;
-    case "timer": return `等待 ${completion.durationMs} ms`;
-    case "manual": return "人工确认";
-    case "window_ready": return "目标窗口出现";
-    case "url_ready": return "页面加载完成";
-    case "connection_ready": return "连接建立";
+    case "action_resolved": return t("已触发", "Triggered");
+    case "capability_completed": return t("能力执行完成", "Capability completed");
+    case "process_started": return t("进程已启动", "Process started");
+    case "process_exit": return t("进程退出且成功", "Exited successfully");
+    case "port_ready": return t(`端口 ${completion.port} 可用`, `Port ${completion.port} ready`);
+    case "timer": return t(`等待 ${completion.durationMs} ms`, `Wait ${completion.durationMs} ms`);
+    case "manual": return t("人工确认", "Manual confirmation");
+    case "window_ready": return t("目标窗口出现", "Window visible");
+    case "url_ready": return t("页面加载完成", "Page loaded");
+    case "connection_ready": return t("连接建立", "Connected");
   }
 }
 

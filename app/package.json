@@ -1,14 +1,15 @@
 {
   "name": "app",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.1",
   "type": "module",
   "scripts": {
     "dev": "npm run build:remote && vite",
     "build": "npm run build:remote && tsc && vite build",
     "pretest:remote": "npm run build:remote",
-    "test:remote": "node --test codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
-    "build:remote": "tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts",
+    "test:remote": "node --test codex-remote/tests/*.node.mjs",
+    "check:selects": "node scripts/check-selects.mjs",
+    "build:remote": "npm run check:selects && tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts && node scripts/build-remote-runtime.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "build:widget": "bash scripts/build-mac-widget.sh",
@@ -16,7 +17,7 @@
     "sign:mac:app": "bash scripts/sign-mac-app.sh",
     "tauri:dev:mac": "scripts/dev-mac-signed.sh",
     "release:mac": "scripts/build-mac-release.sh",
-    "test": "vitest run"
+    "test": "node --test scripts/dev-mac-identity.test.mjs && vitest run --exclude \"src-tauri/target/**\" --exclude scripts/dev-mac-identity.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
@@ -50,6 +51,8 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
+    "esbuild": "^0.27.7",
+    "sharp": "0.34.5",
     "tailwindcss": "^4.3.0",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",

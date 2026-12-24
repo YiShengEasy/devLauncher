@@ -1,0 +1,34 @@
+.report-layout {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  grid-template-areas: "history preview prompt" "history notes prompt";
+  grid-template-columns: clamp(176px, 19vw, 228px) minmax(0, 1fr) clamp(240px, 27vw, 360px);
+  grid-template-rows: minmax(220px, 1fr) minmax(220px, 36vh);
+  padding: 12px;
+  gap: 12px;
+  overflow: auto;
+}
+.report-notes {
+  grid-area: notes;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+@media (max-width: 940px) {
+  .report-layout {
+    grid-template-areas: "history preview" "notes notes" "prompt prompt";
+    grid-template-columns: minmax(165px, 28%) minmax(0, 1fr);
+    grid-template-rows: minmax(250px, 44vh) 260px 280px;
+  }
+}
+@media (max-width: 600px) {
+  .report-layout {
+    grid-template-areas: "preview" "history" "notes" "prompt";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 300px 180px 490px 300px;
+  }
+  .report-notes { grid-template-columns: minmax(0, 1fr); grid-template-rows: 260px 218px; }
+}

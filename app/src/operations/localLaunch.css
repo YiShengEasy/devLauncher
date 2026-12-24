@@ -18,8 +18,8 @@
 }
 
 .local-launch h2, .local-launch footer span { margin-right: auto; }
-.local-launch > footer { padding-top: 14px; border-top: 1px solid #ffffff1f; }
-.local-launch > footer span { font-size: var(--dl-font-size-sm); color: #aebdce; }
+.local-launch > footer { padding-top: 14px; border-top: 1px solid var(--dl-border); }
+.local-launch > footer span { font-size: var(--dl-font-size-sm); color: var(--dl-muted); }
 
 .local-launch-body {
   display: grid;
@@ -31,7 +31,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.local-launch-body p:not(.ops-error) { color: #bcc9d8; }
+.local-launch-body p:not(.ops-error) { color: var(--dl-muted); }
 .local-launch .ops-form-row > * { min-width: 0; }
 .local-launch .local-launch-context { align-self: end; padding: 9px 0; }
 .local-launch-body dl {
@@ -41,7 +41,7 @@
   margin: 0;
 }
 
-.local-launch dt { color: #aebdce; }
+.local-launch dt { color: var(--dl-muted); }
 .local-launch dd { margin: 0; user-select: text; }
 .local-launch dd .dl-button { margin-left: 8px; }
 .local-launch ol { margin: 0; padding: 0; list-style: none; }
@@ -50,24 +50,24 @@
   flex-wrap: wrap;
   gap: 4px 14px;
   padding: 12px 0;
-  border-top: 1px solid #ffffff1f;
+  border-top: 1px solid var(--dl-border);
   user-select: text;
 }
 
 .local-launch li:last-child { padding-bottom: 0; }
 .local-launch li strong { flex: 1; min-width: fit-content; }
-.local-launch li span:first-of-type { color: #91cbff; }
-.local-launch li span:last-of-type { width: 100%; color: #aebdce; font-size: var(--dl-font-size-sm); }
+.local-launch li span:first-of-type { color: var(--dl-focus); }
+.local-launch li span:last-of-type { width: 100%; color: var(--dl-muted); font-size: var(--dl-font-size-sm); }
 .local-launch li code {
   width: 100%;
   padding: 8px 10px;
   margin-top: 4px;
-  background: #090e157a;
+  background: var(--dl-input-bg);
   border-radius: 6px;
   white-space: pre-wrap;
   font: var(--dl-font-size-sm)/1.55 var(--dl-mono);
 }
 
 .local-launch .ops-check-label input.dl-field { flex-shrink: 0; }
-.local-launch .ops-check-label.local-launch-warning, .local-launch dd.local-launch-warning { color: #ffd092; }
+.local-launch .ops-check-label.local-launch-warning, .local-launch dd.local-launch-warning { color: var(--dl-warning); }
 .local-launch > .ops-error { max-height: 15dvh; overflow: auto; user-select: text; }

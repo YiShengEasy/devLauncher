@@ -41,6 +41,8 @@ pub struct ClipboardFavorite {
     note: Option<String>,
     #[serde(skip)]
     image_file: Option<String>,
+    #[serde(skip)]
+    preview: Arc<std::sync::OnceLock<String>>,
 }
 
 // The index references images by filename. Updating a note must not rewrite JPEGs.
@@ -97,6 +99,7 @@ fn load_favorites(path: &Path, img_dir: &Path) -> Result<Vec<ClipboardFavorite>,
                 entry: serde_json::from_value(record).ok()?,
                 note,
                 image_file,
+                preview: Default::default(),
             })
         })
         .collect())
@@ -129,8 +132,60 @@ fn update_note(
 // State
 // -----------------------------------------------
 
+#[derive(Default)]
+struct History {
+    entries: Vec<ClipboardEntry>,
+    previews: std::collections::HashMap<String, String>,
+}
+
+impl History {
+    fn prune(&mut self) {
+        self.previews
+            .retain(|id, _| self.entries.iter().any(|item| item.id() == id));
+    }
+
+    fn list(&self, previews: bool) -> Vec<ClipboardEntry> {
+        self.entries
+            .iter()
+            .map(|entry| {
+                if let ClipboardEntry::Image {
+                    id, width, height, ..
+                } = entry
+                {
+                    if let Some(data) = self.previews.get(id).filter(|_| previews) {
+                        return ClipboardEntry::Image {
+                            id: id.clone(),
+                            data: data.clone(),
+                            width: *width,
+                            height: *height,
+                        };
+                    }
+                }
+                entry.clone()
+            })
+            .collect()
+    }
+}
+
+// Called once on the clipboard worker, outside the history lock.
+fn thumbnail(rgba: &RgbaImage) -> Option<String> {
+    let edge = rgba.width().max(rgba.height());
+    if edge <= 384 {
+        return None;
+    }
+    let scale = |n: u32| (n as u64 * 384 / edge as u64).max(1) as u32;
+    let (w, h) = (scale(rgba.width()), scale(rgba.height()));
+    // Direct nearest sampling avoids a source-width RGBA32F scratch image.
+    let center =
+        |n: u32, src: u32, dst: u32| ((2 * n as u64 + 1) * src as u64 / (2 * dst as u64)) as u32;
+    let small = RgbaImage::from_fn(w, h, |x, y| {
+        *rgba.get_pixel(center(x, rgba.width(), w), center(y, rgba.height(), h))
+    });
+    encode_image_jpeg(&small, 384, 75).ok().map(|v| v.0)
+}
+
 pub struct ClipboardState {
-    pub history: Arc<Mutex<Vec<ClipboardEntry>>>,
+    history: Arc<Mutex<History>>,
     pub suppressed_text: Arc<Mutex<Option<String>>>,
     pub suppressed_image_fp: Arc<Mutex<Option<Vec<u8>>>>,
 }
@@ -155,6 +210,7 @@ fn lookup_entry(window: &tauri::WebviewWindow, id: &str) -> Result<ClipboardEntr
         .history
         .lock()
         .unwrap()
+        .entries
         .iter()
         .find(|entry| entry.id() == id)
         .cloned();
@@ -170,6 +226,26 @@ fn lookup_entry(window: &tauri::WebviewWindow, id: &str) -> Result<ClipboardEntr
                 .map(|f| f.entry.clone())
         })
         .ok_or_else(|| "剪贴板记录已过期，请重新复制".into())
+}
+
+#[tauri::command]
+pub async fn island_drag_clipboard_files(
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    if window.label() != "island" || !window.is_visible().unwrap_or(false) {
+        return Err("Island unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        // Resolve the original entry, including favorites no longer in history.
+        // Never use paths supplied by the webview as the source of a drag.
+        let ClipboardEntry::Files { paths, .. } = lookup_entry(&window, &id)? else {
+            return Err("请选择文件记录".into());
+        };
+        crate::filehub::island::drag_clipboard_files(&window, paths)
+    })
+    .await
+    .map_err(|_| "无法拖出剪贴板文件".to_string())?
 }
 
 #[tauri::command]
@@ -312,15 +388,95 @@ pub async fn search_clipboard_entries(
         let favorites = window.state::<ClipboardFavoritesState>();
         let history = entries.history.lock().map_err(|_| "无法读取剪贴记录")?;
         let saved = favorites.favorites.lock().map_err(|_| "无法读取收藏")?;
-        Ok(search_entries(&history, &saved, &query, favorites_only))
+        Ok(search_entries(
+            &history.entries,
+            &saved,
+            &query,
+            favorites_only,
+        ))
     })
     .await
     .map_err(|_| "无法搜索剪贴记录".to_string())?
 }
 
 #[tauri::command]
-pub async fn copy_clipboard_entry(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+pub async fn clipboard_action_text(
+    window: tauri::WebviewWindow,
+    id: String,
+    previous: Option<bool>,
+) -> Result<Option<String>, String> {
     require_search_window(&window)?;
+    fn text(entry: &ClipboardEntry) -> Option<String> {
+        match entry {
+            ClipboardEntry::Text { content, .. } if content.len() <= 256 * 1024 => {
+                Some(content.clone())
+            }
+            _ => None,
+        }
+    }
+    let older = previous.unwrap_or_default();
+    {
+        let state = window.state::<ClipboardState>();
+        let history = state.history.lock().map_err(|_| "Clipboard unavailable")?;
+        if let Some(index) = history.entries.iter().position(|e| e.id() == id) {
+            return Ok(history
+                .entries
+                .get(index + usize::from(older))
+                .and_then(text));
+        }
+    }
+    if older {
+        return Ok(None);
+    }
+    let state = window.state::<ClipboardFavoritesState>();
+    let saved = state
+        .favorites
+        .lock()
+        .map_err(|_| "Favorites unavailable")?;
+    let entry = saved
+        .iter()
+        .find(|e| e.entry.id() == id)
+        .ok_or("Entry expired")?;
+    Ok(text(&entry.entry))
+}
+
+// Resolve the original image only after a click. Cards may contain thumbnails.
+#[tauri::command]
+pub async fn copy_clipboard_image_text(
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    static OCR: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let _permit = OCR.try_acquire().map_err(|_| "OCR busy")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let ClipboardEntry::Image {
+            data,
+            width,
+            height,
+            ..
+        } = find_entry(&window, &id)?
+        else {
+            return Err("Image unavailable".into());
+        };
+        if width.saturating_mul(height) > 32_000_000 || data.len() > 24 * 1024 * 1024 {
+            return Err("Image too large".into());
+        }
+        let text = crate::ocr::ocr_recognize_image(data)?;
+        set_clipboard_text(window.state(), text, Some(true))
+    })
+    .await
+    .map_err(|_| "OCR failed".to_string())?
+}
+
+#[tauri::command]
+pub async fn copy_clipboard_entry(window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    if window.label() == "island" {
+        if !window.is_visible().unwrap_or(false) {
+            return Err("Island unavailable".into());
+        }
+    } else if window.label() != "clipboard" {
+        require_search_window(&window)?;
+    }
     tauri::async_runtime::spawn_blocking(move || match lookup_entry(&window, &id)? {
         ClipboardEntry::Text { content, .. } => {
             set_clipboard_text(window.state(), content, Some(true))
@@ -422,13 +578,10 @@ fn position_clipboard_dock(
 
 #[cfg(target_os = "macos")]
 fn show_clipboard_dock(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindow;
-
-    let ns_window = win.ns_window().map_err(|e| e.to_string())? as *mut NSWindow;
-    let ns_window =
-        (unsafe { ns_window.as_ref() }).ok_or_else(|| "clipboard ns_window is null".to_string())?;
-    ns_window.orderFrontRegardless();
-    Ok(())
+    crate::main_window_control::run_on_main_thread_sync(win, |win| {
+        crate::main_window_control::ns_window(win)?.orderFrontRegardless();
+        Ok(())
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -450,7 +603,7 @@ pub fn setup(app: &mut tauri::App) {
         favorites: Mutex::new(favorites),
     });
 
-    let history = Arc::new(Mutex::new(Vec::<ClipboardEntry>::new()));
+    let history = Arc::new(Mutex::new(History::default()));
     let suppressed_text = Arc::new(Mutex::new(None::<String>));
     let suppressed_image_fp = Arc::new(Mutex::new(None::<Vec<u8>>));
     app.manage(ClipboardState {
@@ -459,7 +612,11 @@ pub fn setup(app: &mut tauri::App) {
         suppressed_image_fp: Arc::clone(&suppressed_image_fp),
     });
 
+    let handle = app.handle().clone();
     std::thread::spawn(move || {
+        let refresh = || {
+            let _ = handle.emit_to("island", "clipboard-refresh", ());
+        };
         if let Ok(mut cb) = arboard::Clipboard::new() {
             let mut last_text = String::new();
             let mut last_image_fp: Vec<u8> = Vec::new();
@@ -493,7 +650,11 @@ pub fn setup(app: &mut tauri::App) {
                 if !paths.is_empty() {
                     if paths != last_files {
                         last_files.clone_from(&paths);
-                        remember_files(&mut history.lock().unwrap(), paths);
+                        let mut hist = history.lock().unwrap();
+                        remember_files(&mut hist.entries, paths);
+                        hist.prune();
+                        drop(hist);
+                        refresh();
                         last_image_fp.clear();
                         last_text.clear();
                     }
@@ -509,7 +670,8 @@ pub fn setup(app: &mut tauri::App) {
                         if should_suppress_text(&suppressed_text, &t) {
                             continue;
                         }
-                        let mut hist = history.lock().unwrap();
+                        let mut guard = history.lock().unwrap();
+                        let hist = &mut guard.entries;
                         hist.retain(
                             |e| !matches!(e, ClipboardEntry::Text { content, .. } if content == &t),
                         );
@@ -522,7 +684,10 @@ pub fn setup(app: &mut tauri::App) {
                         );
                         if hist.len() > 30 {
                             hist.truncate(30);
+                            guard.prune();
                         }
+                        drop(guard);
+                        refresh();
                     }
                 }
                 // Poll image
@@ -537,22 +702,30 @@ pub fn setup(app: &mut tauri::App) {
                             if let Some(rgba) = RgbaImage::from_raw(
                                 image.width as u32,
                                 image.height as u32,
-                                image.bytes.as_ref().to_vec(),
+                                image.bytes.into_owned(),
                             ) {
                                 if let Ok((data, w, h)) = encode_image_jpeg(&rgba, 1920, 85) {
+                                    let id = generate_id();
+                                    let preview = thumbnail(&rgba).filter(|s| s.len() < data.len());
                                     let mut hist = history.lock().unwrap();
-                                    hist.insert(
+                                    if let Some(small) = preview {
+                                        hist.previews.insert(id.clone(), small);
+                                    }
+                                    hist.entries.insert(
                                         0,
                                         ClipboardEntry::Image {
-                                            id: generate_id(),
+                                            id,
                                             data,
                                             width: w,
                                             height: h,
                                         },
                                     );
-                                    if hist.len() > 20 {
-                                        hist.truncate(20);
+                                    if hist.entries.len() > 20 {
+                                        hist.entries.truncate(20);
+                                        hist.prune();
                                     }
+                                    drop(hist);
+                                    refresh();
                                 }
                             }
                         }
@@ -569,8 +742,15 @@ pub fn setup(app: &mut tauri::App) {
 // -----------------------------------------------
 
 #[tauri::command]
-pub fn get_clipboard_history(state: tauri::State<'_, ClipboardState>) -> Vec<ClipboardEntry> {
-    state.history.lock().unwrap().clone()
+pub fn get_clipboard_history(
+    state: tauri::State<'_, ClipboardState>,
+    previews: Option<bool>,
+) -> Vec<ClipboardEntry> {
+    state
+        .history
+        .lock()
+        .unwrap()
+        .list(previews.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -644,8 +824,9 @@ fn set_clipboard_image_data(width: usize, height: usize, raw: Vec<u8>) -> Result
 }
 
 #[tauri::command]
-pub fn clear_clipboard_history(state: tauri::State<'_, ClipboardState>) {
-    state.history.lock().unwrap().clear();
+pub fn clear_clipboard_history(app: tauri::AppHandle, state: tauri::State<'_, ClipboardState>) {
+    *state.history.lock().unwrap() = History::default();
+    let _ = app.emit_to("island", "clipboard-refresh", ());
 }
 
 #[tauri::command]
@@ -691,42 +872,74 @@ pub fn preview_clipboard_favorite(
     }
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("clipboard") {
-        if win.is_visible().unwrap_or(false) {
+        if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
             #[cfg(target_os = "macos")]
             preview::dismiss();
-            win.hide().map_err(|e| e.to_string())?;
-        } else {
-            apply_pin_state(&app, "clipboard");
-            position_clipboard_dock(&app, &win)?;
-            show_clipboard_dock(&win)?;
-            win.set_focus().map_err(|e| e.to_string())?;
-            let _ = app.emit_to("clipboard", "clipboard-refresh", ());
+            return win.hide().map_err(|e| e.to_string());
         }
     }
-    Ok(())
+    show_clipboard_window(app)
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_clipboard_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("clipboard") {
-        apply_pin_state(&app, "clipboard");
-        position_clipboard_dock(&app, &win)?;
-        show_clipboard_dock(&win)?;
-        win.unminimize().map_err(|e| e.to_string())?;
-        win.set_focus().map_err(|e| e.to_string())?;
-        let _ = app.emit_to("clipboard", "clipboard-refresh", ());
-    }
+    let win = super::configured_window(&app, "clipboard")?;
+    apply_pin_state(&app, "clipboard");
+    position_clipboard_dock(&app, &win)?;
+    show_clipboard_dock(&win)?;
+    win.unminimize().map_err(|e| e.to_string())?;
+    win.set_focus().map_err(|e| e.to_string())?;
+    // On first mount the frontend loads history itself, before the listener is ready.
+    let _ = app.emit_to("clipboard", "clipboard-refresh", ());
     Ok(())
 }
 
+// Cache thumbnails per saved item. Decode outside the state lock and off the UI thread.
+fn favorite_previews(mut items: Vec<ClipboardFavorite>) -> Vec<ClipboardFavorite> {
+    for item in &mut items {
+        if let ClipboardEntry::Image {
+            data,
+            width,
+            height,
+            ..
+        } = &mut item.entry
+        {
+            if (*width).max(*height) > 384 {
+                let small = item.preview.get_or_init(|| {
+                    BASE64
+                        .decode(&*data)
+                        .ok()
+                        .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                        .and_then(|img| thumbnail(&img.to_rgba8()))
+                        .unwrap_or_default()
+                });
+                if !small.is_empty() {
+                    data.clone_from(small);
+                }
+            }
+        }
+    }
+    items
+}
+
 #[tauri::command]
-pub fn get_clipboard_favorites(
+pub async fn get_clipboard_favorites(
     state: tauri::State<'_, ClipboardFavoritesState>,
-) -> Vec<ClipboardFavorite> {
-    state.favorites.lock().unwrap().clone()
+    previews: Option<bool>,
+) -> Result<Vec<ClipboardFavorite>, String> {
+    let items = state.favorites.lock().unwrap().clone();
+    if previews.unwrap_or(false) {
+        tauri::async_runtime::spawn_blocking(move || favorite_previews(items))
+            .await
+            .map_err(|err| err.to_string())
+    } else {
+        Ok(items)
+    }
 }
 
 #[tauri::command]
@@ -745,7 +958,10 @@ pub fn set_clipboard_favorite_note(
         &mut favorites,
         &id,
         &note,
-    )
+    )?;
+    drop(favorites);
+    let _ = window.emit_to("island", "clipboard-refresh", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -753,7 +969,20 @@ pub fn add_favorite(
     app: tauri::AppHandle,
     state: tauri::State<'_, ClipboardFavoritesState>,
     entry: ClipboardEntry,
+    from_history: Option<bool>,
 ) -> Result<(), String> {
+    let entry = if from_history.unwrap_or(false) {
+        let state = app.state::<ClipboardState>();
+        let history = state.history.lock().unwrap();
+        history
+            .entries
+            .iter()
+            .find(|e| e.id() == entry.id())
+            .cloned()
+            .ok_or("剪贴板记录已过期，请重新复制")?
+    } else {
+        entry
+    };
     let mut favs = state.favorites.lock().unwrap();
     if favs.iter().any(|f| f.entry.id() == entry.id()) {
         return Ok(());
@@ -774,6 +1003,7 @@ pub fn add_favorite(
         ClipboardFavorite {
             entry,
             note: None,
+            preview: Default::default(),
             image_file,
         },
     );
@@ -781,6 +1011,8 @@ pub fn add_favorite(
         favs.remove(0);
         return Err(error);
     }
+    drop(favs);
+    let _ = app.emit_to("island", "clipboard-refresh", ());
     Ok(())
 }
 
@@ -799,6 +1031,8 @@ pub fn remove_favorite(
         favs.insert(index, removed);
         return Err(error);
     }
+    drop(favs);
+    let _ = app.emit_to("island", "clipboard-refresh", ());
     if let Some(file) = removed.image_file {
         let _ = fs::remove_file(favorites_images_dir(&app).join(file));
     }
@@ -808,6 +1042,81 @@ pub fn remove_favorite(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnails_do_not_replace_source_or_survive_eviction() {
+        let rgba = RgbaImage::from_fn(600, 320, |x, y| image::Rgba([x as u8, y as u8, 42, 127]));
+        let (data, width, height) = encode_image_jpeg(&rgba, 1920, 85).unwrap();
+        let mut old = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8())
+            .write_to(&mut old, image::ImageFormat::Jpeg)
+            .unwrap();
+        assert_eq!(data, BASE64.encode(old.into_inner()));
+        let thumb = thumbnail(&rgba).unwrap();
+        let image = image::load_from_memory(&BASE64.decode(&thumb).unwrap()).unwrap();
+        assert_eq!(image.width(), 384);
+        let mut history = History::default();
+        history.previews.insert("a".into(), thumb.clone());
+        history.entries.push(ClipboardEntry::Image {
+            id: "a".into(),
+            data: data.clone(),
+            width,
+            height,
+        });
+        assert!(
+            matches!(&history.list(true)[0],ClipboardEntry::Image {data:d, width:600,..} if d == &thumb)
+        );
+        assert!(matches!(&history.list(false)[0],ClipboardEntry::Image {data:d,..} if d == &data));
+        history.entries.clear();
+        history.prune();
+        assert!(history.previews.is_empty());
+    }
+
+    #[test]
+    #[ignore = "Local benchmark using synthetic clipboard data"]
+    fn clipboard_history_benchmark() {
+        use std::time::Instant;
+        let rgba = RgbaImage::from_fn(1920, 1080, |x, y| {
+            image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
+        });
+        let (data, width, height) = encode_image_jpeg(&rgba, 1920, 85).unwrap();
+        let thumb = thumbnail(&rgba).unwrap();
+        let mut history = History::default();
+        for i in 0..20 {
+            let id = i.to_string();
+            history.previews.insert(id.clone(), thumb.clone());
+            history.entries.push(ClipboardEntry::Image {
+                id,
+                data: data.clone(),
+                width,
+                height,
+            });
+        }
+        let payload = |small| {
+            serde_json::to_vec(&if small {
+                history.list(true)
+            } else {
+                history.entries.clone()
+            })
+            .unwrap()
+        };
+        let full_len = payload(false).len();
+        let thumb_len = payload(true).len();
+        assert!(thumb_len < full_len);
+        let mut samples = [vec![], vec![]];
+        for iteration in 0..11 {
+            for run in 0..2 {
+                let index = (iteration + run) % 2;
+                let start = Instant::now();
+                std::hint::black_box(payload(index == 1));
+                samples[index].push(start.elapsed().as_micros());
+            }
+        }
+        for values in &mut samples {
+            values.sort_unstable();
+        }
+        eprintln!("20 synthetic 1080p history entries, median of 11 clone+JSON serializations: full {full_len} bytes {} us, thumbnails {thumb_len} bytes {} us",samples[0][5],samples[1][5]);
+    }
 
     #[test]
     fn searches_favorites_and_history_without_exporting_original_payloads() {
@@ -829,6 +1138,7 @@ mod tests {
         let favorites = [image, text].map(|entry| ClipboardFavorite {
             entry,
             note: None,
+            preview: Default::default(),
             image_file: None,
         });
         let rows = search_entries(&history, &favorites, "", false);
@@ -919,6 +1229,7 @@ mod tests {
                 content: "original".into(),
             },
             note: None,
+            preview: Default::default(),
             image_file: None,
         }];
         let initial = "文".repeat(200);
@@ -1032,5 +1343,7 @@ pub fn clear_favorites(
         }
     }
     favs.clear();
+    drop(favs);
+    let _ = app.emit_to("island", "clipboard-refresh", ());
     Ok(())
 }

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 
 export function isClipboardFile(entry: ClipboardEntry): boolean {
@@ -22,23 +23,23 @@ export function filterClipboardEntries(
 }
 
 export function clipboardEntryTitle(entry: ClipboardEntry): string {
-  if (entry.kind === "files") return entry.paths.length === 1 ? entry.paths[0].split(/[\\/]/).pop() || "文件" : `${entry.paths.length} 个文件`;
-  if (entry.kind === "image") return `图片 ${entry.width}x${entry.height}`;
+  if (entry.kind === "files") return entry.paths.length === 1 ? entry.paths[0].split(/[\\/]/).pop() || t("文件", "File") : t(`${entry.paths.length} 个文件`, `${entry.paths.length} files`);
+  if (entry.kind === "image") return t(`图片 ${entry.width}x${entry.height}`, `Image ${entry.width}x${entry.height}`);
   const firstLine = entry.content
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find(Boolean);
-  return firstLine ? clampText(firstLine, 34) : "文本内容";
+  return firstLine ? clampText(firstLine, 34) : t("文本内容", "Text content");
 }
 
 export function clipboardEntryPreview(entry: ClipboardEntry, maxLength = 140): string {
   if (entry.kind === "files") return clampText(entry.paths.join("\n"), maxLength);
   if (entry.kind === "image") return `${entry.width}x${entry.height}`;
-  return clampText(entry.content.trim() || "空文本", maxLength);
+  return clampText(entry.content.trim() || t("空文本", "Empty text"), maxLength);
 }
 
 export function clipboardEntryMeta(entry: ClipboardEntry): string {
-  if (entry.kind === "files") return `${entry.paths.length} 项`;
+  if (entry.kind === "files") return t(`${entry.paths.length} 项`, `${entry.paths.length} items`);
   if (entry.kind === "image") return "image";
   return `${entry.content.length} chars`;
 }

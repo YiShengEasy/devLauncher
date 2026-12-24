@@ -1,10 +1,17 @@
 mod actions;
 pub mod builtins;
 mod cloud_sync;
+mod codex_activity;
 mod codex_remote;
 pub mod config;
 mod desktop_entries;
 mod entries;
+mod installed_apps;
+mod environment;
+mod file_actions;
+mod file_batch;
+mod file_media;
+mod file_video;
 mod filehub;
 mod global_shortcuts;
 mod island;
@@ -40,10 +47,6 @@ const KEYBOARD_GLOBAL_SHORTCUT: &str = "Option+J";
 #[cfg(not(target_os = "macos"))]
 const KEYBOARD_GLOBAL_SHORTCUT: &str = "CommandOrControl+Option+J";
 #[cfg(target_os = "macos")]
-const PET_GLOBAL_SHORTCUT: &str = "Option+P";
-#[cfg(not(target_os = "macos"))]
-const PET_GLOBAL_SHORTCUT: &str = "CommandOrControl+Option+P";
-#[cfg(target_os = "macos")]
 const CLIPBOARD_GLOBAL_SHORTCUT: &str = "Option+V";
 #[cfg(not(target_os = "macos"))]
 const CLIPBOARD_GLOBAL_SHORTCUT: &str = "CommandOrControl+Option+V";
@@ -55,7 +58,7 @@ const SEARCH_GLOBAL_SHORTCUT: &str = "CommandOrControl+Option+K";
 #[derive(Debug, PartialEq, Eq)]
 enum WidgetDeepLinkAction {
     Clipboard,
-    CodexRemote,
+    RemoteDesk,
     CodexShared,
     Binding { page: usize, key: String },
 }
@@ -73,8 +76,10 @@ fn parse_widget_deep_link(value: &str) -> Option<WidgetDeepLinkAction> {
             }
             match value.as_ref() {
                 "clipboard" => Some(WidgetDeepLinkAction::Clipboard),
-                builtins::codexremote::LABEL => Some(WidgetDeepLinkAction::CodexRemote),
-                builtins::codexremote::SHARED_LABEL => Some(WidgetDeepLinkAction::CodexShared),
+                builtins::remotedesk::LABEL | builtins::remotedesk::LEGACY_FEATURE => {
+                    Some(WidgetDeepLinkAction::RemoteDesk)
+                }
+                builtins::remotedesk::SHARED_LABEL => Some(WidgetDeepLinkAction::CodexShared),
                 _ => None,
             }
         }),
@@ -97,17 +102,47 @@ fn parse_widget_deep_link(value: &str) -> Option<WidgetDeepLinkAction> {
     }
 }
 
+// Native events bypass Tauri command attributes. WebView2 creation needs
+// the Windows event loop to keep pumping messages until the view is ready.
+fn dispatch_window_event(
+    app: &tauri::AppHandle,
+    action: impl FnOnce(tauri::AppHandle) -> Result<(), String> + Send + 'static,
+) {
+    let handle = app.clone();
+    let run = move || {
+        if let Err(error) = action(handle) {
+            eprintln!("window event failed: {error}");
+        }
+    };
+    #[cfg(target_os = "windows")]
+    tauri::async_runtime::spawn_blocking(run);
+    #[cfg(not(target_os = "windows"))]
+    run();
+}
+
 fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
     let Some(action) = parse_widget_deep_link(value) else {
         return false;
     };
 
-    if !matches!(action, WidgetDeepLinkAction::CodexRemote) {
+    // macOS delivers open-url while Tauri holds its plugin lock. Building a
+    // webview needs that lock too, so let the callback return before waiting.
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = execute_widget_action(&handle, action) {
+            eprintln!("widget action failed: {error}");
+        }
+    });
+    true
+}
+
+fn execute_widget_action(app: &tauri::AppHandle, action: WidgetDeepLinkAction) -> Result<(), String> {
+    if !matches!(action, WidgetDeepLinkAction::RemoteDesk) {
         let _ = entries::hide_primary_entry_windows(app);
     }
-    let result = match action {
-        WidgetDeepLinkAction::CodexShared => builtins::codexremote::open_shared(app),
-        WidgetDeepLinkAction::CodexRemote => builtins::codexremote::show_codexremote_window(app.clone()),
+    match action {
+        WidgetDeepLinkAction::RemoteDesk => builtins::remotedesk::show_remotedesk_window(app.clone()),
+        WidgetDeepLinkAction::CodexShared => builtins::remotedesk::open_shared(app),
         WidgetDeepLinkAction::Clipboard => builtins::clipboard::show_clipboard_window(app.clone()),
         WidgetDeepLinkAction::Binding { page, key } => config::load_config(app.clone())
             .and_then(|config| {
@@ -121,16 +156,26 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
                     .cloned()
             })
             .and_then(|action| workflow::execute_bound_action(app, &action)),
-    };
-
-    if let Err(error) = result {
-        eprintln!("failed to execute widget action: {error}");
     }
-    true
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    codex_remote::load_server();
+    #[cfg(any(target_os="macos",windows))]
+    if std::env::args_os().nth(1).is_some_and(|arg| {
+        arg=="--office-agent"||arg=="--office-pipe"||cfg!(all(target_os="macos",debug_assertions))&&arg=="--office-migrate"
+    }){
+        codex_remote::office::run();
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).is_some_and(|v| v == "--native-phone-agent") {
+        codex_remote::native::agent();
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    operations::local::dispatch();
     let mut context = tauri::generate_context!();
     // A chat-only client can coexist with a running launcher (and its terminals).
     // It owns neither the backend nor any of the launcher's shortcuts or plugins.
@@ -140,7 +185,7 @@ pub fn run() {
             .plugin(tauri_plugin_dialog::init())
             .invoke_handler(tauri::generate_handler![codex_remote::codex_shared_request])
             .setup(|app| {
-                builtins::codexremote::open_shared(app.handle()).map_err(std::io::Error::other)?;
+                builtins::remotedesk::open_shared(app.handle()).map_err(std::io::Error::other)?;
                 Ok(())
             })
             .run(context)
@@ -175,20 +220,12 @@ pub fn run() {
         ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([
-                    KEYBOARD_GLOBAL_SHORTCUT,
-                    PET_GLOBAL_SHORTCUT,
-                    CLIPBOARD_GLOBAL_SHORTCUT,
-                    SEARCH_GLOBAL_SHORTCUT,
-                ])
-                .expect("failed to parse built-in global shortcuts")
                 .with_handler(|app, _shortcut, event| {
                     if event.state != ShortcutState::Pressed {
                         return;
                     }
 
                     let keyboard_shortcut = KEYBOARD_GLOBAL_SHORTCUT.parse::<Shortcut>();
-                    let pet_shortcut = PET_GLOBAL_SHORTCUT.parse::<Shortcut>();
 
                     if keyboard_shortcut
                         .as_ref()
@@ -199,26 +236,13 @@ pub fn run() {
                         return;
                     }
 
-                    if pet_shortcut
-                        .as_ref()
-                        .map(|shortcut| shortcut.id() == event.id)
-                        .unwrap_or(false)
-                    {
-                        let handle = app.clone();
-                        #[cfg(target_os = "windows")]
-                        tauri::async_runtime::spawn_blocking(move || entries::toggle_pet_window(handle));
-                        #[cfg(not(target_os = "windows"))]
-                        let _ = entries::toggle_pet_window(handle);
-                        return;
-                    }
-
                     let clipboard_shortcut = CLIPBOARD_GLOBAL_SHORTCUT.parse::<Shortcut>();
                     if clipboard_shortcut
                         .as_ref()
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let _ = builtins::clipboard::show_clipboard_window(app.clone());
+                        dispatch_window_event(app, builtins::clipboard::show_clipboard_window);
                         return;
                     }
 
@@ -228,18 +252,21 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let _ = entries::show_search_window(app.clone());
+                        dispatch_window_event(app, entries::show_search_window);
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             codex_remote::codex_remote_control,
+            #[cfg(target_os = "macos")]
+            codex_remote::quick::desktop_quick_control,
             codex_remote::codex_shared_request,
-            builtins::codexremote::show_codexshared_window,
-            builtins::codexremote::show_codexremote_window,
-            builtins::codexremote::toggle_codexremote_window,
+            builtins::remotedesk::show_codexshared_window,
+            builtins::remotedesk::show_remotedesk_window,
+            builtins::remotedesk::toggle_remotedesk_window,
             config::load_config,
+            installed_apps::list_installed_apps,
             config::save_config,
             config::get_config_path,
             global_shortcuts::sync_global_binding_shortcuts,
@@ -253,6 +280,7 @@ pub fn run() {
             platform::get_default_shell,
             platform::get_macos_permission_status,
             platform::open_macos_permission_settings,
+            environment::check_environment,
             plugin_manager::list_installed_plugins,
             plugin_manager::install_plugin_from_zip,
             plugin_manager::fetch_marketplace_index,
@@ -261,12 +289,15 @@ pub fn run() {
             plugin_manager::uninstall_plugin,
             plugin_manager::get_plugin_entry_url,
             plugin_manager::get_plugin_entry_content,
+            plugin_manager::open_api_draft,
+            plugin_manager::open_video_file,
             plugin_manager::open_plugin_window,
             video_tools::probe_video,
             video_tools::sample_video_frames,
             video_tools::cancel_video_frame_sampler,
             video_tools::open_video_tool_path,
             actions::execute_action,
+            actions::execute_keyboard_file,
             workflow::validate_workflow,
             workflow::discover_workflow_config_files,
             workflow::run_workflow,
@@ -279,10 +310,13 @@ pub fn run() {
             workflow_capabilities::list_workflow_capabilities,
             operations::show_operations_window,
             operations::take_operations_navigation,
+            operations::operations_search_project,
+            operations::operations_search_launch,
             operations::operations_project_history,
             operations::operations_recent_failures,
             operations::operations_recent_projects,
             operations::operations_island_activity,
+            operations::operations_island_favorites,
             operations::operations_load,
             operations::operations_save,
             operations::operations_start,
@@ -336,6 +370,7 @@ pub fn run() {
             operations::files::operations_config_read,
             operations::files::operations_config_save,
             operations::files::operations_config_backups,
+            operations::files::operations_env_changes,
             operations::files::operations_config_restore,
             main_window_control::control_main_window,
             actions::save_ssh_password,
@@ -347,7 +382,10 @@ pub fn run() {
             builtins::clipboard::set_clipboard_text,
             builtins::clipboard::set_clipboard_image,
             builtins::clipboard::copy_clipboard_files,
+            builtins::clipboard::island_drag_clipboard_files,
             builtins::clipboard::search_clipboard_entries,
+            builtins::clipboard::clipboard_action_text,
+            builtins::clipboard::copy_clipboard_image_text,
             builtins::clipboard::copy_clipboard_entry,
             builtins::clipboard::clear_clipboard_history,
             builtins::clipboard::toggle_clipboard_window,
@@ -361,30 +399,14 @@ pub fn run() {
             builtins::clipboard::save_clipboard_markdown,
             builtins::json::toggle_json_helper_window,
             builtins::totp::toggle_totp_window,
+            builtins::totp::show_totp_window,
             builtins::totp::load_totp_tokens,
             builtins::totp::totp_codes,
+            builtins::totp::island_totp_tokens,
+            builtins::totp::island_totp_code,
             builtins::totp::change_totp_tokens,
             builtins::screenshotai::toggle_screenshotai_window,
             builtins::screenshotai::show_screenshotai_window,
-            builtins::remotedesk::toggle_remotedesk_window,
-            builtins::remotedesk::load_remotedesk_profiles,
-            builtins::remotedesk::save_remotedesk_profiles,
-            builtins::remotedesk::save_remotedesk_password,
-            builtins::remotedesk::delete_remotedesk_password,
-            builtins::remotedesk::launch_rdp,
-            builtins::remotedesk::start_remotedesk_host,
-            builtins::remotedesk::stop_remotedesk_host,
-            builtins::remotedesk::get_remotedesk_host_status,
-            builtins::remotedesk::start_frp,
-            builtins::remotedesk::stop_frp,
-            builtins::remotedesk::get_frp_status,
-            builtins::remotedesk::start_ngrok,
-            builtins::remotedesk::stop_ngrok,
-            builtins::remotedesk::get_ngrok_status,
-            builtins::remotedesk_rdp::get_rdp_capabilities,
-            builtins::remotedesk_rdp::start_rdp_host,
-            builtins::remotedesk_rdp::stop_rdp_host,
-            builtins::remotedesk_rdp::get_rdp_host_status,
             builtins::terminal::terminal_spawn,
             builtins::terminal::terminal_snapshot,
             builtins::terminal::terminal_clear,
@@ -416,7 +438,10 @@ pub fn run() {
             filehub::hub_state,
             filehub::hub_import,
             filehub::hub_import_clipboard,
+            filehub::hub_stage_screenshot,
             filehub::hub_search,
+            filehub::island::island_files,
+            filehub::island::island_phone_candidate,
             filehub::hub_action,
             filehub::hub_thumbnail,
             filehub::hub_preview,
@@ -453,16 +478,16 @@ pub fn run() {
             entries::show_search_window,
             desktop_entries::get_desktop_entries,
             desktop_entries::set_desktop_entry,
+            file_actions::run_file_action,
+            island::copy_image_text,
+            island::island_folder,
             island::set_island_expanded,
             island::watch_island_hover,
-            entries::show_pet_window,
+            codex_activity::watch_codex_activity,
+            codex_activity::stop_codex_activity,
+            codex_activity::open_codex_thread,
             entries::show_keyboard_window,
             entries::set_keyboard_scale,
-            entries::switch_to_pet_mode,
-            entries::switch_to_keyboard_mode,
-            entries::toggle_pet_window,
-            entries::set_pet_codex_status,
-            entries::take_pet_mcp_events,
             ocr::ocr_recognize_image,
             ocr::ocr_recognize_image_layout,
             translation::translate_text,
@@ -476,8 +501,8 @@ pub fn run() {
         ])
         .setup(|app| {
             utils::icon::setup(app);
-            builtins::remotedesk::setup(app);
-            builtins::remotedesk_rdp::setup(app);
+            #[cfg(target_os = "macos")]
+            codex_remote::restore(app.handle());
             builtins::terminal::setup(app);
             filehub::setup(app.handle());
             builtins::screenshot::setup(app);
@@ -492,12 +517,17 @@ pub fn run() {
             }
             window_pinning::apply_all_startup_pin_states(app.handle());
             if let Ok(config) = config::load_config(app.handle().clone()) {
-                entries::remember_keyboard_scale(config.theme.keyboard_scale);
+                entries::remember_keyboard_size(
+                    config.theme.keyboard_scale,
+                    config.theme.keyboard_skin,
+                );
                 if let Err(error) = widget_sync::sync_widget_snapshot(app.handle(), &config) {
                     eprintln!("failed to sync widget shortcuts at startup: {error}");
                 }
             }
             desktop_entries::restore(app.handle());
+
+
 
             if let Some(urls) = app.deep_link().get_current()? {
                 urls.iter().for_each(|url| {
@@ -518,23 +548,45 @@ pub fn run() {
             let record_item = MenuItem::with_id(app, "screenrecord", "屏幕录制…", true, None::<&str>)?;
             let stop_item = MenuItem::with_id(app, "screenrecord-stop", "停止录屏并保存", false, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &record_item, &stop_item, &settings_item, &quit_item])?;
+            let tray_state = std::sync::Mutex::new((false, String::new()));
+            let update_labels = std::sync::Arc::new(move |language: Option<bool>, phase: Option<&str>| {
+                let Ok(mut state) = tray_state.lock() else { return };
+                if let Some(english) = language {
+                    state.0 = english;
+                    let _ = show_item.set_text(if english { "Show window" } else { "显示窗口" });
+                    let _ = settings_item.set_text(if english { "Settings" } else { "设置" });
+                    let _ = quit_item.set_text(if english { "Quit" } else { "退出" });
+                    let _ = stop_item.set_text(if english { "Stop and save recording" } else { "停止录屏并保存" });
+                }
+                if let Some(phase) = phase {
+                    state.1 = phase.to_owned();
+                    let _ = stop_item.set_enabled(matches!(phase, "starting" | "recording"));
+                }
+                let (zh, en) = match state.1.as_str() {
+                    "starting" => ("正在准备录屏…", "Preparing recording…"),
+                    "recording" => ("● 正在录屏…", "● Recording…"),
+                    "stopping" => ("正在保存视频…", "Saving video…"),
+                    _ => ("屏幕录制…", "Screen recording…"),
+                };
+                let _ = record_item.set_text(if state.0 { en } else { zh });
+            });
+            let update_language = update_labels.clone();
+            app.listen("interface-language", move |event| {
+                if let Ok(english) = serde_json::from_str::<bool>(event.payload()) {
+                    update_language(Some(english), None);
+                }
+            });
             let handle = app.handle().clone();
             app.listen("screenrecord-status", move |event| {
                 if let Ok(status) = serde_json::from_str::<serde_json::Value>(event.payload()) {
                     let phase = status["phase"].as_str().unwrap_or_default();
                     let active = matches!(phase, "starting" | "recording" | "stopping");
-                    let _ = stop_item.set_enabled(matches!(phase, "starting" | "recording"));
-                    let _ = record_item.set_text(match phase {
-                        "starting" => "正在准备录屏…",
-                        "recording" => "● 正在录屏…",
-                        "stopping" => "正在保存视频…",
-                        _ => "屏幕录制…",
-                    });
+                    update_labels(None, Some(phase));
                     if let Some(tray) = handle.tray_by_id("devlauncher") {
                         let _ = tray.set_title(active.then_some(if phase == "recording" { "⏺" } else { "…" }));
                     }
                     if matches!(phase, "saved" | "error") {
-                        let _ = screenrecord_window::toggle_screenrecord_window(handle.clone());
+                        dispatch_window_event(&handle, screenrecord_window::toggle_screenrecord_window);
                     }
                 }
             });
@@ -552,7 +604,7 @@ pub fn run() {
                         );
                     }
                     "screenrecord" => {
-                        let _ = screenrecord_window::toggle_screenrecord_window(app.clone());
+                        dispatch_window_event(app, screenrecord_window::toggle_screenrecord_window);
                     }
                     "screenrecord-stop" => builtins::screenrecord::stop_from_tray(app),
                     "settings" => {
@@ -623,8 +675,12 @@ mod tests {
             })
         );
         assert_eq!(
+            parse_widget_deep_link("devlauncher://run?feature=remotedesk"),
+            Some(WidgetDeepLinkAction::RemoteDesk)
+        );
+        assert_eq!(
             parse_widget_deep_link("devlauncher://run?feature=codexremote"),
-            Some(WidgetDeepLinkAction::CodexRemote)
+            Some(WidgetDeepLinkAction::RemoteDesk)
         );
         assert_eq!(
             parse_widget_deep_link("devlauncher://run?feature=codexshared"),

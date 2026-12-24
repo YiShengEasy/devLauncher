@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -17,7 +18,7 @@ export function connectConsole(term: Console, sessionId: string) {
   let exited = false;
 
   function failure(error: unknown) {
-    if (!disposed) term.write(`\r\n\x1b[31m[终端启动失败] ${error}，按回车重试\x1b[0m\r\n`);
+    if (!disposed) term.write(trUi(`\r\n\x1b[31m[终端启动失败] ${error}，按回车重试\x1b[0m\r\n`, `\r\n\x1b[31m[Terminal failed to start] ${error}. Press Enter to retry.\x1b[0m\r\n`));
   }
 
   async function flush() {
@@ -51,7 +52,7 @@ export function connectConsole(term: Console, sessionId: string) {
       if (disposed) return;
       exited = true;
       active = false;
-      term.write("\r\n\x1b[90m[进程已退出] 按回车重新打开终端\x1b[0m\r\n");
+      term.write(trUi("\r\n\x1b[90m[进程已退出] 按回车重新打开终端\x1b[0m\r\n", "\r\n\x1b[90m[Process exited] Press Enter to reopen.\x1b[0m\r\n"));
     }),
     listen("terminal-commands-ready", wake),
   ];

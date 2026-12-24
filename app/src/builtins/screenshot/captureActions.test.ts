@@ -7,6 +7,15 @@ const key = (value: string, flags: Partial<KeyboardEvent> = {}) => ({
   shiftKey: false, isComposing: false, repeat: false, ...flags,
 });
 
+it("stages only a selected crop on a deliberate shortcut", () => {
+  for (const flags of [{ metaKey: true }, { ctrlKey: true }]) {
+    expect(captureShortcut(key("j", flags), "annotating", false, false)).toBe("stage");
+    expect(captureShortcut(key("j", flags), "selecting", false, false)).toBeNull();
+    expect(captureShortcut(key("j", flags), "annotating", true, false)).toBeNull();
+    expect(captureShortcut(key("j", { ...flags, repeat: true }), "annotating", false, false)).toBeNull();
+  }
+});
+
 it("keeps mosaics in every output and keeps report notes independently editable", () => {
   for (const target of ["report", "ocr", "export"] as const) {
     expect(includeAnnotation("mosaic", target)).toBe(true);

@@ -1,7 +1,8 @@
+import { t as tr } from "../i18n";
 import type { BuiltinManifest } from "@/builtins/types";
-import { isBuiltinFeature } from "@/builtins/catalog";
+import { catalogFeature, isBuiltinFeature } from "@/builtins/catalog";
 import type { OperationsProject } from "@/operations/model";
-import type { Action, BuiltinFeature, KeyboardConfig, KeyId } from "@/types/actions";
+import { actionDisplayName, type Action, type BuiltinFeature, type KeyboardConfig, type KeyId } from "@/types/actions";
 import type { RecentAction } from "./recentActions";
 
 export type LauncherActionSource = "keyboard" | "builtin" | "project" | "plugin" | "file" | "clipboard" | "memory";
@@ -26,6 +27,7 @@ export interface LauncherActionRecord {
   builtinFeature?: BuiltinFeature;
   projectId?: string;
   fileId?: number;
+  restrictedFile?: boolean;
   clipboardId?: string;
   copyValue?: string;
   planId?: string;
@@ -56,7 +58,7 @@ function unique(values: Array<string | number | undefined | null>): string[] {
 }
 
 function actionKeywords(action: Action): string[] {
-  const base: Array<string | number | undefined> = [action.type, action.name];
+  const base: Array<string | number | undefined> = [action.type, actionDisplayName(action)];
 
   if (
     action.type === "app" ||
@@ -96,16 +98,18 @@ export function buildKeyboardActionRecords(config: KeyboardConfig | null): Launc
   return config.pages.flatMap((page, pageIndex) => (
     Object.entries(page.keys).flatMap(([keyId, binding]) => {
       const action = binding?.action;
-      if (!action || (action.type === "builtin" && !isBuiltinFeature(action.feature))) return [];
+      if (!action) return [];
+      const builtinFeature = action.type === "builtin" ? catalogFeature(action.feature) : undefined;
+      if (action.type === "builtin" && (!builtinFeature || !isBuiltinFeature(builtinFeature))) return [];
 
       return [{
         id: `keyboard:${pageIndex}:${keyId}`,
-        title: action.name,
+        title: actionDisplayName(action),
         subtitle: `${page.name} / ${keyId}`,
         source: "keyboard" as const,
         actionKind: action.type === "builtin" ? "toggle-builtin" as const : "execute-action" as const,
         action,
-        builtinFeature: action.type === "builtin" ? action.feature : undefined,
+        builtinFeature,
         keywords: unique([page.name, keyId, ...actionKeywords(action)]),
         pageName: page.name,
         keyId: keyId as KeyId,
@@ -126,7 +130,7 @@ export function buildBuiltinActionRecords(manifests: BuiltinManifest[]): Launche
   }));
 }
 
-const ENVIRONMENTS = { local: "本地", test: "测试", production: "生产" };
+const ENVIRONMENTS = { local: tr("本地", "Local"), test: tr("测试", "Test"), production: tr("生产", "Production") };
 
 export function buildProjectActionRecords(projects: OperationsProject[], config: Pick<KeyboardConfig, "workflows"> | null): LauncherActionRecord[] {
   const workflows = new Map(config?.workflows?.map(w => [w.id, w.name]));
@@ -185,6 +189,9 @@ export function mergeActionRecords(
   const recentById = new Map(recent.map(item => [item.id, item]));
   const lastUse = (item: LauncherActionRecord) => {
     const match = recentById.get(item.id);
+    if (item.id === "builtin:remotedesk") {
+      return Math.max(match?.lastUsedAt ?? 0, recentById.get("builtin:codexremote")?.lastUsedAt ?? 0);
+    }
     if (item.source === "keyboard" && match?.title !== item.title) return 0;
     return match?.lastUsedAt ?? 0;
   };
@@ -195,7 +202,7 @@ export function mergeActionRecords(
   }
   for (const binding of bindings) {
     const action = binding.action;
-    const target = action?.type === "builtin" ? `builtin:${action.feature}`
+    const target = action?.type === "builtin" ? `builtin:${catalogFeature(action.feature)}`
       : action?.type === "plugin" ? `plugin:${action.pluginId}:${action.actionId}`
       : action?.type === "workflow" ? projectByWorkflow.get(action.workflowId) : null;
     if (!target) {
@@ -278,7 +285,7 @@ function matchProjectPlan(record: LauncherActionRecord, query: string): Launcher
     planTerms.every(term => plan.terms.some(word => word.includes(term))));
   if (matches.length !== 1 || !planTerms.every(term => matches[0].terms.includes(term))) return record;
   const { id, name } = matches[0];
-  return { ...record, planId: id, planName: name, subtitle: `启动方案 · ${name}` };
+  return { ...record, planId: id, planName: name, subtitle: tr(`启动方案 · ${name}`, `Launch plan · ${name}`) };
 }
 
 export function searchActionRecords(
@@ -338,6 +345,14 @@ export function searchRecentFailures(
 export const recentFilters = ["最近文件", "最近项目", "最近失败", "剪贴记录", "常用命令"] as const;
 export type RecentFilter = typeof recentFilters[number];
 
+const englishFilters: Record<RecentFilter, string> = {
+  最近文件: "Recent files", 最近项目: "Recent projects", 最近失败: "Recent failures",
+  剪贴记录: "Clipboard history", 常用命令: "Commands",
+};
+export function filterLabel(filter: RecentFilter) {
+  return tr(filter, englishFilters[filter]);
+}
+
 export function recentSearchFilter(query: string): { filter: RecentFilter; term: string } | undefined {
   const text = query.trim();
   if (/^(文件|file)[：:]/i.test(text)) return undefined;
@@ -350,6 +365,11 @@ export function recentSearchFilter(query: string): { filter: RecentFilter; term:
   };
   // Leave filenames and action names such as 最近文件整理 intact.
   for (const filter of recentFilters) {
+    const alias = englishFilters[filter];
+    if (text.toLowerCase().startsWith(alias.toLowerCase())) {
+      const rest = text.slice(alias.length);
+      if (!rest || /^[：:\s]/.test(rest)) return { filter, term: rest.replace(/^[：:\s]+/, "") };
+    }
     if (text === filter) return { filter, term: "" };
     if (text.startsWith(filter) && /^[：:\s]/.test(text.slice(filter.length))) {
       return { filter, term: text.slice(filter.length).replace(/^[：:\s]+/, "") };
@@ -365,7 +385,7 @@ export function recentSearchFilter(query: string): { filter: RecentFilter; term:
 }
 
 export function activityTime(ms: number) {
-  return new Date(ms).toLocaleString("zh-CN", {
+  return new Date(ms).toLocaleString(tr("zh-CN", "en-US"), {
     month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
@@ -383,7 +403,7 @@ export function searchRecentProjects(
     const opened = item.lastUsedAt ?? 0;
     const lastUsedAt = Math.max(run, opened);
     if (!lastUsedAt) return [];
-    const time = (run >= opened ? "运行 " : "打开 ") + activityTime(lastUsedAt);
+    const time = (run >= opened ? tr("运行 ", "Run ") : tr("打开 ", "Open ")) + activityTime(lastUsedAt);
     return [{ ...item, lastUsedAt, subtitle: [time, item.subtitle].filter(Boolean).join(" · ") }];
   }).sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }

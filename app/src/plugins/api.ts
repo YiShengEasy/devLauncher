@@ -34,6 +34,6 @@ export function getPluginEntryUrl(pluginId: string, actionId: string): Promise<s
   return invoke<string>("get_plugin_entry_url", { pluginId, actionId });
 }
 
-export function getPluginEntryContent(pluginId: string, actionId: string): Promise<PluginEntryContent> {
-  return invoke<PluginEntryContent>("get_plugin_entry_content", { pluginId, actionId });
+export function getPluginEntryContent(pluginId: string, actionId: string, prefill?: string): Promise<PluginEntryContent> {
+  return invoke<PluginEntryContent>("get_plugin_entry_content", { pluginId, actionId, prefill });
 }

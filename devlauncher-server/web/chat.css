@@ -1,0 +1,65 @@
+.reply-timing { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); font-size: 13px; overflow: auto; max-height: 26dvh; }
+.reply-timing dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 4px 18px; margin: 4px 0; }
+.reply-timing dl div { display: flex; justify-content: space-between; gap: 4px; }
+.reply-timing dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--info); }
+.chat-main { display: flex; position: relative; flex: 1; min-height: 0; }
+.warning { align-items: center; margin: 4px var(--gutter); }
+.jump { position: absolute; bottom: 8px; left: calc(50% - 22px); background: var(--paper); border-radius: 50%; border: 1px solid var(--line); box-shadow: 0 2px 5px #00000010; }
+.more { margin: auto; color: var(--accent); }
+.messages { padding-block: 14px; overflow-wrap: anywhere; line-height: 1.72; }
+.question { width: fit-content; max-width: 90%; margin: 16px 0 16px auto; padding: 9px 14px; border-radius: 14px 14px 3px 14px; background: var(--soft); white-space: pre-wrap; }
+.reply-progress { display: flex; align-items: center; gap: 8px; margin-block: 14px; color: var(--info); font-size: 14px; }
+.reply-progress[data-phase=sent] { color: var(--success); }
+.reply-progress[data-phase=queued], .reply-progress[data-phase="paused"] { color: var(--orange); }
+.reply-progress > span { display: inline-flex; gap: 3px; color: inherit; }
+.reply-progress i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .thread.active .symbol > svg, .status.active > svg { animation: task-spin 1s linear infinite; }
+  @keyframes task-spin { to { transform: rotate(360deg); } }
+  .activity-toggle .running::before, .tool [data-status=inProgress]::before {
+    content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor; margin-right: 5px; vertical-align: .14em;
+    animation: reply-pulse 1.3s ease-in-out infinite;
+  }
+  .reply-progress i { animation: reply-pulse 1s ease-in-out infinite; }
+  .reply-progress i:first-child { animation-delay: -.32s; }
+  .reply-progress i:nth-child(2) { animation-delay: -.16s; }
+  @keyframes reply-pulse { 0%, 60%, 100% { opacity: .35; } 30% { opacity: 1; } }
+}
+.markdown { margin-block: 14px; }
+.markdown :is(h1, h2, h3, h4, h5, h6) { color: inherit; font-size: 18px; padding: 0; margin: 18px 0 8px; border: 0; }
+.markdown p { margin: 9px 0; }
+.markdown :is(ul, ol) { padding-left: 24px; margin-block: 8px; }
+.markdown blockquote { margin: 10px 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown table { display: block; border-collapse: collapse; overflow-x: auto; font-size: 14px; }
+.markdown :is(td, th) { border: 1px solid var(--line); padding: 6px 10px; }
+.markdown code, pre { font: 13px/1.6 var(--mono); }
+.markdown :not(pre) > code { background: var(--wash); padding: 2px 4px; }
+pre { white-space: pre; overflow: auto; max-height: 40dvh; background: var(--wash); padding: 12px; border-radius: 6px; margin: 8px 0; }
+.activity-toggle { width: 100%; justify-content: flex-start; color: var(--muted); text-align: left; font-size: 14px; gap: 8px; }
+.activity-toggle small { flex: none; }
+.activity-toggle .running, .tool [data-status=inProgress], .tool > svg, .tool summary svg { color: var(--info); }
+.activity-toggle svg:first-child { color: var(--violet); }
+.tool [data-status=completed] { color: var(--success); }
+.tool [data-status=failed], .tool [data-status=declined] { color: var(--red); }
+.tool [data-status=interrupted] { color: var(--violet); }
+.activity-toggle[aria-expanded="true"] svg:last-child { transform: rotate(90deg); }
+.activity-items { padding-left: 14px; margin: 0 0 8px 7px; border-left: 1px solid var(--line); }
+.activity-items .tool span { font: 13px/1.6 var(--mono); }
+.activity-items details:not([open]) summary span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool { color: var(--muted); font-size: 14px; }
+div.tool, .tool summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; }
+.tool summary { padding-block: 10px; }
+.tool summary::after { content: "+"; font: bold 16px var(--mono); }
+.tool[open] summary::after { content: "−"; }
+.tool span { white-space: pre-wrap; flex: 1; min-width: 0; }
+.tool svg { align-self: flex-start; margin-top: 4px; }
+.request { border: 1px solid #dcbd83; background: #fffaf0; padding: 16px; border-radius: 10px; margin-block: 16px; }
+.request h3 { margin-bottom: 8px; font-size: 16px; color: var(--orange); }
+.request pre { white-space: pre-wrap; background: #f8f1e4; }
+.actions { display: flex; gap: 12px; margin-top: 12px; }
+.actions button { flex: 1; }
+fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+legend { margin: 12px 0; }
+.option { width: 100%; flex-direction: column; gap: 2px; text-align: left; align-items: flex-start; padding: 10px; margin-bottom: 8px; border-radius: 6px; background: white; border: 1px solid var(--line); }
+.option[aria-pressed="true"] { background: var(--soft); border-color: var(--accent); }

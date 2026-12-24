@@ -1,0 +1,54 @@
+.context-actions.dl-modal { width: min(490px, 92vw); padding: 0; border-radius: 14px; box-shadow: 0 12px 44px #0003; }
+.context-actions > div { padding: 14px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.context-title, .context-buttons, .smart-actions, .smart-detail form { display: flex; gap: 7px; align-items: center; }
+.context-title strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.context-buttons, .smart-actions { flex-wrap: wrap; }
+.smart-actions { font-size: 13px; color: var(--dl-text); }
+.smart-actions strong { margin-right: 6px; }
+.smart-actions button, .context-send {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 5px 9px; min-height: 28px; background: var(--dl-control-bg);
+  border: 1px solid var(--dl-border); border-radius: 7px; color: var(--dl-text); cursor: pointer;
+}
+.smart-actions button:hover, .smart-actions button[aria-expanded=true], .context-send:hover { background: var(--dl-control-hover); transform: none; }
+.context-send::after { content: attr(aria-label); }
+.smart-detail { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.smart-detail input { border: 1px solid var(--dl-border); padding: 5px; border-radius: 6px; min-width: 0; background: var(--dl-input-bg); }
+.smart-detail pre { max-height: 110px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; width: 100%; user-select: text; }
+
+.clipboard-tools { position: relative; flex-wrap: nowrap; gap: 4px; min-width: 0; cursor: default; }
+.clipboard-tools > button.dl-button {
+  flex: 0 1 auto; padding: 3px 6px; white-space: nowrap; min-width: 0; font-size: 12px;
+  line-height: 18px; transform: none; filter: none;
+}
+.clipboard-tools > [role=status] {
+  position: absolute; bottom: calc(100% + 6px); inset-inline-start: 0;
+  background: var(--dl-surface); border: 1px solid var(--dl-border); border-radius: 7px;
+  padding: 4px 8px; color: var(--dl-text); box-shadow: var(--dl-button-shadow);
+}
+.clipboard-tool-detail.dl-modal { width: min(520px, 93vw); padding: 12px; cursor: default; }
+.clipboard-tool-detail form { flex: 1 1 100%; min-width: 0; }
+.clipboard-tool-detail input { flex: 1; }
+.clipboard-source { color: var(--dl-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 12px; }
+.json-comparison.dl-modal {
+  width: min(820px, 94vw); max-height: 94vh; padding: 12px 16px; border-radius: 14px;
+  font-size: 13px; overflow: visible;
+}
+.json-comparison[open] { display: flex; flex-direction: column; gap: 8px; }
+.json-heading, .json-pages { display: flex; align-items: center; gap: 10px; }
+.json-heading strong { font-size: 15px; }
+.json-heading span { color: var(--dl-muted); }
+.json-heading button { margin-left: auto; }
+.json-pages { justify-content: center; }
+.json-selectors, .json-legend, .json-change { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.json-selectors { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; }
+.json-selectors > button { min-width: 0; }
+.json-scroll { overflow: auto; min-height: 0; overscroll-behavior: contain; }
+.json-change { margin-bottom: 8px; font-size: 12px; user-select: text; line-height: 1.5; }
+.json-change code { grid-column: 1/-1; overflow-wrap: anywhere; }
+.json-change pre { border-radius: 6px; margin: 0; padding: 6px 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.json-change pre:first-of-type { background: color-mix(in srgb, var(--dl-danger) 11%, transparent); }
+.json-change pre:last-of-type { background: color-mix(in srgb, var(--dl-success) 11%, transparent); }
+.json-legend span:first-child { color: var(--dl-danger); }
+.json-legend span:last-child { color: var(--dl-success); }
+.json-change em { color: var(--dl-muted); }

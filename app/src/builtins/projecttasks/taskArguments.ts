@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 export const MAX_TASK_ARGUMENT_PRESETS = 200;
 export const MAX_TASK_ARGUMENT_PRESETS_PER_TASK = 12;
 export const MAX_TASK_ARGUMENT_VALUE_LENGTH = 512;
@@ -109,7 +110,7 @@ export function parseTaskArguments(input: string): string[] {
   const value = input.trim();
   if (!value) return [];
   if (value.length > MAX_TASK_ARGUMENT_VALUE_LENGTH) {
-    throw new Error(`参数不能超过 ${MAX_TASK_ARGUMENT_VALUE_LENGTH} 个字符`);
+    throw new Error(trUi(`参数不能超过 ${MAX_TASK_ARGUMENT_VALUE_LENGTH} 个字符`, `Arguments cannot exceed ${MAX_TASK_ARGUMENT_VALUE_LENGTH} characters`));
   }
 
   const argumentsList: string[] = [];
@@ -120,7 +121,7 @@ export function parseTaskArguments(input: string): string[] {
 
   for (const character of value) {
     if (character === "\n" || character === "\r" || character === "\0") {
-      throw new Error("参数不能包含换行或空字符");
+      throw new Error(trUi("参数不能包含换行或空字符", "Arguments cannot contain newlines or null characters"));
     }
     if (escaping) {
       token += character;
@@ -153,14 +154,14 @@ export function parseTaskArguments(input: string): string[] {
       continue;
     }
     if (";|&<>".includes(character)) {
-      throw new Error("这里只能填写命令参数，不能包含 Shell 控制符 ; | & < >");
+      throw new Error(trUi("这里只能填写命令参数，不能包含 Shell 控制符 ; | & < >", "Enter arguments only. Shell operators ; | & < > are not allowed."));
     }
     token += character;
     tokenStarted = true;
   }
 
-  if (escaping) throw new Error("参数末尾不能是转义符");
-  if (quote) throw new Error("参数引号没有闭合");
+  if (escaping) throw new Error(trUi("参数末尾不能是转义符", "Trailing escape character"));
+  if (quote) throw new Error(trUi("参数引号没有闭合", "Unclosed quote"));
   if (tokenStarted) argumentsList.push(token);
   return argumentsList;
 }

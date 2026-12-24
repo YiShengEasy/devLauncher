@@ -535,12 +535,9 @@ fn island_activity(project: &Project, runs: ProjectRuns) -> Option<IslandActivit
 
 // The island only needs session ownership and the latest outcome. Never launch
 // health probes, inspect ports or send terminal data to the overlay.
-#[tauri::command]
-pub async fn operations_island_activity(
-    app: tauri::AppHandle,
-) -> Result<Vec<IslandActivity>, String> {
-    let desktop = read(&data_path(&app)?)?;
-    let history = workflow::list_workflow_runs(app.clone(), app.state())?;
+fn island_session_counter(
+    app: &tauri::AppHandle,
+) -> Result<impl Fn(&WorkflowRun) -> Result<usize, String>, String> {
     let terminals = app.state::<TerminalState>();
     let session_ids: Vec<_> = terminals
         .sessions
@@ -550,15 +547,25 @@ pub async fn operations_island_activity(
         .filter(|id| id.starts_with("workflow-"))
         .cloned()
         .collect();
+    Ok(move |run: &WorkflowRun| {
+        let prefix = format!("workflow-{}-", run.id);
+        Ok(session_ids
+            .iter()
+            .filter(|id| id.starts_with(&prefix))
+            .count())
+    })
+}
+
+#[tauri::command]
+pub async fn operations_island_activity(
+    app: tauri::AppHandle,
+) -> Result<Vec<IslandActivity>, String> {
+    let desktop = read(&data_path(&app)?)?;
+    let history = workflow::list_workflow_runs(app.clone(), app.state())?;
+    let sessions = island_session_counter(&app)?;
     let mut result = Vec::new();
     for project in &desktop.projects {
-        let runs = choose_runs(project, &history, |run| {
-            let prefix = format!("workflow-{}-", run.id);
-            Ok(session_ids
-                .iter()
-                .filter(|id| id.starts_with(&prefix))
-                .count())
-        })?;
+        let runs = choose_runs(project, &history, &sessions)?;
         if let Some(activity) = island_activity(project, runs) {
             result.push(activity);
         }
@@ -570,6 +577,103 @@ pub async fn operations_island_activity(
     );
     result.sort_by_key(|item| std::cmp::Reverse(item.started_at));
     Ok(result)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandFavorite {
+    project_id: String,
+    name: String,
+    icon: String,
+    color: String,
+    environment: String,
+    revision: u64,
+    active_run_id: Option<String>,
+    plan_id: Option<String>,
+    plan_name: Option<String>,
+    state: &'static str,
+}
+
+fn island_favorites(
+    desktop: &Desktop,
+    state: &OperationsState,
+    workflows: &[crate::types::WorkflowDefinition],
+    history: &[WorkflowRun],
+    sessions: impl Fn(&WorkflowRun) -> Result<usize, String>,
+) -> Result<Vec<IslandFavorite>, String> {
+    let mut favorites = Vec::new();
+    for project in desktop.projects.iter().filter(|p| p.favorite) {
+        let runs = choose_runs(project, history, &sessions)?;
+        let current = runs.current.as_ref().filter(|_| runs.active_id.is_some());
+        // A queued next plan must never replace the plan displayed for Stop.
+        let (plan_id, plan_name) = if let Some(run) = current {
+            let name = run
+                .operations_launch
+                .as_ref()
+                .map_or(&run.workflow_name, |p| &p.name);
+            (Some(running_plan(run).to_owned()), Some(name.clone()))
+        } else {
+            let plan = project.launch_plan(&next_plan(state, project)?).ok();
+            let available = plan.as_ref().filter(|plan| match &plan.target {
+                LaunchTarget::Workflow {
+                    workflow_id,
+                    config_id,
+                } => workflows.iter().any(|w| {
+                    w.id == *workflow_id
+                        && w.enabled
+                        && config_id
+                            .as_ref()
+                            .is_none_or(|id| w.config_files.iter().any(|file| file.id == *id))
+                }),
+                _ => true,
+            });
+            (available.map(|p| p.id.clone()), plan.map(|p| p.name))
+        };
+        let status = match current.map(|run| &run.status) {
+            Some(WorkflowRunStatus::Waiting) => "waiting",
+            Some(WorkflowRunStatus::Pending | WorkflowRunStatus::Running) => "starting",
+            Some(_) => "running",
+            None if runs
+                .latest
+                .is_some_and(|r| r.status == WorkflowRunStatus::Failed) =>
+            {
+                "failed"
+            }
+            None => "stopped",
+        };
+        favorites.push(IslandFavorite {
+            project_id: project.id.clone(),
+            name: project.name.clone(),
+            icon: project.icon.clone(),
+            color: project.color.clone(),
+            environment: project.environment.clone(),
+            revision: desktop.revision,
+            active_run_id: runs.active_id,
+            plan_id,
+            plan_name,
+            state: status,
+        });
+    }
+    Ok(favorites)
+}
+
+#[tauri::command]
+pub async fn operations_island_favorites(
+    app: tauri::AppHandle,
+) -> Result<Vec<IslandFavorite>, String> {
+    let desktop = read(&data_path(&app)?)?;
+    if !desktop.projects.iter().any(|p| p.favorite) {
+        return Ok(Vec::new());
+    }
+    let config = crate::config::read_config_from_path(&crate::config::config_path(&app))?;
+    let history = workflow::list_workflow_runs(app.clone(), app.state())?;
+    island_favorites(
+        &desktop,
+        &app.state::<OperationsState>(),
+        &config.workflows,
+        &history,
+        island_session_counter(&app)?,
+    )
 }
 
 #[derive(Serialize)]
@@ -649,13 +753,38 @@ pub async fn operations_save(app: tauri::AppHandle, desktop: Desktop) -> Result<
 }
 
 pub(crate) fn next_plan(state: &OperationsState, project: &Project) -> Result<String, String> {
+    Ok(pending_plan(state, project)?.unwrap_or_else(|| project.default_plan().to_owned()))
+}
+
+fn pending_plan(state: &OperationsState, project: &Project) -> Result<Option<String>, String> {
     Ok(state
         .next_plans
         .lock()
         .map_err(|e| e.to_string())?
         .get(&project.id)
-        .cloned()
-        .unwrap_or_else(|| project.default_plan().to_owned()))
+        .cloned())
+}
+
+/// While a project is running, keep the selector anchored to that run unless
+/// the user has explicitly chosen a different plan for the next launch. A
+/// one-shot selection is still consumed after launch, and the saved default
+/// remains the fallback once the project is stopped.
+fn status_next_plan(
+    state: &OperationsState,
+    project: &Project,
+    run: Option<&WorkflowRun>,
+    active: bool,
+) -> Result<String, String> {
+    if let Some(plan) = pending_plan(state, project)? {
+        return Ok(plan);
+    }
+    if active {
+        return Ok(run
+            .map(running_plan)
+            .unwrap_or_else(|| project.default_plan())
+            .to_owned());
+    }
+    Ok(project.default_plan().to_owned())
 }
 
 fn consume_plan(state: &OperationsState, project: &Project, plan_id: &str) -> Result<(), String> {
@@ -1155,7 +1284,7 @@ pub async fn operations_stop(
     choose_runs(&project, &history, |run| session_count(&app, run))?
         .check_active(expected_run_id.as_deref())?;
     let stopped = cancel_project_runs(&app, &project, &history)?;
-    // The Python supervisor allows its children two seconds to shut down.
+    // The native supervisor allows its children two seconds to shut down.
     // A closed terminal alone doesn't mean the child process group has exited.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     while workflow::has_live_processes(&app.state(), &stopped)? {
@@ -1444,7 +1573,12 @@ pub async fn control_status(
     let runs = choose_runs(project, &history, |run| session_count(&app, run))?;
     let run = &runs.current;
     let active_sessions = runs.sessions;
-    let next_plan_id = next_plan(&app.state(), project)?;
+    let next_plan_id = status_next_plan(
+        &app.state(),
+        project,
+        run.as_ref(),
+        runs.active_id.is_some(),
+    )?;
     let checked_plan = run
         .as_ref()
         .filter(|_| runs.active_id.is_some())
@@ -1645,6 +1779,60 @@ async fn status_checks(
 #[tauri::command]
 pub async fn operations_status(app: tauri::AppHandle) -> Result<Vec<ProjectStatus>, String> {
     let projects = read(&data_path(&app)?)?.projects;
+    project_statuses(app, projects).await
+}
+
+fn search_app(window: &tauri::WebviewWindow) -> Result<tauri::AppHandle, String> {
+    if window.label() != "search" {
+        return Err("仅搜索窗口可以使用项目快捷操作".into());
+    }
+    Ok(window.app_handle().clone())
+}
+
+/// Only probe the project whose action menu is open.
+#[tauri::command]
+pub async fn operations_search_project(
+    window: tauri::WebviewWindow,
+    project_id: String,
+) -> Result<(Project, ProjectStatus, u64), String> {
+    let app = search_app(&window)?;
+    let desktop = read(&data_path(&app)?)?;
+    let project = desktop
+        .projects
+        .into_iter()
+        .find(|p| p.id == project_id)
+        .ok_or("项目不存在")?;
+    let status = project_statuses(app, vec![project.clone()])
+        .await?
+        .pop()
+        .ok_or("缺少项目状态")?;
+    Ok((project, status, desktop.revision))
+}
+
+/// Resolve IDs against the saved project under the workbench launch lock.
+/// No temporary plan selection is written when browsing search results.
+#[tauri::command]
+pub async fn operations_search_launch(
+    window: tauri::WebviewWindow,
+    project_id: String,
+    plan_id: String,
+    expected_revision: u64,
+) -> Result<(), String> {
+    start_project(
+        search_app(&window)?,
+        project_id,
+        PlanChoice::Named(plan_id),
+        Some(expected_revision),
+    )
+    .await
+    .map(|_| ())
+    .map_err(LaunchError::display)
+}
+
+async fn project_statuses(
+    app: tauri::AppHandle,
+    projects: Vec<Project>,
+) -> Result<Vec<ProjectStatus>, String> {
     let history = workflow::list_workflow_runs(app.clone(), app.state())?;
     let listeners = ListenerSnapshot::new();
     let results = futures_util::stream::iter(projects.into_iter().map(|project| {
@@ -1655,7 +1843,12 @@ pub async fn operations_status(app: tauri::AppHandle) -> Result<Vec<ProjectStatu
             let runs = choose_runs(&project, history, |run| session_count(&app, run))?;
             let run = runs.current;
             let active_sessions = runs.sessions;
-            let next_plan_id = next_plan(&app.state(), &project)?;
+            let next_plan_id = status_next_plan(
+                &app.state(),
+                &project,
+                run.as_ref(),
+                runs.active_id.is_some(),
+            )?;
             let checked_plan_id = run
                 .as_ref()
                 .filter(|_| runs.active_id.is_some())
@@ -1703,6 +1896,9 @@ pub struct ProjectNavigation {
     run_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     section: Option<String>,
+    // Supplied only by validated, local file actions. Never sent in a broadcast event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prefill: Option<String>,
 }
 
 impl ProjectNavigation {
@@ -1726,8 +1922,59 @@ impl ProjectNavigation {
             plan_id,
             run_id,
             section,
+            prefill: None,
         }))
     }
+
+    fn folder(projects: &[Project], directory: &Path, config: bool) -> Result<Self, String> {
+        let root = directory.canonicalize().map_err(|e| e.to_string())?;
+        if !root.is_dir() {
+            return Err("请选择项目目录".into());
+        }
+        let matched = projects
+            .iter()
+            .filter(|project| !project.local_directory.is_empty())
+            .filter_map(|project| {
+                let path = Path::new(&project.local_directory).canonicalize().ok()?;
+                (path == root || (config && root.starts_with(&path)))
+                    .then_some((project, path.components().count()))
+            })
+            .max_by_key(|(_, depth)| *depth);
+        if config && matched.is_none() {
+            return Err("请先在项目工作台添加该目录，再打开文件与配置".into());
+        }
+        Ok(Self {
+            project_id: matched.map(|(project, _)| project.id.clone()),
+            section: config.then(|| "files".into()),
+            prefill: matched
+                .is_none()
+                .then(|| directory.to_string_lossy().into_owned()),
+            plan_id: None,
+            run_id: None,
+        })
+    }
+}
+
+pub(crate) fn open_file_target(
+    app: tauri::AppHandle,
+    action: &str,
+    value: String,
+) -> Result<(), String> {
+    let target = match action {
+        "mysql" | "postgres" => ProjectNavigation {
+            project_id: None,
+            plan_id: None,
+            run_id: None,
+            section: Some(action.to_owned()),
+            prefill: Some(value),
+        },
+        "project" | "config" => {
+            let desktop = read(&data_path(&app)?)?;
+            ProjectNavigation::folder(&desktop.projects, Path::new(&value), action == "config")?
+        }
+        _ => return Err("无法打开指定页面".into()),
+    };
+    show_navigation(app, Some(target))
 }
 
 #[tauri::command]
@@ -1741,7 +1988,9 @@ pub fn take_operations_navigation(
     Ok(state.navigation.lock().map_err(|e| e.to_string())?.take())
 }
 
-#[tauri::command]
+// First use creates a WebView2 window. Its event loop must remain free.
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_operations_window(
     app: tauri::AppHandle,
     project_id: Option<String>,
@@ -1766,6 +2015,13 @@ pub fn show_operations_window(
             project.launch_plan(plan_id)?;
         }
     }
+    show_navigation(app, navigation)
+}
+
+fn show_navigation(
+    app: tauri::AppHandle,
+    navigation: Option<ProjectNavigation>,
+) -> Result<(), String> {
     let window = if let Some(window) = app.get_webview_window("operations") {
         window
     } else {
@@ -1826,6 +2082,30 @@ mod tests {
             );
         }
         assert!(ProjectNavigation::resolve(None, None, Some("invalid".into()), None).is_err());
+    }
+
+    #[test]
+    fn folder_navigation_only_imports_unknown_folders_and_prefers_closest_config_root() {
+        let base = tempfile::tempdir().unwrap();
+        let child = base.path().join("frontend");
+        let config = child.join("settings");
+        std::fs::create_dir_all(&config).unwrap();
+        let mut parent = project();
+        parent.local_directory = base.path().to_string_lossy().into_owned();
+        let mut nested = project();
+        nested.local_directory = child.to_string_lossy().into_owned();
+        nested.id = "nested".into();
+        let projects = [parent, nested];
+        let nav = ProjectNavigation::folder(&projects, &child, false).unwrap();
+        assert_eq!(nav.project_id.as_deref(), Some("nested"));
+        assert!(nav.prefill.is_none());
+        let nav = ProjectNavigation::folder(&projects, &config, true).unwrap();
+        assert_eq!(nav.project_id.as_deref(), Some("nested"));
+        assert_eq!(nav.section.as_deref(), Some("files"));
+        let draft = ProjectNavigation::folder(&projects, &config, false).unwrap();
+        assert_eq!(draft.prefill.as_deref(), config.to_str());
+        assert!(draft.project_id.is_none());
+        assert!(ProjectNavigation::folder(&[], &config, true).is_err());
     }
 
     #[test]
@@ -2025,6 +2305,87 @@ mod tests {
         checks.services[0].owner = None;
         checks.readiness = ProbeReadiness::Failed;
         assert!(!plan_service_steps(&p, &checks).unwrap()["start-api"]);
+    }
+
+    #[test]
+    fn island_favorites_filter_and_bind_the_next_runnable_plan() {
+        let mut p = project();
+        p.favorite = true;
+        p.launch_plans.push(LaunchPlan {
+            id: "dev".into(),
+            name: "Dev".into(),
+            target: LaunchTarget::Workflow {
+                workflow_id: "other".into(),
+                config_id: None,
+            },
+        });
+        let mut second = p.clone();
+        second.id = "z".into();
+        let mut hidden = project();
+        hidden.id = "hidden".into();
+        let desktop = Desktop {
+            revision: 17,
+            projects: vec![second, hidden, p],
+            ..Desktop::default()
+        };
+        let state = OperationsState::default();
+        let mut workflow: crate::types::WorkflowDefinition =
+            serde_json::from_value(serde_json::json!({"id":"other","name":"Build"})).unwrap();
+        state
+            .next_plans
+            .lock()
+            .unwrap()
+            .insert("p".into(), "dev".into());
+        let list = |workflows: &[crate::types::WorkflowDefinition]| {
+            island_favorites(&desktop, &state, workflows, &[], |_| Ok(0)).unwrap()
+        };
+        let rows = list(std::slice::from_ref(&workflow));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].project_id, "z");
+        assert!(rows[0].plan_id.is_none());
+        assert_eq!(rows[1].project_id, "p");
+        assert_eq!(rows[1].revision, 17);
+        assert_eq!(rows[1].plan_id.as_deref(), Some("dev"));
+        assert_eq!(rows[1].state, "stopped");
+        workflow.enabled = false;
+        assert!(list(&[workflow])[1].plan_id.is_none());
+    }
+
+    #[test]
+    fn island_favorites_guard_the_active_run_even_after_a_failed_attempt() {
+        let mut p = project();
+        p.favorite = true;
+        p.local_directory = "/private/path".into();
+        let desktop = Desktop {
+            projects: vec![p],
+            ..Desktop::default()
+        };
+        let state = OperationsState::default();
+        let list = |history: &[WorkflowRun]| {
+            island_favorites(&desktop, &state, &[], history, |run| {
+                Ok(usize::from(run.id == "live"))
+            })
+            .unwrap()
+            .remove(0)
+        };
+        let failed = sample_run("failed", 30, "failed", ORIGINAL);
+        assert_eq!(list(std::slice::from_ref(&failed)).state, "failed");
+        let row = list(&[sample_run("live", 10, "succeeded", "local"), failed]);
+        assert_eq!(row.state, "running");
+        assert_eq!(row.active_run_id.as_deref(), Some("live"));
+        assert_eq!(row.plan_id.as_deref(), Some("local"));
+        let json = serde_json::to_value(row).unwrap();
+        assert_eq!(json["planName"], "测试");
+        assert!(!json.to_string().contains("/private/path"));
+        assert!(json.get("ports").is_none());
+        assert_eq!(
+            list(&[sample_run("wait", 40, "waiting", ORIGINAL)]).state,
+            "waiting"
+        );
+        assert_eq!(
+            list(&[sample_run("run", 50, "running", ORIGINAL)]).state,
+            "starting"
+        );
     }
 
     #[test]
@@ -2319,6 +2680,34 @@ mod tests {
         assert_eq!(snapshot.project_id, api.id);
         api.default_plan_id = Some("deleted".into());
         assert!(api.validate_plans().is_err());
+    }
+
+    #[test]
+    fn active_run_stays_visible_until_a_different_next_plan_is_selected() {
+        let mut p = project();
+        p.launch_plans = serde_json::from_value(serde_json::json!([
+            {"id":"local", "name":"本地 app.ini", "target":{"type":"workflow","workflowId":"local-workflow"}},
+            {"id":"sl", "name":"SL · 共享服务", "target":{"type":"workflow","workflowId":"sl-workflow"}}
+        ])).unwrap();
+        p.default_plan_id = Some("local".into());
+        let state = OperationsState::default();
+        let run = sample_run("live", 1, "succeeded", "sl");
+
+        assert_eq!(
+            status_next_plan(&state, &p, Some(&run), true).unwrap(),
+            "sl"
+        );
+        state
+            .next_plans
+            .lock()
+            .unwrap()
+            .insert(p.id.clone(), "local".into());
+        assert_eq!(
+            status_next_plan(&state, &p, Some(&run), true).unwrap(),
+            "local"
+        );
+        state.next_plans.lock().unwrap().clear();
+        assert_eq!(status_next_plan(&state, &p, None, false).unwrap(), "local");
     }
 
     #[test]

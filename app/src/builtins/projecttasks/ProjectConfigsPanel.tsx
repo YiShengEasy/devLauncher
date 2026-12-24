@@ -1,8 +1,11 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as trUi } from "../../i18n";
 import { Button, Input, TextArea } from "@/components/ui/controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
-import { AddIcon, CheckIcon, FavoriteIcon, FileIcon, FolderIcon, RetryIcon } from "@/icons";
+import { AddIcon, CheckIcon, FavoriteIcon, RetryIcon } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import {
   PROJECT_CONFIG_FAVORITES_STORAGE_KEY,
   isConfigFavorite,
@@ -67,9 +70,9 @@ const IS_TAURI_RUNTIME = Boolean((window as unknown as { __TAURI_INTERNALS__?: u
 const ENVIRONMENT_ORDER = ["common", "local", "development", "test", "qa", "staging", "production"];
 
 function environmentSourceLabel(source: string): string {
-  if (source === "filename") return "来自文件名";
-  if (source === "parent") return "来自上一级文件夹";
-  return "公共配置";
+  if (source === "filename") return trUi("来自文件名", "From filename");
+  if (source === "parent") return trUi("来自上一级文件夹", "From parent folder");
+  return trUi("公共配置", "Shared config");
 }
 
 function formatBytes(value: number): string {
@@ -77,7 +80,7 @@ function formatBytes(value: number): string {
   return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
 }
 
-const EMPTY_STYLE = { padding: "28px 12px", color: "rgba(220,226,244,0.42)", fontSize: 11, lineHeight: 1.6 } as const;
+const EMPTY_STYLE = { padding: "28px 12px", color: "var(--dl-muted)", fontSize: 11, lineHeight: 1.6 } as const;
 
 export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectConfigsPanelProps) {
   const [projects, setProjects] = useState<ScannedProject[]>(() =>
@@ -101,7 +104,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
   const [pendingMaskedContent, setPendingMaskedContent] = useState("");
   const [productionConfirmed, setProductionConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("选择项目后扫描配置文件");
+  const [status, setStatus] = useState<string>(trUi("选择项目后扫描配置文件", "Choose a project to scan for configs"));
   const [storageLoaded, setStorageLoaded] = useState(false);
   const scanSequence = useRef(0);
   const initialScanStarted = useRef(false);
@@ -115,7 +118,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
         setFavorites(data.configFavorites);
         if (!initialRoot && data.lastRoot) setRoot(data.lastRoot);
       })
-      .catch((error) => setStatus(`读取项目记录失败：${String(error)}`))
+      .catch((error) => setStatus(trUi(`读取项目记录失败：${nativeMessage(error)}`, `Cannot read projects: ${nativeMessage(error)}`)))
       .finally(() => {
         if (!cancelled) setStorageLoaded(true);
       });
@@ -165,7 +168,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       });
       localStorage.setItem(PROJECT_HISTORY_STORAGE_KEY, JSON.stringify(next));
       void updateProjectTasksData({ projects: next, lastRoot: result.root })
-        .catch(reason => setStatus("保存项目记录失败：" + String(reason)));
+        .catch(reason => setStatus(trUi("保存项目记录失败：", "Cannot save project: ") + String(reason)));
       return next;
     });
   };
@@ -177,16 +180,16 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       const next = toggleConfigFavorite(current, reference);
       localStorage.setItem(PROJECT_CONFIG_FAVORITES_STORAGE_KEY, JSON.stringify(next));
       void updateProjectTasksData({ configFavorites: next })
-        .catch(reason => setStatus("保存配置收藏失败：" + String(reason)));
+        .catch(reason => setStatus(trUi("保存配置收藏失败：", "Cannot save favorite: ") + String(reason)));
       return next;
     });
-    setStatus(favorite ? `已取消收藏 ${file.path}` : `已收藏并置顶 ${file.path}`);
+    setStatus(favorite ? trUi(`已取消收藏 ${file.path}`, `Unpinned ${file.path}`) : trUi(`已收藏并置顶 ${file.path}`, `Pinned ${file.path}`));
   };
 
   const openFile = async (projectRoot: string, file: ProjectConfigFile, afterScan = false) => {
-    if (!afterScan && editing && changed && !window.confirm("放弃未保存的配置修改？")) return;
+    if (!afterScan && editing && changed && !window.confirm(trUi("放弃未保存的配置修改？", "Discard unsaved changes?"))) return;
     setBusy(true);
-    setStatus(`正在读取 ${file.path}…`);
+    setStatus(trUi(`正在读取 ${file.path}…`, `Reading ${file.path}…`));
     try {
       const result = await invoke<ProjectConfigContent>("read_project_config", { root: projectRoot, file: file.path });
       setSelectedPath(file.path);
@@ -197,19 +200,19 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setSavePreview(false);
       setPendingMaskedContent("");
       setProductionConfirmed(false);
-      setStatus(`已加载 ${file.path}`);
+      setStatus(trUi(`已加载 ${file.path}`, `Loaded ${file.path}`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }
   };
 
   const scanProject = async (value: string) => {
-    if (editing && changed && !window.confirm("放弃未保存的配置修改？")) return;
+    if (editing && changed && !window.confirm(trUi("放弃未保存的配置修改？", "Discard unsaved changes?"))) return;
     const projectRoot = value.trim();
     if (!projectRoot) {
-      setStatus("请先选择项目目录");
+      setStatus(trUi("请先选择项目目录", "Choose a project folder first"));
       return;
     }
     const requestId = ++scanSequence.current;
@@ -218,7 +221,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
     setDiscovery(null);
     setEditing(false);
     setBusy(true);
-    setStatus("正在扫描项目配置…");
+    setStatus(trUi("正在扫描项目配置…", "Scanning project…"));
     try {
       const result = await invoke<ProjectConfigDiscovery>("discover_project_configs", { root: projectRoot });
       if (requestId !== scanSequence.current) return;
@@ -230,11 +233,11 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       rememberProject(result);
       localStorage.setItem(LEGACY_ROOT_STORAGE_KEY, result.root);
       setRoot(result.root);
-      setStatus(result.files.length ? `发现 ${result.files.length} 个配置文件` : "没有发现支持的配置文件");
+      setStatus(result.files.length ? trUi(`发现 ${result.files.length} 个配置文件`, `Found ${result.files.length} config files`) : trUi("没有发现支持的配置文件", "No supported configs found"));
       const first = sortConfigsByFavorite(result.files, result.root, favorites)[0];
       if (first) await openFile(result.root, first, true);
     } catch (error) {
-      if (requestId === scanSequence.current) setStatus(String(error));
+      if (requestId === scanSequence.current) setStatus(nativeMessage(error));
     } finally {
       if (requestId === scanSequence.current) setBusy(false);
     }
@@ -250,14 +253,14 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
 
   const chooseProject = async () => {
     if (!IS_TAURI_RUNTIME) return;
-    const selected = await dialogOpen({ directory: true, multiple: false, title: "选择项目目录" });
+    const selected = await dialogOpen({ directory: true, multiple: false, title: trUi("选择项目目录", "Choose project folder") });
     if (typeof selected === "string") await scanProject(selected);
   };
 
   const previewSave = async () => {
     if (!loaded || !changed) return;
     setBusy(true);
-    setStatus("正在校验配置语法…");
+    setStatus(trUi("正在校验配置语法…", "Checking syntax…"));
     try {
       const validation = await invoke<ProjectConfigValidation>("validate_project_config", {
         root,
@@ -268,9 +271,9 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setPendingMaskedContent(validation.maskedContent);
       setSavePreview(true);
       setProductionConfirmed(false);
-      setStatus("语法校验通过，请确认差异");
+      setStatus(trUi("语法校验通过，请确认差异", "Syntax valid. Review changes."));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }
@@ -279,7 +282,7 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
   const confirmSave = async () => {
     if (!loaded || (production && !productionConfirmed)) return;
     setBusy(true);
-    setStatus("正在保存配置…");
+    setStatus(trUi("正在保存配置…", "Saving config…"));
     try {
       await invoke("save_project_config", {
         root,
@@ -298,9 +301,9 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
       setEditing(false);
       setShowSensitive(false);
       setProductionConfirmed(false);
-      setStatus(`已安全保存 ${loaded.path}`);
+      setStatus(trUi(`已安全保存 ${loaded.path}`, `Saved ${loaded.path}`));
     } catch (error) {
-      setStatus(String(error));
+      setStatus(nativeMessage(error));
     } finally {
       setBusy(false);
     }
@@ -308,33 +311,33 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
 
   return (
     <div className="projectconfigs-layout">
-      <nav className="projecttasks-project-sidebar projectconfigs-projects" aria-label="项目">
+      <nav className="projecttasks-project-sidebar projectconfigs-projects" aria-label={trUi("项目", "Project")}>
         <div className="projectconfigs-sidebar-heading">
-          <span>项目</span>
-          <Button variant="plain" className="projecttasks-icon-button" type="button" onClick={() => void chooseProject()} disabled={busy || !IS_TAURI_RUNTIME} title="选择项目">
+          <span>{trUi("项目", "Project")}</span>
+          <Button variant="plain" className="projecttasks-icon-button" type="button" onClick={() => void chooseProject()} disabled={busy || !IS_TAURI_RUNTIME} title={trUi("选择项目", "Choose project")}>
             <AddIcon size={14} decorative />
           </Button>
         </div>
         <div className="projecttasks-scroll projectconfigs-project-list">
           {projects.map((project) => (
             <Button variant="plain" key={project.root} type="button" className="projectconfigs-project" data-active={root === project.root} onClick={() => void scanProject(project.root)} disabled={busy}>
-              <FolderIcon size={15} decorative />
+              <ThemedIcon kind="folder" size={15} />
               <span><strong>{project.name}</strong><small>{project.root}</small></span>
             </Button>
           ))}
-          {!projects.length && <div style={EMPTY_STYLE}>点击“＋”选择一个项目目录。</div>}
+          {!projects.length && <div style={EMPTY_STYLE}>{trUi("点击“＋”选择一个项目目录。", "Click + to choose a project folder.")}</div>}
         </div>
       </nav>
 
       <aside className="projecttasks-task-sidebar projectconfigs-files">
         <div className="projectconfigs-sidebar-heading">
-          <span>配置文件 <b>{discovery?.files.length ?? 0}</b></span>
-          <Button variant="plain" className="projecttasks-icon-button" type="button" onClick={() => void scanProject(root)} disabled={busy || !root} title="重新扫描">
+          <span>{trUi("配置文件", "Config files")} <b>{discovery?.files.length ?? 0}</b></span>
+          <Button variant="plain" className="projecttasks-icon-button" type="button" onClick={() => void scanProject(root)} disabled={busy || !root} title={trUi("重新扫描", "Rescan")}>
             <RetryIcon size={14} decorative />
           </Button>
         </div>
-        <div className="projectconfigs-environments" role="tablist" aria-label="环境">
-          <Button density="compact" type="button" data-active={environment === "all"} onClick={() => setEnvironment("all")}>全部</Button>
+        <div className="projectconfigs-environments" role="tablist" aria-label={trUi("环境", "Environment")}>
+          <Button density="compact" type="button" data-active={environment === "all"} onClick={() => setEnvironment("all")}>{trUi("全部", "All")}</Button>
           {environments.map(([id, label]) => (
             <Button density="compact"
               key={id}
@@ -360,29 +363,29 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
             return (
               <div className="projectconfigs-file-row" key={file.path}>
                 <Button variant="plain" className="projectconfigs-file" data-active={selectedPath === file.path} type="button" onClick={() => void openFile(root, file)} disabled={busy}>
-                  <FileIcon size={14} decorative />
+                  <ThemedIcon kind="file" size={14} />
                   <span>
                     <strong>{file.name}</strong>
                     <small>{file.path}</small>
                     <em>{file.environmentLabel} · {file.format.toUpperCase()} · {formatBytes(file.size)}</em>
                   </span>
-                  {file.sensitiveCount > 0 && <b title={`${file.sensitiveCount} 个敏感字段`}>敏感</b>}
+                  {file.sensitiveCount > 0 && <b title={trUi(`${file.sensitiveCount} 个敏感字段`, `${file.sensitiveCount} sensitive fields`)}>{trUi("敏感", "Sensitive")}</b>}
                 </Button>
                 <Button variant="plain"
                   className="projecttasks-favorite-toggle"
                   data-favorite={favorite}
                   type="button"
                   onClick={() => toggleFavorite(root, file)}
-                  title={favorite ? "取消收藏" : "收藏并置顶"}
-                  aria-label={favorite ? `取消收藏 ${file.path}` : `收藏并置顶 ${file.path}`}
+                  title={favorite ? trUi("取消收藏", "Unfavorite") : trUi("收藏并置顶", "Favorite and pin")}
+                  aria-label={favorite ? trUi(`取消收藏 ${file.path}`, `Unfavorite ${file.path}`) : trUi(`收藏并置顶 ${file.path}`, `Favorite and pin ${file.path}`)}
                 >
                   <FavoriteIcon size={13} filled={favorite} decorative />
                 </Button>
               </div>
             );
           })}
-          {discovery && !visibleFiles.length && <div style={EMPTY_STYLE}>当前环境没有配置文件。</div>}
-          {!discovery && <div style={EMPTY_STYLE}>选择项目后，将按文件名和上一级文件夹归类环境。</div>}
+          {discovery && !visibleFiles.length && <div style={EMPTY_STYLE}>{trUi("当前环境没有配置文件。", "No configs in this environment.")}</div>}
+          {!discovery && <div style={EMPTY_STYLE}>{trUi("选择项目后，将按文件名和上一级文件夹归类环境。", "Environments are grouped by file and parent folder names.")}</div>}
         </div>
       </aside>
 
@@ -400,27 +403,27 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
                     type="button"
                     data-favorite={selectedFavorite}
                     onClick={() => toggleFavorite(root, selectedFile)}
-                    title={selectedFavorite ? "取消收藏" : "收藏并置顶"}
+                    title={selectedFavorite ? trUi("取消收藏", "Unfavorite") : trUi("收藏并置顶", "Favorite and pin")}
                   >
                     <FavoriteIcon size={13} filled={selectedFavorite} decorative />
-                    {selectedFavorite ? "已收藏" : "收藏"}
+                    {selectedFavorite ? trUi("已收藏", "Favorited") : trUi("收藏", "Favorite")}
                   </Button>
                 )}
                 {loaded.sensitiveCount > 0 && !editing && (
-                  <Button density="compact" type="button" onClick={() => setShowSensitive((value) => !value)}>{showSensitive ? "隐藏敏感值" : "显示敏感值"}</Button>
+                  <Button density="compact" type="button" onClick={() => setShowSensitive((value) => !value)}>{showSensitive ? trUi("隐藏敏感值", "Hide secrets") : trUi("显示敏感值", "Show secrets")}</Button>
                 )}
                 {!editing ? (
-                  <Button density="compact" type="button" onClick={() => { setEditing(true); setShowSensitive(true); setSavePreview(false); }}>编辑原文</Button>
+                  <Button density="compact" type="button" onClick={() => { setEditing(true); setShowSensitive(true); setSavePreview(false); }}>{trUi("编辑原文", "Edit source")}</Button>
                 ) : (
                   <>
-                    <Button density="compact" type="button" onClick={() => { setEditorContent(loaded.content); setEditing(false); setShowSensitive(false); setSavePreview(false); }}>放弃修改</Button>
-                    <Button variant="primary" density="compact" type="button" onClick={() => void previewSave()} disabled={!changed || busy}>检查并保存</Button>
+                    <Button density="compact" type="button" onClick={() => { setEditorContent(loaded.content); setEditing(false); setShowSensitive(false); setSavePreview(false); }}>{trUi("放弃修改", "Discard")}</Button>
+                    <Button variant="primary" density="compact" type="button" onClick={() => void previewSave()} disabled={!changed || busy}>{trUi("检查并保存", "Check and save")}</Button>
                   </>
                 )}
               </div>
             </div>
             {loaded.sensitiveCount > 0 && !showSensitive && !editing && (
-              <div className="projectconfigs-sensitive-note">已隐藏 {loaded.sensitiveCount} 个可能的密码、Token 或密钥字段。</div>
+              <div className="projectconfigs-sensitive-note">{trUi("已隐藏", "Hidden ")} {loaded.sensitiveCount} {trUi("个可能的密码、Token 或密钥字段。", " potential passwords, tokens or keys.")}</div>
             )}
             {editing ? (
               <TextArea className="projectconfigs-textarea" spellCheck={false} value={editorContent} onChange={(event) => { setEditorContent(event.target.value); setSavePreview(false); }} />
@@ -431,8 +434,8 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
           </>
         ) : (
           <div className="projectconfigs-empty">
-            <FileIcon size={30} decorative />
-            <strong>选择配置文件</strong>
+            <ThemedIcon kind="file" size={30} />
+            <strong>{trUi("选择配置文件", "Choose a config")}</strong>
             <span>{status}</span>
           </div>
         )}
@@ -440,27 +443,27 @@ export function ProjectConfigsPanel({ initialRoot, onEditingChange }: ProjectCon
 
       {savePreview && loaded && (
         <div className="projectconfigs-save-backdrop">
-          <section className="projectconfigs-save-dialog" role="dialog" aria-modal="true" aria-label="确认配置差异">
+          <section className="projectconfigs-save-dialog" role="dialog" aria-modal="true" aria-label={trUi("确认配置差异", "Review changes")}>
             <header>
-              <div><strong>确认配置差异</strong><span>{loaded.path}</span></div>
-              <Button type="button" onClick={() => setSavePreview(false)} disabled={busy}>关闭</Button>
+              <div><strong>{trUi("确认配置差异", "Review changes")}</strong><span>{loaded.path}</span></div>
+              <Button type="button" onClick={() => setSavePreview(false)} disabled={busy}>{trUi("关闭", "Close")}</Button>
             </header>
             <div className="projectconfigs-diff">
-              <div><b>保存前（敏感值已隐藏）</b><pre>{loaded.maskedContent}</pre></div>
-              <div><b>保存后（敏感值已隐藏）</b><pre>{pendingMaskedContent}</pre></div>
+              <div><b>{trUi("保存前（敏感值已隐藏）", "Before (secrets hidden)")}</b><pre>{loaded.maskedContent}</pre></div>
+              <div><b>{trUi("保存后（敏感值已隐藏）", "After (secrets hidden)")}</b><pre>{pendingMaskedContent}</pre></div>
             </div>
             {production && (
               <label className="projectconfigs-production-confirm">
                 <Input type="checkbox" checked={productionConfirmed} onChange={(event) => setProductionConfirmed(event.target.checked)} />
-                我确认正在修改线上环境配置
+                {trUi("我确认正在修改线上环境配置", "I confirm I am editing production settings")}
               </label>
             )}
             <footer>
-              <span>{production ? "线上配置需要额外确认" : "保存会原子替换原文件"}</span>
+              <span>{production ? trUi("线上配置需要额外确认", "Production changes require confirmation") : trUi("保存会原子替换原文件", "Saving atomically replaces the file")}</span>
               <div>
-                <Button type="button" onClick={() => setSavePreview(false)} disabled={busy}>返回编辑</Button>
+                <Button type="button" onClick={() => setSavePreview(false)} disabled={busy}>{trUi("返回编辑", "Back to editor")}</Button>
                 <Button variant="primary" type="button" onClick={() => void confirmSave()} disabled={busy || (production && !productionConfirmed)}>
-                  <CheckIcon size={13} decorative />确认保存
+                  <CheckIcon size={13} decorative />{trUi("确认保存", "Confirm save")}
                 </Button>
               </div>
             </footer>

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -83,7 +83,9 @@ pub fn load_quickmemory_data(app: tauri::AppHandle) -> Result<QuickMemoryData, S
 pub fn save_quickmemory_data(app: tauri::AppHandle, data: QuickMemoryData) -> Result<(), String> {
     let path = quickmemory_data_path(&app);
     let _lock = crate::config::lock_config(&crate::config::config_path(&app))?;
-    write_quickmemory_data_to_path(&path, &data)
+    write_quickmemory_data_to_path(&path, &data)?;
+    let _ = app.emit_to("island", "island-commands-changed", ());
+    Ok(())
 }
 
 #[tauri::command(async)]

@@ -22,10 +22,16 @@ use crate::window_pinning::prepare_window_for_current_space as prepare_capture_w
 
 #[derive(Default)]
 pub struct ScreenshotCaptureState {
-    pub image_data: Arc<Mutex<Option<String>>>,
+    pending_frame: Mutex<Option<PendingScreenshot>>,
     pub pinned_images: Arc<Mutex<HashMap<String, PinnedScreenshotPayload>>>,
     workflow_request: Arc<Mutex<Option<PendingWorkflowScreenshot>>>,
     capturing: Arc<AtomicBool>,
+}
+
+#[derive(Serialize)]
+pub struct PendingScreenshot {
+    payload: String,
+    failed: bool,
 }
 
 /// Held from target selection through publication, not while the user edits.
@@ -51,7 +57,7 @@ impl ScreenshotCaptureState {
         &self,
         request_id: Option<&str>,
         image: Result<String, String>,
-        publish: impl FnOnce(&str, String) -> Result<(), String>,
+        notify: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
         // Called on the UI thread. Serialize with request removal so a late
         // worker can neither reopen the overlay nor publish into another step.
@@ -61,10 +67,21 @@ impl ScreenshotCaptureState {
         {
             return Ok(());
         }
-        match image {
-            Ok(data) => publish("screenshot-ready", data),
-            Err(error) => publish("screenshot-error", error),
-        }
+        // The hidden webview may still be mounting. Queue the frame before
+        // focusing it so either focus, subscription or the event can drain it.
+        let (event, payload) = match image {
+            Ok(data) => ("screenshot-ready", data),
+            Err(error) => ("screenshot-error", error),
+        };
+        *self.pending_frame.lock().unwrap() = Some(PendingScreenshot {
+            payload,
+            failed: event == "screenshot-error",
+        });
+        notify(event)
+    }
+
+    fn take_frame(&self) -> Option<PendingScreenshot> {
+        self.pending_frame.lock().unwrap().take()
     }
 }
 
@@ -495,6 +512,7 @@ fn end_workflow_request(
     else {
         return false;
     };
+    state.take_frame();
     hide_screenshot_window(app);
     let _ = app.emit_to(
         "screenshot",
@@ -599,9 +617,15 @@ fn start_capture(
                 );
             } else {
                 eprintln!("[screenshot] {error}");
-                let _ = show_capture_window(&win);
-                let _ = focus_capture_window(&win);
-                let _ = app.emit_to("screenshot", "screenshot-error", error);
+                let _ = run_on_main_thread_sync(&win, move |win| {
+                    let state = win.state::<ScreenshotCaptureState>();
+                    state.publish_frame(None, Err(error), |event| {
+                        let _ = show_capture_window(win);
+                        let _ = focus_capture_window(win);
+                        win.emit_to("screenshot", event, ())
+                            .map_err(|e| e.to_string())
+                    })
+                });
             }
         }
         drop(permit);
@@ -703,10 +727,10 @@ fn capture_and_show_screenshot(
 
     run_on_main_thread_sync(win, move |win| {
         let state = win.state::<ScreenshotCaptureState>();
-        state.publish_frame(request_id.as_deref(), image, |event, payload| {
+        state.publish_frame(request_id.as_deref(), image, |event| {
             show_capture_window(win)?;
             focus_capture_window(win)?;
-            win.emit_to("screenshot", event, payload)
+            win.emit_to("screenshot", event, ())
                 .map_err(|e| e.to_string())
         })
     })
@@ -750,6 +774,19 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_published_before_subscription_can_be_claimed_only_once() {
+        let state = super::ScreenshotCaptureState::default();
+        state.publish_frame(None, Ok("early".into()), |_| Ok(())).unwrap();
+        let frame = state.take_frame().unwrap();
+        assert_eq!(frame.payload, "early");
+        assert!(!frame.failed);
+        assert!(state.take_frame().is_none());
+        state.publish_frame(None, Err("retry".into()), |_| Ok(())).unwrap();
+        assert!(state.take_frame().unwrap().failed);
+        assert!(state.take_frame().is_none());
+    }
+
+    #[test]
     fn retry_preserves_workflow_and_discards_frames_after_cancellation() {
         let state = super::ScreenshotCaptureState::default();
         let (sender, mut receiver) = tokio::sync::oneshot::channel();
@@ -765,7 +802,7 @@ mod tests {
         let mut events = Vec::new();
         for frame in [Err("retry".into()), Ok("captured".into())] {
             state
-                .publish_frame(Some("first"), frame, |event, _| {
+                .publish_frame(Some("first"), frame, |event| {
                     events.push(event.to_owned());
                     Ok(())
                 })
@@ -777,21 +814,23 @@ mod tests {
             );
         }
         assert_eq!(events, ["screenshot-error", "screenshot-ready"]);
+        assert_eq!(state.take_frame().unwrap().payload, "captured");
         state
-            .publish_frame(Some("other"), Ok("stale".into()), |_, _| {
+            .publish_frame(Some("other"), Ok("stale".into()), |_| {
                 panic!("wrong workflow")
             })
             .unwrap();
         drop(receiver);
         state
-            .publish_frame(Some("first"), Ok("late".into()), |_, _| panic!("cancelled"))
+            .publish_frame(Some("first"), Ok("late".into()), |_| panic!("cancelled"))
             .unwrap();
         state.workflow_request.lock().unwrap().take();
         state
-            .publish_frame(Some("first"), Err("late".into()), |_, _| {
+            .publish_frame(Some("first"), Err("late".into()), |_| {
                 panic!("timed out")
             })
             .unwrap();
+        assert!(state.take_frame().is_none());
     }
 
     #[cfg(target_os = "macos")]
@@ -910,6 +949,7 @@ fn open_capture(app: tauri::AppHandle, toggle: bool) -> Result<(), String> {
                 "SCREENSHOT_CANCELLED: overlay closed".into(),
             ) {
                 win.hide().map_err(|e| e.to_string())?;
+                state.take_frame();
             }
             return Ok(());
         }
@@ -958,10 +998,16 @@ pub fn show_screenshot_editor_window(
     Ok(())
 }
 
-/// Frontend calls this on mount to retrieve a captured image (one-shot, legacy).
+/// Only the screenshot overlay can claim a frame. Duplicate notifications are harmless.
 #[tauri::command]
-pub fn get_pending_screenshot(state: tauri::State<'_, ScreenshotCaptureState>) -> Option<String> {
-    state.image_data.lock().unwrap().take()
+pub fn get_pending_screenshot(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, ScreenshotCaptureState>,
+) -> Result<Option<PendingScreenshot>, String> {
+    if window.label() != "screenshot" {
+        return Err("此窗口无权读取截图".into());
+    }
+    Ok(state.take_frame())
 }
 
 /// Write base64-encoded image bytes to the given file path.
@@ -1083,7 +1129,8 @@ pub fn cancel_screenshot_workflow_capture(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn create_pinned_screenshot_window(
     app: tauri::AppHandle,
     state: tauri::State<'_, ScreenshotCaptureState>,

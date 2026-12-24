@@ -558,10 +558,6 @@ pub fn discover_project_tasks_blocking(root: &str) -> Result<RunmeDiscovery, Str
             )),
         }
     }
-    if !runme_available {
-        warnings
-            .push("未检测到 Runme CLI；仍可查看任务，但执行前需要安装并加入 PATH。".to_string());
-    }
     let package_tasks = discover_package_scripts(&root_path, &mut warnings)?;
     let has_package_tasks = !package_tasks.is_empty();
     tasks.extend(package_tasks);
@@ -852,7 +848,9 @@ fn runme_task_command_for_root_with_arguments(
     Ok(command)
 }
 
-#[tauri::command]
+// First use creates a WebView2 window. Its event loop must remain free.
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_projecttasks_window(app: tauri::AppHandle) -> Result<(), String> {
     crate::operations::show_operations_window(app, None, None, Some("tasks".into()), None)
 }

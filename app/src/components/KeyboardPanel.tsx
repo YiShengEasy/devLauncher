@@ -1,11 +1,14 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t } from "../i18n";
 import { useState, useCallback, useRef, useLayoutEffect, type CSSProperties } from "react";
 import "./keyboard.css";
+import "./keycaps.css";
 import { createPortal } from "react-dom";
-import { ACTION_TYPE_META, KEY_ROWS, type KeyId, type KeyMap } from "@/types/actions";
+import { ACTION_TYPE_META, actionDisplayName, KEY_ROWS, type KeyId, type KeyMap } from "@/types/actions";
 import { KeyCell, KeyFace } from "./KeyCell";
 import { nextKeyboardHoverKey } from "./keyboardHoverState";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
-import { bindingModifier } from "@/platform/shortcuts";
+import { bindingModifier, isMacPlatform } from "@/platform/shortcuts";
 
 interface KeyboardPanelProps {
   keys: KeyMap;
@@ -26,22 +29,29 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
   const dragged = useRef(false);
   const cancel = useRef<(() => void) | null>(null);
   const { swapKeys, activePageIndex, theme, config } = useKeyboardStore();
-  const modifier = bindingModifier(navigator.platform, config?.macCtrlShortcuts);
   const labels = theme.showKeyLabels;
+  const keycap = theme.keyboardSkin !== "original" ? theme.keyboardSkin : undefined;
+  const iconRatio = keycap ? (labels ? 0.35 : 0.41) : (labels ? 0.375 : 0.46);
   // Follow the rendered key dimensions, including when the screen caps a large preference.
   const iconSize = Math.max(16, Math.min(
-    Math.round(Math.min(size.width, size.height) * (labels ? 0.375 : 0.46)),
+    Math.round(Math.min(size.width, size.height) * iconRatio),
     size.height - (labels ? 39 : 22),
   ));
-  const face = { iconSize, labels };
+  const face = { iconSize, labels, keycap: !!keycap };
 
   // All rows share a key size. A single observer covers DPI, display and permission banner changes.
   useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const key = entry.target as HTMLButtonElement;
-      setSize({ width: key.offsetWidth, height: key.offsetHeight });
-    });
-    if (firstKey.current) observer.observe(firstKey.current);
+    const key = firstKey.current;
+    if (!key) return;
+    const measure = () => {
+      const width = key.offsetWidth;
+      const height = key.offsetHeight;
+      setSize(prev => prev.width === width && prev.height === height ? prev : { width, height });
+    };
+    // Page changes remount the grid. Use its real size before the first paint.
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(key);
     return () => {
       observer.disconnect();
       cancel.current?.();
@@ -52,7 +62,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
     setHoverKey(current => nextKeyboardHoverKey(current, keyId, hovered, !!drag));
   }, [drag]);
 
-  function start(key: KeyId, event: React.MouseEvent) {
+  const wasDrag = useCallback(() => dragged.current, []);
+  const start = useCallback((key: KeyId, event: React.MouseEvent) => {
     if (event.button !== 0) return;
     cancel.current?.();
     dragged.current = false;
@@ -83,16 +94,24 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
       if (!target || !base) return;
       swapKeys(activePageIndex, key, target);
       const next = useKeyboardStore.getState().config;
-      if (next) void persistKeyboardEdit(base, next).catch(error => onSaveError(String(error)));
+      if (next) void persistKeyboardEdit(base, next).catch(error => onSaveError(nativeMessage(error)));
     }
     cancel.current = stop;
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", end);
     window.addEventListener("blur", stop);
-  }
+  }, [activePageIndex, swapKeys, onSaveError]);
 
   const current = drag?.key ?? hoverKey;
   const action = current && keys[current]?.action;
+  const shortcut = current ? keys[current]?.shortcut : undefined;
+  const keyboardOnly = current
+    ? shortcut?.scope === "keyboard" || (shortcut?.scope === "app" && !isMacPlatform())
+    : isMacPlatform() || !Object.values(keys).some(binding =>
+        binding.action && (!binding.shortcut || binding.shortcut.scope === "global"));
+  const modifier = bindingModifier(navigator.platform,
+    shortcut?.modifier ? shortcut.modifier === "ctrl" : config?.macCtrlShortcuts);
+  const application = shortcut?.scope === "app" ? shortcut.app?.split("/").pop()?.replace(/\.app$/i, "") : undefined;
   return <>
     <div ref={grid} className="keyboard-grid" style={{ "--empty-key-opacity": theme.keyBgOpacity } as CSSProperties}>
       {KEY_ROWS.map((row, index) => (
@@ -110,8 +129,8 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
               isDropTarget={drag?.target === id}
               isHovered={hoverKey === id && !drag}
               onHoverChange={handleHoverChange}
-              onMouseDown={event => start(id, event)}
-              wasDrag={() => dragged.current}
+              onMouseDown={start}
+              wasDrag={wasDrag}
             />
           ))}
         </div>
@@ -121,20 +140,25 @@ export function KeyboardPanel({ keys, onKeyClick, onKeyBind, onSaveError }: Keyb
       <div className="keyboard-readout">
         {current ? <>
           <kbd>{current}</kbd>
-          <strong>{action?.name || "未绑定"}</strong>
+          <strong>{action ? actionDisplayName(action) : t("未绑定", "Unbound")}</strong>
           {action && <span>{ACTION_TYPE_META[action.type].label}</span>}
-        </> : <span>已绑定 {allKeys.filter(id => keys[id]?.action).length} / {allKeys.length}</span>}
+        </> : <span>{t("已绑定", "Bound")} {allKeys.filter(id => keys[id]?.action).length} / {allKeys.length}</span>}
       </div>
-      {drag ? <span>{drag.target ? `松开与 ${drag.target} 换位` : "拖到目标键位"}</span>
-        : current && !action ? <span>单击绑定动作</span>
+      {drag ? <span>{drag.target ? t(`松开与 ${drag.target} 换位`, `Release to swap with ${drag.target}`) : t("拖到目标键位", "Drag to a key")}</span>
+        : current && !action ? <span>{t("单击绑定动作", "Click to bind")}</span>
         : <div className="keyboard-hints">
-          <span>单击执行</span>
-          <span><kbd>{modifier} + {current ?? "按键"}</kbd>后台执行</span>
-          <span>右键编辑</span><span>拖动换位</span>
+          <span>{t("单击执行", "Click to run")}</span>
+          {keyboardOnly
+            ? <span><kbd>{current ?? t("按键", "Key")}</kbd>{t("键盘内执行", "Run in keyboard")}</span>
+            : <span><kbd>{modifier} + {current ?? t("按键", "Key")}</kbd>
+                {application ? <b className="keyboard-scope-app" title={shortcut?.app}>{application}</b> : t("后台执行", "Background actions")}
+              </span>}
+          <span>{t("右键编辑", "Right-click to edit")}</span><span>{t("拖动换位", "Drag to swap")}</span>
         </div>}
     </footer>
     {drag && createPortal(
-      <div aria-hidden="true" className="keyboard-key keyboard-ghost"
+      <div aria-hidden="true" className={keycap ? "keyboard-key keyboard-ghost keycap" : "keyboard-key keyboard-ghost"}
+        data-keycap={keycap} data-bound={keycap ? !!action : undefined}
         style={{ ...size, left: drag.x, top: drag.y }}>
         <KeyFace {...face} keyId={drag.key} action={keys[drag.key]?.action}/>
       </div>, document.body)}

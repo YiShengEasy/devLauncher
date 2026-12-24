@@ -20,8 +20,7 @@ const apps: Record<BuiltinFeature, ComponentType> = {
   clipboard: lazy(() => import("./clipboard/App").then(m => ({ default: m.ClipboardApp }))),
   quickmemory: lazy(() => import("./quickmemory/App").then(m => ({ default: m.QuickMemoryApp }))),
   json: lazy(() => import("./json/App").then(m => ({ default: m.JsonHelperApp }))),
-  codexremote: lazy(() => import("./codexremote/App")),
-  remotedesk: lazy(() => import("./remotedesk/App").then(m => ({ default: m.RemoteDeskApp }))),
+  remotedesk: lazy(() => import("./remotedesk/App").then(m => ({ default: m.RemoteOfficeApp }))),
   webaccounts: lazy(() => import("../App")),
   totp: lazy(() => import("./totp/App").then(m => ({ default: m.TotpApp }))),
 };

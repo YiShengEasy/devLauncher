@@ -1,6 +1,8 @@
 mod analysis;
 mod drag;
+pub(crate) mod island;
 mod preview;
+mod projects;
 mod query;
 mod search;
 mod store;
@@ -114,10 +116,10 @@ pub fn setup(app: &AppHandle) {
             app.path().app_local_data_dir()?.join("filehub"),
             app.path().document_dir()?.join("DevLauncher"),
         )?;
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             if let Ok(home) = app.path().home_dir() {
                 hub.inbox = Some(Arc::new(worker::Inbox::new(
-                    home.join("Downloads/DevLauncher 收件夹"),
+                    home.join("Downloads").join("DevLauncher 收件夹"),
                 )));
             }
         }
@@ -140,6 +142,7 @@ pub fn generated(app: &AppHandle, path: &str, source: &str) {
 }
 fn changed(app: &AppHandle) {
     let _ = app.emit_to("filehub", "hub-changed", ());
+    let _ = app.emit_to("island", "hub-changed", ());
 }
 async fn run<T: Send + 'static>(
     window: &WebviewWindow,
@@ -213,16 +216,23 @@ pub async fn hub_state(window: WebviewWindow) -> Result<State, String> {
         let settings = h.settings(&db)?;
         let (busy, message) = h.status.lock().unwrap().clone();
         Ok(State {
+            projects: projects::names(&db, &settings)?,
             settings,
-            projects: vec![],
             busy,
             message,
         })
     })
     .await?;
     if let Ok(desktop) = crate::operations::operations_load(window.app_handle().clone()).await {
-        state.projects = desktop.projects.into_iter().map(|p| p.name).collect();
+        state
+            .projects
+            .splice(..0, desktop.projects.into_iter().map(|p| p.name));
     }
+    let mut seen = std::collections::HashSet::new();
+    state.projects.retain_mut(|name| {
+        *name = name.trim().to_owned();
+        !name.is_empty() && seen.insert(name.clone())
+    });
     Ok(state)
 }
 #[tauri::command]
@@ -260,14 +270,25 @@ pub async fn hub_scan(window: WebviewWindow) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn hub_update(window: WebviewWindow, id: i64, patch: store::Patch) -> Result<(), String> {
-    run(&window, &["filehub"], move |h, db| {
+    let from_island = window.label() == "island";
+    let from_search = window.label() == "search";
+    run(&window, &["filehub", "island", "search"], move |h, db| {
         let _lock = h.writes.lock().unwrap();
+        if from_island || from_search {
+            if !patch.favorite_only() {
+                return Err("Only favorite updates are allowed".into());
+            }
+            if from_island {
+                island::check(&store::get(&db, id)?)?;
+            }
+        }
         store::update(&db, id, patch)
     })
     .await?;
     changed(window.app_handle());
     Ok(())
 }
+#[cfg(test)]
 fn import_many(
     h: &Hub,
     db: &Connection,
@@ -275,7 +296,14 @@ fn import_many(
     mode: &str,
     project: &str,
 ) -> Res<Imported> {
-    import_many_from(h, db, paths, mode, project, store::ImportSource::Manual)
+    import_many_from(
+        h,
+        db,
+        paths,
+        mode,
+        project,
+        store::ImportSource::Manual(&[]),
+    )
 }
 
 fn import_many_from(
@@ -284,17 +312,26 @@ fn import_many_from(
     paths: Vec<String>,
     mode: &str,
     project: &str,
-    source: store::ImportSource,
+    source: store::ImportSource<'_>,
 ) -> Res<Imported> {
     let _lock = h.writes.lock().unwrap();
     let settings = h.settings(db)?;
     let mut out = Imported::default();
     let mut steps = vec![];
+    let mut detected = Vec::new();
+    let mut references = 0;
     for path in paths {
         match store::import_from(db, &settings, Path::new(&path), mode, project, source) {
             Ok(step) => {
                 if !out.ids.contains(&step.id()) {
                     out.ids.push(step.id());
+                    references += usize::from(step.referenced());
+                }
+                if matches!(source, store::ImportSource::Manual(roots) if !roots.is_empty())
+                    && !step.project().is_empty()
+                    && !detected.contains(&step.project().to_owned())
+                {
+                    detected.push(step.project().to_owned());
                 }
                 steps.push(step);
             }
@@ -322,6 +359,17 @@ fn import_many_from(
             _ => "已归档",
         };
         out.message = format!("{label} {} 个文件", out.ids.len());
+        if mode == "reference" {
+            let copies = out.ids.len() - references;
+            out.message = match (references, copies) {
+                (0, n) => format!("已归档 {n} 个副本"),
+                (n, 0) => format!("已引用 {n} 个文件"),
+                (n, m) => format!("已引用 {n} 个文件 · 归档 {m} 个副本"),
+            };
+        }
+        if !detected.is_empty() {
+            out.message.push_str(&format!(" · {}", detected.join("、")));
+        }
         h.send(Job::Index)?;
     }
     Ok(out)
@@ -374,6 +422,52 @@ fn import_clipboard(
     }
 }
 
+fn stage_screenshot(h: &Hub, db: &Connection, data: &str) -> Res<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Write;
+    let bytes = STANDARD.decode(data).map_err(|_| "截图数据无效")?;
+    let image =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+    image.into_dimensions().map_err(|_| "截图格式无效")?;
+    let _guard = h.writes.lock().unwrap();
+    let dir = PathBuf::from(h.settings(db)?.root).join("Temporary");
+    fs::create_dir_all(&dir)?;
+    if !fs::symlink_metadata(&dir)?.is_dir() {
+        return Err("暂存目录不可用".into());
+    }
+    let mut png = tempfile::Builder::new()
+        .prefix(&format!(
+            "截图-{}-",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        ))
+        .suffix(".png")
+        .tempfile_in(dir.canonicalize()?)?;
+    png.write_all(&bytes)?;
+    png.as_file().sync_all()?;
+    let tx = db.unchecked_transaction()?;
+    let (mut file, _) = store::record(&tx, png.path(), "截图", "", "")?;
+    file.temporary = true;
+    store::save(&tx, &file)?;
+    // Keep the PNG only if its library record can be committed.
+    let (_, path) = png.keep()?;
+    if let Err(error) = tx.commit() {
+        let _ = fs::remove_file(path);
+        return Err(error.into());
+    }
+    let _ = h.send(Job::Index);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hub_stage_screenshot(window: WebviewWindow, data: String) -> Result<(), String> {
+    run(&window, &["screenshot"], move |h, db| {
+        stage_screenshot(&h, &db, &data)
+    })
+    .await?;
+    changed(window.app_handle());
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn hub_import_clipboard(window: WebviewWindow, id: String) -> Result<Imported, String> {
     let clipboard = window.clone();
@@ -394,8 +488,30 @@ pub async fn hub_import(
     mode: String,
     project: String,
 ) -> Result<Imported, String> {
+    let auto = window.label() == "island" && project.trim().is_empty() && mode != "project";
+    let mut folders = Vec::new();
+    if auto {
+        if let Ok(desktop) = crate::operations::operations_load(window.app_handle().clone()).await {
+            folders.extend(desktop.projects.into_iter().map(|p| Folder {
+                path: p.local_directory,
+                project: p.name,
+                ..Folder::default()
+            }));
+        }
+    }
     let out = run(&window, &["filehub", "island"], move |h, db| {
-        import_many(&h, &db, paths, &mode, project.trim())
+        if auto {
+            folders.extend(h.settings(&db)?.folders);
+        }
+        let roots = projects::roots(&folders);
+        import_many_from(
+            &h,
+            &db,
+            paths,
+            &mode,
+            project.trim(),
+            store::ImportSource::Manual(&roots),
+        )
     })
     .await?;
     changed(window.app_handle());
@@ -504,8 +620,12 @@ pub async fn hub_action(
     {
         return Err("此操作需要在文件库执行".into());
     }
+    let from_island = window.label() == "island";
+    if from_island && (ids.len() != 1 || !matches!(action.as_str(), "copy" | "preview" | "drag")) {
+        return Err("Unsupported island action".into());
+    }
     let owner = window.clone();
-    let result = run(&window, &["filehub", "search"], move |h, db| {
+    let result = run(&window, &["filehub", "search", "island"], move |h, db| {
         if action == "forget" || action == "analyze" {
             let _lock = h.writes.lock().unwrap();
             let tx = db.unchecked_transaction()?;
@@ -525,7 +645,11 @@ pub async fn hub_action(
         }
         let mut paths = vec![];
         for &id in &ids {
-            paths.push(store::display(&store::checked(&store::get(&db, id)?)?)?);
+            let file = store::get(&db, id)?;
+            if from_island {
+                island::check(&file)?;
+            }
+            paths.push(store::display(&store::checked(&file)?)?);
         }
         native_action(&owner, &action, paths)?;
         let _lock = h.writes.lock().unwrap();
@@ -550,7 +674,11 @@ pub async fn hub_thumbnail(window: WebviewWindow, id: i64) -> Result<String, Str
     // for the selected file so that it does not wait behind the whole grid.
     static GRID: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let _permit = GRID.acquire().await.map_err(|e| e.to_string())?;
-    run(&window, &["filehub"], move |h, db| {
+    let from_island = window.label() == "island";
+    run(&window, &["filehub", "island"], move |h, db| {
+        if from_island {
+            island::check(&store::get(&db, id)?)?;
+        }
         Ok(preview::load(&h, &db, id, preview::Size::Grid)?.image)
     })
     .await
@@ -565,3 +693,44 @@ pub async fn hub_preview(window: WebviewWindow, id: i64) -> Result<Preview, Stri
     })
     .await
 }
+
+pub(crate) async fn action_file(
+    window: &WebviewWindow,
+    id: i64,
+) -> Result<std::path::PathBuf, String> {
+    action_files(window, vec![id])
+        .await?
+        .pop()
+        .ok_or_else(|| "Missing file".into())
+}
+
+pub(crate) async fn action_files(
+    window: &WebviewWindow,
+    ids: Vec<i64>,
+) -> Result<Vec<PathBuf>, String> {
+    let from_island = window.label() == "island";
+    if ids.is_empty() || ids.len() > 100 || (ids.len() > 1 && window.label() != "filehub") {
+        return Err("Invalid file selection".into());
+    }
+    run(window, &["search", "filehub", "island"], move |_, db| {
+        let mut seen = std::collections::HashSet::new();
+        ids.into_iter()
+            .map(|id| {
+                if !seen.insert(id) {
+                    return Err("Duplicate file".into());
+                }
+                let file = store::get(&db, id)?;
+                if file.sensitive || file.missing {
+                    return Err("File unavailable for this action".into());
+                }
+                if from_island {
+                    island::check(&file)?;
+                }
+                store::checked(&file)
+            })
+            .collect()
+    })
+    .await
+}
+
+pub(crate) use action_file as phone_file;

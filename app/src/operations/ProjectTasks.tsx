@@ -1,3 +1,5 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as tr } from "../i18n";
 import { Button, Select } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,9 +35,9 @@ export function TaskPanel({ panel, root, projectId, targetRunId, onClose }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [dirty, setDirty] = useState(false);
-  const title = panel === "configs" ? "配置收藏" : "工作流记录";
+  const title = panel === "configs" ? tr("配置收藏", "Saved configs") : tr("工作流记录", "Workflow history");
   const close = () => {
-    if (!dirty || window.confirm("放弃未保存的配置修改？")) onClose();
+    if (!dirty || window.confirm(tr("放弃未保存的配置修改？", "Discard unsaved changes?"))) onClose();
   };
   useEffect(() => {
     const el = dialog.current!;
@@ -44,7 +46,7 @@ export function TaskPanel({ panel, root, projectId, targetRunId, onClose }: {
   }, []);
   return createPortal(<dialog ref={dialog} aria-label={title} className="ops-task-panel"
     onCancel={event => { event.preventDefault(); close(); }}>
-    <header><strong>{title}</strong><Button variant="ghost" onClick={close} aria-label={"关闭" + title}><X size={16}/></Button></header>
+    <header><strong>{title}</strong><Button variant="ghost" onClick={close} aria-label={tr("关闭", "Close") + title}><X size={16}/></Button></header>
     {panel === "configs"
       ? <ProjectConfigsPanel initialRoot={root} onEditingChange={setDirty}/>
       : <RunHistoryPanel projectId={projectId} targetRunId={targetRunId} tauriRuntime/>}
@@ -128,7 +130,7 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
   };
 
   const choose = async (relocate?: ProjectProfile) => {
-    const path = await open({ directory: true, multiple: false, title: relocate ? "重新定位任务目录" : "选择任务目录" });
+    const path = await open({ directory: true, multiple: false, title: relocate ? tr("重新定位任务目录", "Locate task folder") : tr("选择任务目录", "Choose task folder") });
     if (typeof path !== "string") return;
     if (!relocate) { changeRoot(path); return; }
     const next = await invoke<ProjectProfile>("relocate_project_profile", { projectId: relocate.id, root: path });
@@ -145,8 +147,9 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
 
   const remove = async () => {
     if (!profile || project || !await confirm({
-      title: "移除任务档案", confirmLabel: "移除档案",
-      message: profile.root + "\n此目录的任务收藏、配置收藏和参数记录也会移除。引用此档案的工作流将无法执行。磁盘文件会保留。",
+      title: tr("移除任务档案", "Remove task profile"), confirmLabel: tr("移除档案", "Remove profile"),
+      message: profile.root + "\n" + tr("此目录的任务收藏、配置收藏和参数记录也会移除。引用此档案的工作流将无法执行。磁盘文件会保留。",
+        "This also removes saved tasks, configs and arguments for this folder. Workflows using this profile will stop working. Files on disk are kept."),
     })) return;
     await invoke("remove_project_profile", { projectId: profile.id });
     cacheProjectTasksData(await loadProjectTasksData(false));
@@ -156,41 +159,42 @@ export function ProjectTasks({ project: current, plan, workflows, preview, onMes
   const save = async (patch: Partial<ProjectTasksData>) => {
     setBusy(true);
     try { setData(await updateProjectTasksData(patch)); }
-    catch (reason) { setError("保存任务记录失败：" + String(reason)); }
+    catch (reason) { setError(tr("保存任务记录失败：", "Could not save task: ") + String(reason)); }
     finally { setBusy(false); }
   };
 
-  if (preview) return <section className="ops-tasks"><p>桌面应用会从项目目录读取任务。</p></section>;
-  return <section className="ops-tasks" aria-label="项目任务">
+  if (preview) return <section className="ops-tasks"><p>{tr("桌面应用会从项目目录读取任务。", "Open the desktop app to read tasks.")}</p></section>;
+  return <section className="ops-tasks" aria-label={tr("项目任务", "Project tasks")}>
     <div className="ops-task-toolbar">
       {current && <Button disabled={loading || busy} aria-pressed={archive}
         onClick={() => { setArchive(!archive); changeRoot(""); }}>
-        {archive ? "返回当前项目" : "本机任务档案"}
+        {archive ? tr("返回当前项目", "Back to project") : tr("本机任务档案", "Local task profiles")}
       </Button>}
-      {paths.length > 0 && <Select value={root} disabled={loading || busy} title={root} aria-label="项目任务目录"
+      {paths.length === 1 && <span className="ops-task-root" title={root}><FolderOpen size={14} aria-hidden/><span><bdi dir="ltr">{root}</bdi></span></span>}
+      {paths.length > 1 && <Select value={root} disabled={loading || busy} title={root} aria-label={tr("项目任务目录", "Task folder")}
         onValueChange={changeRoot}>
         {paths.map(path => <option key={path} value={path}>{path}</option>)}
       </Select>}
-      {!project && <Button disabled={busy || loading} onClick={() => void choose().catch(e => setError(String(e)))}>
-        <FolderOpen size={14}/>选择目录
+      {!project && <Button disabled={busy || loading} onClick={() => void choose().catch(e => setError(nativeMessage(e)))}>
+        <FolderOpen size={14}/>{tr("选择目录", "Choose folder")}
       </Button>}
-      <Button aria-label="重新扫描任务" title="重新扫描任务" disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>
+      <Button aria-label={tr("重新扫描任务", "Rescan tasks")} title={tr("重新扫描任务", "Rescan tasks")} disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>
         <RefreshCw size={14}/>
       </Button>
-      {!project && profile && <Button variant="danger" aria-label="移除任务档案" title="移除任务档案" disabled={busy || loading}
-        onClick={() => void remove().catch(e => setError(String(e)))}><Trash2 size={14}/></Button>}
-      <Button disabled={busy || loading || (!!project && !root)} onClick={() => setPanel("configs")}>配置收藏</Button>
-      {!project && <Button onClick={() => setPanel("history")}>工作流记录</Button>}
+      {!project && profile && <Button variant="danger" aria-label={tr("移除任务档案", "Remove task profile")} title={tr("移除任务档案", "Remove task profile")} disabled={busy || loading}
+        onClick={() => void remove().catch(e => setError(nativeMessage(e)))}><Trash2 size={14}/></Button>}
+      <Button disabled={busy || loading || (!!project && !root)} onClick={() => setPanel("configs")}>{tr("配置收藏", "Saved configs")}</Button>
+      {!project && <Button onClick={() => setPanel("history")}>{tr("工作流记录", "Workflow history")}</Button>}
     </div>
-    {archive && current && <p>正在浏览本机任务档案，命令在所选目录执行。</p>}
+    {archive && current && <p>{tr("正在浏览本机任务档案，命令在所选目录执行。", "Commands run in the selected folder.")}</p>}
     {error && <div role="alert" className="ops-error">{error}</div>}
-    {loading ? <p role="status">正在读取项目任务…</p> :
+    {loading ? <p role="status">{tr("正在读取项目任务…", "Loading tasks…")}</p> :
       !root ? <div className="ops-workspace-empty">
-        {project && profileTarget ? <span>当前方案引用的任务档案不可用，请在本机任务档案中重新定位目录。</span>
-          : project ? <><span>未定位到当前方案的任务目录。</span><Button onClick={onFiles}>配置项目目录</Button></>
-          : <span>选择项目目录，扫描 Runme 和 package.json 中的任务。</span>}
+        {project && profileTarget ? <span>{tr("当前方案引用的任务档案不可用，请在本机任务档案中重新定位目录。", "Task profile unavailable. Locate its folder again.")}</span>
+          : project ? <><span>{tr("未定位到当前方案的任务目录。", "Task folder missing.")}</span><Button onClick={onFiles}>{tr("配置项目目录", "Set project folder")}</Button></>
+          : <span>{tr("选择项目目录，扫描 Runme 和 package.json 中的任务。", "Select a folder to scan Runme and package.json tasks.")}</span>}
       </div> : missing && !project ? <div className="ops-workspace-empty">
-        <span>任务目录已移动</span><Button onClick={() => void choose(profile).catch(e => setError(String(e)))}>重新定位</Button>
+        <span>{tr("任务目录已移动", "Task folder moved")}</span><Button onClick={() => void choose(profile).catch(e => setError(nativeMessage(e)))}>{tr("重新定位", "Locate")}</Button>
       </div> : source && data && <TaskList key={source.root} source={source} data={data}
         save={save} busy={busy} onBusy={setBusy} workflows={workflows} onMessage={onMessage} onModalChange={setTaskDialog}/>}
     {panel && <TaskPanel panel={panel} root={source?.root ?? root} projectId={source?.projectId ?? profile?.id}

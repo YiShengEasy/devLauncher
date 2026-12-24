@@ -1,6 +1,9 @@
+import { kindLabel } from "./model";
+import { t as trUi } from "../../i18n";
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Archive, ArchiveRestore, CalendarDays, CircleAlert, CodeXml, File, FileImage, FileMusic, FileSpreadsheet, FileText, FileVideo, FolderSearch, Star, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/controls";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { hub, type HubFile } from "./api";
 import { fileSize, fileTime, groupDate, selectFile, type Criteria, type Layout } from "./model";
 
@@ -26,8 +29,11 @@ export function FileIcon({ file, grid, busy }: { file: HubFile; grid: boolean; b
     observer.observe(ref.current);
     return () => { live = false; observer.disconnect(); };
   }, [file.id, file.missing, file.sensitive, file.kind, file.modified, file.indexed, busy, grid, image]);
+  const size = grid ? 40 : 23;
   return <span ref={ref} className="fh-icon" data-kind={file.kind}>
-    {image ? <img draggable={false} alt="" src={image}/> : <Icon size={grid ? 40 : 23}/>}
+    {image ? <img draggable={false} alt="" src={image}/>
+      : Icon === File ? <ThemedIcon kind="file" size={size} classic={<File size={size} />} />
+      : <Icon size={size}/>}
   </span>;
 }
 
@@ -86,7 +92,7 @@ export function FileList({ busy, ocr, files, criteria, layout, ids, select, drag
     requestAnimationFrame(() => document.getElementById("fh-" + next.id)?.scrollIntoView({ block: "nearest" }));
   }
   let lastGroup = "";
-  return <div ref={ref} role="listbox" aria-label="文件" tabIndex={0} aria-multiselectable
+  return <div ref={ref} role="listbox" aria-label={trUi("文件", "File")} tabIndex={0} aria-multiselectable
     aria-activedescendant={active ? "fh-" + active : undefined} className={"fh-results fh-" + layout}
     onKeyDown={e => {
       if (active && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
@@ -112,8 +118,8 @@ export function FileList({ busy, ocr, files, criteria, layout, ids, select, drag
       const group = timeline ? groupDate(time) : criteria.section === "versions" && criteria.sort === "auto" && !criteria.query ? file.version : "";
       const heading = group !== lastGroup;
       lastGroup = group;
-      const meta = [file.missing && "位置失效", file.project, file.source, file.version && criteria.section === "versions" && file.version,
-        ...file.tags.map(tag => "#" + tag)].filter(Boolean).join(" · ") || file.kind;
+      const meta = [file.missing && trUi("位置失效", "Missing"), file.project, file.source, file.version && criteria.section === "versions" && file.version,
+        ...file.tags.map(tag => "#" + tag)].filter(Boolean).join(" · ") || kindLabel(file.kind);
       return <Fragment key={file.id}>
         {heading && <h3 className="fh-group">{timeline && <CalendarDays size={14}/>}{group}</h3>}
         <div role="option" id={"fh-" + file.id} aria-selected={selected.has(file.id)} className="fh-file" data-missing={file.missing}
@@ -137,10 +143,10 @@ export function FileList({ busy, ocr, files, criteria, layout, ids, select, drag
           <div className="fh-name"><strong>{file.name}</strong><small>{grid ? fileSize(file.size) : meta}</small></div>
           {!grid && <>
             <span className="fh-size">{fileSize(file.size)}</span>
-            <time>{time ? timeline ? new Date(time).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : groupDate(time) : "—"}</time>
+            <time>{time ? timeline ? new Date(time).toLocaleTimeString(trUi("zh-CN", "en-US"), { hour: "2-digit", minute: "2-digit" }) : groupDate(time) : "—"}</time>
           </>}
-          <Button variant="ghost" density="compact" tabIndex={-1} className="fh-star" title={file.favorite ? "取消收藏" : "收藏"}
-            aria-label={file.favorite ? "取消收藏" : "收藏"} aria-pressed={file.favorite}
+          <Button variant="ghost" density="compact" tabIndex={-1} className="fh-star" title={file.favorite ? trUi("取消收藏", "Unfavorite") : trUi("收藏", "Favorite")}
+            aria-label={file.favorite ? trUi("取消收藏", "Unfavorite") : trUi("收藏", "Favorite")} aria-pressed={file.favorite}
             onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()} onClick={() => star(file)}>
             <Star size={15} fill={file.favorite ? "currentColor" : "none"}/>
           </Button>
@@ -156,11 +162,11 @@ export function Empty({ filtered, reset, settings, add }: {
   const Icon = filtered ? FolderSearch : ArchiveRestore;
   return <div className="fh-empty">
     <Icon size={44} strokeWidth={1.4}/>
-    <h2>{filtered ? "没有符合条件的文件" : "拖放文件到这里"}</h2>
-    <p>{filtered ? "试试其他关键词，或返回全部文件。" : "归档副本、收藏原件，或选一个目录自动发现新文件。"}</p>
+    <h2>{filtered ? trUi("没有符合条件的文件", "No matches") : trUi("拖放文件到这里", "Drop files here")}</h2>
+    <p>{filtered ? trUi("试试其他关键词，或返回全部文件。", "Try another search or return to all files.") : trUi("归档副本、收藏原件，或选一个目录自动发现新文件。", "Archive copies, bookmark originals or watch a folder.")}</p>
     <div className="fh-tools">
-      {filtered ? <Button onClick={reset}>全部文件</Button> : <Button onClick={settings}>设置自动发现</Button>}
-      <Button variant="primary" onClick={add}>选择文件</Button>
+      {filtered ? <Button onClick={reset}>{trUi("全部文件", "All files")}</Button> : <Button onClick={settings}>{trUi("设置自动发现", "Set up discovery")}</Button>}
+      <Button variant="primary" onClick={add}>{trUi("选择文件", "Choose files")}</Button>
     </div>
   </div>;
 }

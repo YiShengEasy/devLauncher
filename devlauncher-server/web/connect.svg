@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 148" fill="none">
+  <defs>
+    <linearGradient id="metal" x2=".8" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#bcc1c8"/>
+    </linearGradient>
+    <linearGradient id="screen" x2="1" y2=".8">
+      <stop stop-color="#626d7b"/><stop offset=".7" stop-color="#303640"/><stop offset="1" stop-color="#1d222b"/>
+    </linearGradient>
+    <linearGradient id="phone" x2="1" y2="1">
+      <stop stop-color="#adb7c5"/><stop offset="1" stop-color="#414c5b"/>
+    </linearGradient>
+    <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="5" r="1" fill="#88919e" opacity=".29"/>
+    </pattern>
+  </defs>
+  <rect x="10" y="21" width="280" height="110" rx="52" fill="url(#dots)"/>
+  <ellipse cx="151" cy="126" rx="118" ry="7" fill="#262b31" opacity=".12"/>
+  <rect x="45" y="21" width="160" height="98" rx="9" fill="url(#metal)" stroke="#8d939c"/>
+  <rect x="49" y="25" width="152" height="92" rx="6" fill="url(#screen)" stroke="#252932" stroke-width="2"/>
+  <path d="M50 42h150" stroke="#fff" opacity=".15"/>
+  <path d="M60 34h18" stroke="#c7cfd8" stroke-width="4" stroke-dasharray=".1 7" stroke-linecap="round"/>
+  <path d="M68 57l7 6-7 6m14 0h11" stroke="#f5f7fa" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M69 84h48m-48 10h27m9 0h27" stroke="#ced5df" stroke-width="4" opacity=".45" stroke-linecap="round"/>
+  <path d="M32 116h186q0 9-14 9H46q-14 0-14-9Z" fill="url(#metal)" stroke="#979da5"/>
+  <path d="M108 116h34q0 4-6 4h-22q-6 0-6-4Z" fill="#959ca6"/>
+  <g transform="rotate(7 225 81)">
+    <rect x="196" y="31" width="55" height="98" rx="12" fill="#282d36" stroke="#b0b5be" stroke-width="2"/>
+    <rect x="199" y="34" width="49" height="92" rx="9" fill="url(#phone)"/>
+    <path d="M217 39h13" stroke="#272d37" stroke-width="4" stroke-linecap="round"/>
+    <path d="M216 121h15" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="223" cy="79" r="14" fill="#f9fafc"/>
+    <path d="m216 79 5 5 9-10" stroke="#39424e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <path d="M146 79h47" stroke="#dde5ef" stroke-linecap="round" stroke-width="3" stroke-dasharray="1 7"/>
+  <g stroke="#8893a2" stroke-width="2" stroke-linecap="round"><path d="M265 29v10m-5-5h10M26 73v8m-4-4h8"/></g>
+</svg>

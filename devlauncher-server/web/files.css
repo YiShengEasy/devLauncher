@@ -1,0 +1,64 @@
+.file-library { padding-inline: 3px; }
+.file-library .ant-segmented { background: var(--rail); padding: 3px; }
+.file-library .ant-segmented-item-label { padding-inline: 4px; min-height: 36px; line-height: 36px; font-weight: 550; }
+.file-library .ant-segmented-item-selected { color: var(--accent); }
+.files-filter { display: flex; gap: 8px; margin-top: 12px; }
+.files-filter .ant-input-affix-wrapper { min-width: 0; flex: 1; border-color: var(--rule); }
+.files-filter input[type=search]::-webkit-search-cancel-button { display: none; }
+.files-filter .ant-input-prefix { color: var(--muted); }
+.files-filter .ant-btn { padding-inline: 12px; border-color: var(--rule); gap: 6px; }
+.files-trail, .files-trail > div { display: flex; align-items: center; gap: 2px; color: var(--muted); }
+.files-trail { margin-top: 6px; flex-wrap: wrap; }
+.files-trail > div { min-width: 0; max-width: 100%; }
+.files-trail button.ant-btn { min-width: 0; padding-inline: 6px; color: var(--accent); font-size: 14px; height: 35px; }
+.files-trail > div:last-child button { color: var(--ink); }
+.files-toolbar { margin-block: 4px; }
+.files-toolbar small { margin: 0 auto 0 6px; }
+.files-toolbar button.ant-btn { padding-inline: 8px; font-size: 14px; gap: 5px; }
+.file-library .line { gap: 0; padding-right: 5px; }
+.file-library .line:has([aria-pressed=true]) { background: var(--soft); }
+.file-library .line:has([aria-pressed=true]):first-child { border-radius: 14px 14px 0 0; }
+.file-library .line:has([aria-pressed=true]):last-child { border-radius: 0 0 14px 14px; }
+.files-item {
+  display: flex; align-items: center; min-width: 0; flex: 1; gap: 11px;
+  text-align: left; padding: 14px 8px 14px 14px; border-radius: 12px;
+}
+.files-item:disabled { opacity: .52; }
+.files-item:active { background: var(--soft); }
+.files-item > svg { color: var(--muted); }
+.files-item .symbol, .file-library .line .ant-btn.icon:not(:disabled) { color: var(--info); }
+.files-transfer .ant-progress { color: var(--info); }
+.files-item .symbol[data-kind="图片"], .files-item .symbol[data-kind="视频"] { color: var(--violet); }
+.files-item .symbol[data-kind="表格"], .files-item .symbol[data-kind="音频"] { color: var(--success); }
+.files-item .symbol[data-kind="压缩包"], .files-item .symbol[data-kind="目录"] { color: var(--orange); }
+.files-item .symbol[data-kind="代码"], .files-item .symbol[data-kind="其他"] { color: var(--info); }
+.files-item .meta { gap: 8px; white-space: nowrap; }
+.files-item .meta > :first-child { flex: none; }
+.file-library .group + .ant-btn, .file-library .group + .ant-alert { margin-top: 10px; }
+.files-selection {
+  position: sticky; bottom: 0; background: var(--paper); padding: 10px 12px; margin-top: 10px;
+  border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 -2px 12px #10234b0c;
+}
+.files-selection small { color: var(--ink); font-size: 14px; }
+.files-transfer .truncate { font-size: 14px; }
+.files-preview .ant-drawer-section { border-radius: 18px 18px 0 0; }
+.files-preview .ant-drawer-header { padding: 14px; }
+.files-preview .ant-drawer-title { min-width: 0; }
+.files-preview .files-name { overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+.files-preview .ant-drawer-body { padding: 14px; background: var(--wash); overscroll-behavior: contain; }
+.files-preview .ant-drawer-body > :is(img, audio, video) {
+  display: block; width: 100%; max-height: 100%; object-fit: contain; border-radius: 9px;
+}
+.files-preview pre {
+  background: var(--paper); border-radius: 10px; margin: 0; padding: 14px; font: 14px/1.65 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2;
+}
+.files-preview .ant-drawer-footer { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+@media (max-width: 390px) {
+  .files-item { padding-inline: 10px 5px; gap: 8px; }
+  .files-item .rowbody strong { font-size: 15px; }
+  .files-item .meta { gap: 6px; }
+  .files-item[aria-pressed] .symbol { display: none; }
+  .files-filter .ant-btn { padding-inline: 9px; }
+  .file-library .ant-segmented-item-label { font-size: 14px; }
+}

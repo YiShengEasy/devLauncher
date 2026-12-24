@@ -17,7 +17,6 @@ export const iconColors = {
   json: "#a78bfa",
   totp: "#34d399",
   remotedesk: "#60a5fa",
-  codexremote: "#5eead4",
   terminal: "#4ade80",
   screenshot: "#f59e0b",
   screenshotai: "#c084fc",
@@ -29,7 +28,6 @@ export const iconColors = {
   report: "#fbbf24",
   clip: "#22d3ee",
   keyboard: "#c4b5fd",
-  pet: "#f9a8d4",
 
   settings: "#93c5fd",
   pin: "#93c5fd",

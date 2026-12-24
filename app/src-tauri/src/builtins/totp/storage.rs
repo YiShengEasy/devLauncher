@@ -81,33 +81,48 @@ pub enum Change {
     },
 }
 
-// Compatibility for the short-lived indexed format. Never write to the keychain.
-// Resolve the entire list before allowing edits or including it in a snapshot.
-fn indexed_tokens(bytes: &[u8], get: impl Fn(&str) -> Result<Seed>) -> Result<Vec<Token>> {
+#[derive(Deserialize)]
+struct Record {
+    #[serde(flatten)]
+    label: Label,
+    account: String,
+}
+
+fn indexed_records(bytes: &[u8]) -> Result<Vec<Record>> {
     #[derive(Deserialize)]
     struct Index {
         version: u8,
         tokens: Vec<Record>,
     }
-    #[derive(Deserialize)]
-    struct Record {
-        #[serde(flatten)]
-        label: Label,
-        account: String,
-    }
     let index: Index = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-    if index.version != 1 {
+    let mut ids = HashSet::new();
+    if index.version != 1
+        || index.tokens.iter().any(|r| {
+            r.account.len() != 32
+                || !r.account.bytes().all(|b| b.is_ascii_hexdigit())
+                || r.label.id.is_empty()
+                || !ids.insert(&r.label.id)
+        })
+    {
         return Err(INVALID.into());
     }
-    index
-        .tokens
+    Ok(index.tokens)
+}
+
+fn keychain_seed(account: &str) -> Result<Seed> {
+    keyring::Entry::new("com.yisheng.devlauncher.totp", account)
+        .and_then(|entry| entry.get_secret())
+        .map(Zeroizing::new)
+        .map_err(|_| "无法读取旧版令牌，请在原设备上检查访问权限".into())
+}
+
+// Compatibility for the short-lived indexed format. Never write to the keychain.
+// Resolve the entire list before allowing edits or including it in a snapshot.
+fn indexed_tokens(bytes: &[u8], get: impl Fn(&str) -> Result<Seed>) -> Result<Vec<Token>> {
+    indexed_records(bytes)?
         .into_iter()
         .map(|record| {
-            let account = &record.account;
-            if account.len() != 32 || !account.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(INVALID.into());
-            }
-            let seed = get(account)?;
+            let seed = get(&record.account)?;
             if seed.is_empty() {
                 return Err(INVALID.into());
             }
@@ -130,21 +145,58 @@ fn validate(tokens: &[Token]) -> Result<()> {
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<Document>> {
+fn read_bytes(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>> {
     crate::config::recover_if_pending(&path.with_file_name("keyboard.yaml"))?;
-    let bytes = Zeroizing::new(match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("无法读取令牌文件".into()),
-    });
-    let revision = format!("{:x}", Sha256::digest(&*bytes));
-    let tokens = if bytes.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{') {
-        indexed_tokens(&bytes, |account| {
-            keyring::Entry::new("com.yisheng.devlauncher.totp", account)
-                .and_then(|entry| entry.get_secret())
-                .map(Zeroizing::new)
-                .map_err(|_| "无法读取旧版令牌，请在原设备上检查访问权限".into())
-        })?
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("无法读取令牌文件".into()),
+    }
+}
+
+fn revision(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn indexed(bytes: &[u8]) -> bool {
+    bytes.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{')
+}
+
+// Hover must never prompt for access to the legacy keychain or deserialize
+// secrets. Use the same bytes for labels and the revision check.
+pub(super) fn island_snapshot(path: &Path) -> Result<Snapshot> {
+    let Some(bytes) = read_bytes(path)? else {
+        return Ok(Snapshot {
+            tokens: vec![],
+            revision: String::new(),
+        });
+    };
+    let tokens: Vec<Label> = if indexed(&bytes) {
+        indexed_records(&bytes)?
+            .into_iter()
+            .map(|r| r.label)
+            .collect()
+    } else {
+        let labels: Vec<Label> = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+        let mut ids = HashSet::new();
+        if labels.iter().any(|t| t.id.is_empty() || !ids.insert(&t.id)) {
+            return Err(INVALID.into());
+        }
+        labels
+    };
+    Ok(Snapshot {
+        tokens,
+        revision: revision(&bytes),
+    })
+}
+
+fn read(path: &Path) -> Result<Option<Document>> {
+    let Some(bytes) = read_bytes(path)? else {
+        return Ok(None);
+    };
+    let revision = revision(&bytes);
+    let tokens = if indexed(&bytes) {
+        indexed_tokens(&bytes, keychain_seed)?
     } else {
         serde_json::from_slice(&bytes).map_err(|_| INVALID)?
     };
@@ -223,13 +275,63 @@ fn code(seed: &[u8], step: u64) -> String {
     format!("{:06}", number % 1_000_000)
 }
 
-pub(super) fn codes(path: &Path) -> Result<Codes> {
-    let doc = current(path)?;
-    let step = SystemTime::now()
+fn current_step() -> Result<u64> {
+    Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "请检查系统时间")?
         .as_secs()
-        / 30;
+        / 30)
+}
+
+fn indexed_seed(bytes: &[u8], id: &str, get: impl FnOnce(&str) -> Result<Seed>) -> Result<Seed> {
+    let record = indexed_records(bytes)?
+        .into_iter()
+        .find(|r| r.label.id == id)
+        .ok_or(STALE)?;
+    let seed = get(&record.account)?;
+    if seed.is_empty() {
+        return Err(INVALID.into());
+    }
+    Ok(seed)
+}
+
+#[test]
+fn island_only_requests_the_selected_keychain_record() {
+    let input = br#"{"version":1,"tokens":[
+        {"id":"a","name":"A","account":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+        {"id":"b","name":"B","account":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+    ]}"#;
+    let seed = indexed_seed(input, "b", |account| {
+        assert_eq!(account, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        Ok(Zeroizing::new(vec![1]))
+    })
+    .unwrap();
+    assert_eq!(&**seed, &[1]);
+    assert!(indexed_seed(input, "unknown", |_| panic!("unexpected lookup")).is_err());
+}
+
+pub(super) fn selected_seed(path: &Path, id: &str, expected: &str) -> Result<Seed> {
+    let bytes = read_bytes(path)?.ok_or(STALE)?;
+    if revision(&bytes) != expected {
+        return Err(STALE.into());
+    }
+    if indexed(&bytes) {
+        return indexed_seed(&bytes, id, keychain_seed);
+    }
+    let tokens: Vec<Token> = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    validate(&tokens)?;
+    let token = tokens.iter().find(|t| t.label.id == id).ok_or(STALE)?;
+    legacy_seed(&token.secret)
+}
+
+pub(super) fn current_code(seed: &[u8]) -> Result<(u64, String)> {
+    let step = current_step()?;
+    Ok((step, code(seed, step)))
+}
+
+pub(super) fn codes(path: &Path) -> Result<Codes> {
+    let doc = current(path)?;
+    let step = current_step()?;
     let mut codes = HashMap::new();
     for token in &doc.tokens {
         if let Ok(seed) = legacy_seed(&token.secret) {

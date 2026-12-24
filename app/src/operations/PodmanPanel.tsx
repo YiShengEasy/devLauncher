@@ -1,4 +1,7 @@
+import { nativeMessage } from "@/nativeMessage";
+import { t as tr } from "../i18n";
 import { wrapPanelTab } from "./panelFocus";
+import { DependencyHelp } from "@/components/DependencyHelp";
 import { Button, Input, Select, isSelectPopupTarget } from "@/components/ui/controls";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -31,7 +34,7 @@ export function PodmanPanel({ preview, onClose, engine = "podman", onEngine }: {
   const { confirm, dialog } = useConfirmDialog();
   const request = async (action: () => Promise<void>) => {
     if (lock.current) return; lock.current = true; setBusy(true); setError(""); setNotice("");
-    try { await action(); } catch (e) { setError(String(e)); } finally { lock.current = false; setBusy(false); }
+    try { await action(); } catch (e) { setError(nativeMessage(e)); } finally { lock.current = false; setBusy(false); }
   };
   const discover = () => request(async () => {
     const result = await invoke<{ installed: boolean; message: string; connections: Connection[] }>(command("connections"));
@@ -59,29 +62,31 @@ export function PodmanPanel({ preview, onClose, engine = "podman", onEngine }: {
     setDetail(await invoke<Record<string, unknown>>(command("detail"), { target, id: container.Id }));
   });
   const selectedContainer = containers.find((c) => c.Id === selected);
-  const label = target?.connection ? `${target.connection} · ${target.uri}` : `本机 ${engineName} 引擎`;
+  const label = target?.connection ? `${target.connection} · ${target.uri}` : tr(`本机 ${engineName} 引擎`, `Local ${engineName} engine`);
   const act = async (operation: "start" | "stop" | "restart") => {
     if (!target || !selectedContainer || busy) return;
-    const name = { start: "启动", stop: "停止", restart: "重启" }[operation];
-    if (!await confirm({ title: `${name}容器`, message: `执行目标：${label}\n容器：${selectedContainer.Names.join(", ")}\nID：${selectedContainer.Id}\n此操作直接作用于上述引擎中的容器。`, confirmLabel: name })) return;
+    const name = { start: tr("启动", "Start"), stop: tr("停止", "Stop"), restart: tr("重启", "Restart") }[operation];
+    if (!await confirm({ title: tr(`${name}容器`, `${name} container`), message: tr(`执行目标：${label}\n容器：${selectedContainer.Names.join(", ")}\nID：${selectedContainer.Id}\n此操作直接作用于上述引擎中的容器。`, `Target: ${label}\nContainer: ${selectedContainer.Names.join(", ")}\nID: ${selectedContainer.Id}\nThis directly affects the specified container.`), confirmLabel: name })) return;
     await request(async () => {
       await invoke(command("action"), { target, id: selectedContainer.Id, operation });
-      await refresh(target); setNotice(`已提交${name}，列表已刷新`);
+      await refresh(target); setNotice(tr(`已提交${name}，列表已刷新`, `${name} submitted. List refreshed.`));
     });
   };
   const showLogs = () => request(async () => { setTab("logs"); setLogs(null); setLogs(await invoke<Logs>(command("logs"), { target, id: selected })); });
-  return <div className="ops-overlay"><div ref={panel} tabIndex={-1} className="ops-podman theme-dialog-surface" role="dialog" aria-modal="true" aria-label={`${engineName} 容器`}>
-    <header><Box size={21} /><strong>容器管理</strong>
-      <Select aria-label="容器引擎" value={engine} disabled={busy} onValueChange={value => onEngine(value === "docker" ? "docker" : "podman")}>
+  return <div className="ops-overlay"><div ref={panel} tabIndex={-1} className="ops-podman theme-dialog-surface" role="dialog" aria-modal="true" aria-label={tr(`${engineName} 容器`, `${engineName} containers`)}>
+    <header><Box size={21} /><strong>{tr("容器管理", "Containers")}</strong>
+      <Select aria-label={tr("容器引擎", "Engine")} value={engine} disabled={busy} onValueChange={value => onEngine(value === "docker" ? "docker" : "podman")}>
         <option value="docker">Docker</option><option value="podman">Podman</option>
-      </Select><Button aria-label={`重新检测 ${engineName}`} title={`重新检测 ${engineName}`} disabled={preview || busy} onClick={() => void discover()}><RefreshCw size={18} /></Button><Button variant="ghost" aria-label="关闭容器工具" title="关闭" disabled={busy} onClick={onClose}><X size={19} /></Button></header>
-    <div className="ops-podman-toolbar"><Select aria-label="容器执行目标" disabled={!installed || busy || preview || engine === "docker"} value={target ? JSON.stringify(target) : ""} onValueChange={value => { const next = value ? JSON.parse(value) as Target : null; setTarget(next); if (next) void request(() => refresh(next)); }}><option value="" disabled>选择执行目标</option><option value={JSON.stringify({ connection: null, uri: null })}>本机引擎（非远程）</option>{connections.map((c) => <option key={c.Name} value={JSON.stringify({ connection: c.Name, uri: c.URI })}>{c.Name} · {c.URI}</option>)}</Select><Input type="search" placeholder="搜索容器或镜像" aria-label="搜索容器或镜像" value={query} onChange={(e) => setQuery(e.target.value)} /><Button title="刷新容器" aria-label="刷新容器" disabled={!target || busy} onClick={() => target && void request(() => refresh(target))}><RefreshCw size={17} /></Button></div>
+      </Select><Button aria-label={tr(`重新检测 ${engineName}`, `Check ${engineName} again`)} title={tr(`重新检测 ${engineName}`, `Check ${engineName} again`)} disabled={preview || busy} onClick={() => void discover()}><RefreshCw size={18} /></Button><Button variant="ghost" aria-label={tr("关闭容器工具", "Close containers")} title={tr("关闭", "Close")} disabled={busy} onClick={onClose}><X size={19} /></Button></header>
+    <div className="ops-podman-toolbar"><Select aria-label={tr("容器执行目标", "Container target")} disabled={!installed || busy || preview || engine === "docker"} value={target ? JSON.stringify(target) : ""} onValueChange={value => { const next = value ? JSON.parse(value) as Target : null; setTarget(next); if (next) void request(() => refresh(next)); }}><option value="" disabled>{tr("选择执行目标", "Select target")}</option><option value={JSON.stringify({ connection: null, uri: null })}>{tr("本机引擎（非远程）", "Local engine")}</option>{connections.map((c) => <option key={c.Name} value={JSON.stringify({ connection: c.Name, uri: c.URI })}>{c.Name} · {c.URI}</option>)}</Select><Input type="search" placeholder={tr("搜索容器或镜像", "Search containers or images")} aria-label={tr("搜索容器或镜像", "Search containers or images")} value={query} onChange={(e) => setQuery(e.target.value)} /><Button title={tr("刷新容器", "Refresh containers")} aria-label={tr("刷新容器", "Refresh containers")} disabled={!target || busy} onClick={() => target && void request(() => refresh(target))}><RefreshCw size={17} /></Button></div>
     {target && <p className="ops-podman-target">{label}{checked && ` · ${checked}`}</p>}
-    {error && <p className="ops-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{preview && <p role="status">设计预览不连接容器引擎</p>}
-    <div className="ops-podman-body"><nav aria-label="容器列表">{containers.filter((c) => `${c.Names.join(" ")} ${c.Image}`.toLowerCase().includes(query.toLowerCase())).map((container) => <Button variant="plain" key={container.Id} className="ops-container-row" aria-pressed={selected === container.Id} disabled={busy} onClick={() => void select(container)}><Box size={21} /><span><strong>{container.Names.join(", ")}</strong><small>{container.Image}</small><small>{container.Status || container.State}</small></span><i className={`ops-dot ${container.State === "running" ? "running" : "stopped"}`} /></Button>)}{!containers.length && <p className="ops-muted">{busy ? "正在读取…" : !target ? "尚未选择执行目标" : checked ? "该引擎没有容器" : "容器状态不可用"}</p>}</nav>
-    <section aria-label="容器详情">{selectedContainer ? <><h2>{selectedContainer.Names.join(", ")}</h2><code className="ops-container-id">{selectedContainer.Id}</code><div className="ops-podman-actions"><Button disabled={busy || selectedContainer.State === "running"} onClick={() => void act("start")}><Play size={15} />启动</Button><Button variant="danger" disabled={busy || selectedContainer.State !== "running"} onClick={() => void act("stop")}><Square size={15} />停止</Button><Button disabled={busy} onClick={() => void act("restart")}><RotateCw size={15} />重启</Button></div>
-      <div className="ops-tabs" role="tablist" aria-label="容器信息"><Button variant="plain" role="tab" aria-selected={tab === "detail"} onClick={() => setTab("detail")}>详情</Button><Button variant="plain" role="tab" aria-selected={tab === "logs"} disabled={busy} onClick={() => void showLogs()}>最近日志</Button></div>
-      {tab === "detail" ? <dl className="ops-container-detail">{detail && Object.entries(detail).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === "object" ? JSON.stringify(value, null, 2) : String(value ?? "—")}</dd></div>)}</dl> : <><div className="ops-podman-actions"><Button disabled={busy} title="刷新日志" aria-label="刷新日志" onClick={() => void showLogs()}><RefreshCw size={16} /></Button><Button disabled={!logs} title="复制日志" aria-label="复制容器日志" onClick={() => void navigator.clipboard.writeText(`${logs?.stdout ?? ""}\n${logs?.stderr ?? ""}`).then(() => setNotice("日志已复制")).catch((e) => setError(String(e)))}><Copy size={16} /></Button></div>{logs?.truncated && <p role="status">日志超过读取上限，内容已截断</p>}<pre>{logs ? `${logs.stdout}${logs.stderr ? `\n[stderr]\n${logs.stderr}` : ""}` || "暂无日志" : busy ? "正在读取日志…" : "日志不可用"}</pre></>}
-    </> : <div className="ops-empty">选择容器</div>}</section></div>{dialog}
+    {error && <p className="ops-error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice} {!installed && <DependencyHelp id={engine} />}</p>}
+    {preview && <p role="status">{tr("设计预览不连接容器引擎", "Preview has no engine connection")}</p>}
+    <div className="ops-podman-body"><nav aria-label={tr("容器列表", "Containers")}>{containers.filter((c) => `${c.Names.join(" ")} ${c.Image}`.toLowerCase().includes(query.toLowerCase())).map((container) => <Button variant="plain" key={container.Id} className="ops-container-row" aria-pressed={selected === container.Id} disabled={busy} onClick={() => void select(container)}><Box size={21} /><span><strong>{container.Names.join(", ")}</strong><small>{container.Image}</small><small>{container.Status || container.State}</small></span><i className={`ops-dot ${container.State === "running" ? "running" : "stopped"}`} /></Button>)}{!containers.length && <p className="ops-muted">{busy ? tr("正在读取…", "Loading…") : !target ? tr("尚未选择执行目标", "Select a target") : checked ? tr("该引擎没有容器", "No containers") : tr("容器状态不可用", "Status unavailable")}</p>}</nav>
+    <section aria-label={tr("容器详情", "Container details")}>{selectedContainer ? <><h2>{selectedContainer.Names.join(", ")}</h2><code className="ops-container-id">{selectedContainer.Id}</code><div className="ops-podman-actions"><Button disabled={busy || selectedContainer.State === "running"} onClick={() => void act("start")}><Play size={15} />{tr("启动", "Start")}</Button><Button variant="danger" disabled={busy || selectedContainer.State !== "running"} onClick={() => void act("stop")}><Square size={15} />{tr("停止", "Stop")}</Button><Button disabled={busy} onClick={() => void act("restart")}><RotateCw size={15} />{tr("重启", "Restart")}</Button></div>
+      <div className="ops-tabs" role="tablist" aria-label={tr("容器信息", "Container info")}><Button variant="plain" role="tab" aria-selected={tab === "detail"} onClick={() => setTab("detail")}>{tr("详情", "Details")}</Button><Button variant="plain" role="tab" aria-selected={tab === "logs"} disabled={busy} onClick={() => void showLogs()}>{tr("最近日志", "Recent logs")}</Button></div>
+      {tab === "detail" ? <dl className="ops-container-detail">{detail && Object.entries(detail).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === "object" ? JSON.stringify(value, null, 2) : String(value ?? "—")}</dd></div>)}</dl> : <><div className="ops-podman-actions"><Button disabled={busy} title={tr("刷新日志", "Refresh logs")} aria-label={tr("刷新日志", "Refresh logs")} onClick={() => void showLogs()}><RefreshCw size={16} /></Button><Button disabled={!logs} title={tr("复制日志", "Copy logs")} aria-label={tr("复制容器日志", "Copy logs")} onClick={() => void navigator.clipboard.writeText(`${logs?.stdout ?? ""}\n${logs?.stderr ?? ""}`).then(() => setNotice(tr("日志已复制", "Logs copied"))).catch((e) => setError(nativeMessage(e)))}><Copy size={16} /></Button></div>{logs?.truncated && <p role="status">{tr("日志超过读取上限，内容已截断", "Logs truncated")}</p>}<pre>{logs ? `${logs.stdout}${logs.stderr ? `\n[stderr]\n${logs.stderr}` : ""}` || tr("暂无日志", "No logs") : busy ? tr("正在读取日志…", "Loading logs…") : tr("日志不可用", "Logs unavailable")}</pre></>}
+    </> : <div className="ops-empty">{tr("选择容器", "Select container")}</div>}</section></div>{dialog}
   </div></div>;
 }

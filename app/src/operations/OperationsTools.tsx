@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { lazy, Suspense, useState } from "react";
 
 const PodmanPanel = lazy(() => import("./PodmanPanel").then(m => ({ default: m.PodmanPanel })));
@@ -12,11 +13,11 @@ const panels = {
 export type Tool = keyof typeof panels | "containers";
 
 export function OperationsTools({ tool, port, ...props }: {
-  tool: Tool; port?: number; preview: boolean; onClose: () => void;
+  tool: Tool; port?: number; initialSql?: string; preview: boolean; onClose: () => void;
 }) {
   const [engine, setEngine] = useState<"docker" | "podman">("docker");
   const Panel = tool === "containers" ? null : panels[tool];
-  return <Suspense fallback={<div className="ops-overlay" role="status">正在加载工具…</div>}>
+  return <Suspense fallback={<div className="ops-overlay" role="status">{tr("正在加载工具…", "Loading tools…")}</div>}>
     {Panel ? <Panel {...props} initialPort={port}/> :
       <PodmanPanel key={engine} {...props} engine={engine} onEngine={setEngine}/>}
   </Suspense>;

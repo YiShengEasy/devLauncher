@@ -1,5 +1,6 @@
+import { t } from "../i18n";
 import { forwardRef, memo, type MouseEvent } from "react";
-import type { Action, KeyId } from "@/types/actions";
+import { actionDisplayName, type Action, type KeyId } from "@/types/actions";
 import { Button } from "@/components/ui/controls";
 import { ActionIcon } from "./ActionIcon";
 
@@ -8,14 +9,16 @@ interface KeyFaceProps {
   action?: Action | null;
   labels: boolean;
   iconSize: number;
+  keycap?: boolean;
 }
 
 // The drag image uses the same face and dimensions as the source key.
-export const KeyFace = memo(function KeyFace({ keyId, action, labels, iconSize }: KeyFaceProps) {
+export const KeyFace = memo(function KeyFace({ keyId, action, labels, iconSize, keycap }: KeyFaceProps) {
   return <>
     <span className="key-legend">{keyId}</span>
-    {action && <ActionIcon action={action} size={iconSize} keyboard={labels ? "labeled" : "icons"} />}
-    {action && labels && <span className="key-name">{action.name}</span>}
+    {action && <ActionIcon action={action} size={iconSize} keyboard={labels ? "labeled" : "icons"}
+      imageSize={keycap && action.type === "app" ? Math.round(iconSize * 1.2) : iconSize} />}
+    {action && labels && <span className="key-name">{actionDisplayName(action)}</span>}
   </>;
 });
 
@@ -26,11 +29,11 @@ interface KeyCellProps extends KeyFaceProps {
   isDropTarget: boolean;
   isHovered: boolean;
   onHoverChange: (keyId: KeyId, hovered: boolean) => void;
-  onMouseDown: (e: MouseEvent) => void;
+  onMouseDown: (keyId: KeyId, e: MouseEvent) => void;
   wasDrag: () => boolean;
 }
 
-export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyCell({
+export const KeyCell = memo(forwardRef<HTMLButtonElement, KeyCellProps>(function KeyCell({
   onClick, onBind, isDragSource, isDropTarget, isHovered, onHoverChange, onMouseDown, wasDrag,
   ...face
 }, ref) {
@@ -39,14 +42,14 @@ export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyC
     <Button
       ref={ref}
       variant="plain"
-      className="keyboard-key"
-      aria-label={keyId + " " + (action?.name || "绑定动作")}
+      className={face.keycap ? "keyboard-key keycap" : "keyboard-key"}
+      aria-label={keyId + " " + (action ? actionDisplayName(action) : t("绑定动作", "Bind action"))}
       data-key={keyId}
       data-bound={!!action}
       data-hover={isHovered}
       data-source={isDragSource}
       data-drop={isDropTarget}
-      onMouseDown={onMouseDown}
+      onMouseDown={event => onMouseDown(keyId, event)}
       onClick={event => {
         if (event.detail && wasDrag()) return;
         if (action) onClick?.(keyId);
@@ -66,4 +69,4 @@ export const KeyCell = forwardRef<HTMLButtonElement, KeyCellProps>(function KeyC
       <KeyFace {...face}/>
     </Button>
   );
-});
+}));

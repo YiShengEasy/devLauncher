@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.local/
+*.db*
+*.pem
+*.key
+*.log
+node_modules/
+dist/
+__pycache__/

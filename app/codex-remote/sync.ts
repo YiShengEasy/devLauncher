@@ -1,6 +1,8 @@
-import { monitor, onDirect } from "./transport";
+import { t as tr } from "./locale";
+import { office, officeUrl } from "./office-route";
+import { monitor, onDirect, lastLan } from "./transport";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, issue, Unpaired, type Snapshot } from "./api";
+import { api, issue, threadBatch, Unpaired, type Snapshot } from "./api";
 
 const preference = "codex-remote.notifications";
 const grantKey = "codex-remote.identity";
@@ -8,6 +10,7 @@ const grantKey = "codex-remote.identity";
 // This marker identifies a grant, never its cookie or pairing code. A change
 // reaches other tabs immediately, without waiting for their next SSE refresh.
 export function changeGrant(identity?: string, previous?: string) {
+  if (office) return;
   try {
     const current = localStorage.getItem(grantKey);
     if ((previous && previous !== current) || identity === current) return;
@@ -40,13 +43,14 @@ export async function toggleNotifications() {
     localStorage.removeItem(preference);
     return;
   }
-  if (await Notification.requestPermission() !== "granted") throw Error("请在浏览器设置中允许通知");
+  if (await Notification.requestPermission() !== "granted") throw Error(tr("请在浏览器设置中允许通知", "Allow notifications in browser settings"));
   await navigator.serviceWorker.register("/sw.js");
   localStorage.setItem(preference, "1");
 }
 
 function allThreads(state: Snapshot) {
-  return state.workbuddy && !state.guest ? state.threads.concat(state.workbuddy.threads) : state.threads;
+  const rows = [...state.threads, ...(state.threadPage?.busy ?? [])];
+  return [...new Map(rows.map(row => [row.id, row])).values()];
 }
 
 function notifyChanges(before: Snapshot, after: Snapshot) {
@@ -57,7 +61,7 @@ function notifyChanges(before: Snapshot, after: Snapshot) {
     // Keep project names, message text and command output off the lock screen.
     void navigator.serviceWorker.ready.then(sw => {
       if (notificationsOn() && localStorage.getItem(grantKey) === after.identity) {
-        return sw.showNotification(threadId.startsWith("wb:") ? "WorkBuddy" : "Codex Remote", {
+        return sw.showNotification(tr("远程办公", "Remote Office"), {
           tag: threadId, data: { threadId }, icon: "/icon.svg", body,
         });
       }
@@ -65,12 +69,12 @@ function notifyChanges(before: Snapshot, after: Snapshot) {
   };
   for (const thread of allThreads(after)) {
     if (!last.has(thread.id) || last.get(thread.id) === thread.status) continue;
-    if (thread.status === "failed") show(thread.id, "任务执行失败");
-    if (thread.status === "completed") show(thread.id, "任务已完成");
-    if (thread.status === "waiting") show(thread.id, "有任务等待确认");
+    if (thread.status === "failed") show(thread.id, tr("任务执行失败", "Task failed"));
+    if (thread.status === "completed") show(thread.id, tr("任务已完成", "Task completed"));
+    if (thread.status === "waiting") show(thread.id, tr("有任务等待确认", "Approval needed"));
   }
   for (const prompt of after.requests) {
-    if (!requests.has(prompt.id)) show(prompt.threadId, "有任务等待确认");
+    if (!requests.has(prompt.id)) show(prompt.threadId, tr("有任务等待确认", "Approval needed"));
   }
 }
 
@@ -83,6 +87,13 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
   const [revision, setRevision] = useState(0);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const read = useRef<() => void>(() => {});
+  const selection = useRef("");
+  const [applied, setApplied] = useState("");
+  const selectThreads = useCallback((next: string) => {
+    if (selection.current === next) return;
+    selection.current = next;
+    read.current();
+  }, []);
   const refresh = useCallback(() => read.current(), []);
 
   useEffect(() => {
@@ -94,10 +105,15 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     let poll: number | undefined;
     let source: EventSource | undefined;
     let stopMonitor: (() => void) | undefined;
+    let warmIdentity: string | undefined;
+    try {
+      const hint = !office && lastLan();
+      if (hint && hint === (identity ?? localStorage.getItem(grantKey))) warmIdentity = hint;
+    } catch { /* HTTPS bootstrap */ }
     let failures = 0;
     let lastRead = 0;
     function schedule() {
-      if (closed || pending != null) return;
+      if (closed || pending != null || (document.hidden && !notificationsOn())) return;
       // Deliver the leading change immediately, coalescing subsequent token bursts.
       pending = window.setTimeout(update, Math.max(0, lastRead + 200 - Date.now()));
     }
@@ -121,14 +137,14 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
       onUnpaired();
     }
     function switchGrant(event: StorageEvent) {
-      if (event.key === grantKey && (previous?.identity ?? identity) !== event.newValue) lock();
+      if (!office && event.key === grantKey && (previous?.identity ?? identity) !== event.newValue) lock();
     }
     function subscribe() {
-      if (onDirect()) return;
+      if (onDirect() || office?.purpose === "files") return;
       if (typeof EventSource === "undefined" || (source && source.readyState !== EventSource.CLOSED)) return;
       // A proxy error can permanently close EventSource. A successful GET
       // re-establishes it, also avoiding a reconnect loop on expired cookies.
-      const stream = new EventSource("/api/events");
+      const stream = new EventSource(officeUrl("events"));
       source = stream;
       let connected = false, resuming = false;
       stream.onopen = () => {
@@ -150,16 +166,30 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
     function switchRoute() {
       source?.close();
       source = undefined;
-      if (!closed && navigator.onLine) void update(true);
+      if (!closed && !document.hidden && navigator.onLine) void update(true);
     }
     function offline() {
       disconnect();
       setRefreshing(false);
-      setError("网络已断开，联网后将自动重连");
+      setError(tr("网络已断开，联网后将自动重连", "Offline. Reconnecting when online."));
       poll = window.setTimeout(update, 15000);
     }
     function resume() {
       if (!document.hidden) void update(true);
+    }
+    function visibility() {
+      if (document.hidden) {
+        if (!notificationsOn()) {
+          window.clearTimeout(poll);
+          window.clearTimeout(pending);
+          pending = undefined;
+        }
+        return;
+      }
+      // Some mobile browsers keep a dead EventSource marked OPEN after sleep.
+      source?.close();
+      source = undefined;
+      resume();
     }
     async function update(force = false) {
       window.clearTimeout(pending);
@@ -185,10 +215,11 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         else setRevision(n => n + 1);
       }
       try {
-        const current = await api<Snapshot>("state", undefined, previous?.identity ?? identity, attempt.signal);
+        const selected = selection.current;
+        const current = await api<Snapshot>("state?limit=" + threadBatch + selected, undefined, previous?.identity ?? identity ?? warmIdentity, attempt.signal);
         if (closed || attempt !== loading) return;
         if (!Array.isArray(current?.threads) || !Array.isArray(current.projects) || !Array.isArray(current.requests)) {
-          throw Error("服务响应异常");
+          throw Error(tr("服务响应异常", "Invalid response"));
         }
         failures = 0;
         if ((identity && identity !== current.identity) ||
@@ -197,11 +228,17 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
           return;
         }
         if (!previous && current.identity) changeGrant(current.identity);
-        if (previous) notifyChanges(previous, current);
-        if (!stopMonitor && current.transport && current.identity) {
+        if (!office && previous) notifyChanges(previous, current);
+        if (warmIdentity && (current.identity !== warmIdentity || current.guest || current.transport !== "public")) {
+          stopMonitor?.();
+          stopMonitor = undefined;
+          warmIdentity = undefined;
+        }
+        if (!office && !stopMonitor && current.transport && current.identity) {
           stopMonitor = monitor(current.identity, current.transport, !!current.guest, schedule, switchRoute);
         }
         previous = current;
+        setApplied(selected);
         setState(current);
         setError("");
         subscribe();
@@ -215,8 +252,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         source?.close();
         source = undefined;
         failures++;
-        const reason = error instanceof TypeError || error instanceof DOMException ? "连接中断" : issue(error);
-        setError(reason + "，正在自动重连…");
+        const reason = error instanceof TypeError || error instanceof DOMException ? tr("连接中断", "Disconnected") : issue(error);
+        setError(reason + tr("，正在自动重连…", ". Reconnecting…"));
       } finally {
         if (!closed && attempt === loading) {
           loading = undefined;
@@ -230,13 +267,14 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
         }
       }
     }
+    if (warmIdentity) stopMonitor = monitor(warmIdentity, "public", false, schedule, switchRoute);
     read.current = () => void update(true);
     void update();
     window.addEventListener("offline", offline);
     window.addEventListener("storage", switchGrant);
     window.addEventListener("online", resume);
     window.addEventListener("pageshow", resume);
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       closed = true;
       stopMonitor?.();
@@ -246,8 +284,8 @@ export function useSnapshot(onUnpaired: () => void, identity?: string) {
       window.removeEventListener("storage", switchGrant);
       window.removeEventListener("online", resume);
       window.removeEventListener("pageshow", resume);
-      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [onUnpaired, identity]);
-  return { state, error, refresh, refreshing, revision, refreshEpoch };
+  return { state, error, refresh, refreshing, revision, refreshEpoch, selectThreads, applied };
 }

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { runtimeRefresh } from "./runtimeRefresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,8 +15,8 @@ export type ProjectCommand =
   | { type: "stop" | "restart"; activeRunId: string };
 
 const messages = {
-  prepare_environment: "已提交环境准备", reverify: "已提交复验",
-  stop: "已提交停止", restart: "已提交重启", select_plan: "",
+  prepare_environment: tr("已提交环境准备", "Setup requested"), reverify: tr("已提交复验", "Verification requested"),
+  stop: tr("已提交停止", "Stop requested"), restart: tr("已提交重启", "Restart requested"), select_plan: "",
 };
 
 export function useProjectRuntime(preview: boolean, editing: boolean) {
@@ -80,7 +81,7 @@ export function useProjectRuntime(preview: boolean, editing: boolean) {
       acceptDesktop(structuredClone(PREVIEW_DESKTOP));
       setWorkflows(PREVIEW_WORKFLOWS);
       setStatuses(previewStatuses());
-      setLastChecked("刚刚");
+      setLastChecked(tr("刚刚", "Just now"));
       setLoading(false);
       return;
     }
@@ -125,7 +126,7 @@ export function useProjectRuntime(preview: boolean, editing: boolean) {
       await invoke("operations_" + command.type, { ...args, ...target });
       if (messages[command.type]) setNotice(project?.name + " · " + messages[command.type]);
     } catch (e) {
-      setError((project?.name ?? "项目") + " · " + String(e));
+      setError((project?.name ?? tr("项目", "Projects")) + " · " + String(e));
     } finally {
       // Never attach the old probes to a different plan. Read selection and probes together.
       await refresh(true);

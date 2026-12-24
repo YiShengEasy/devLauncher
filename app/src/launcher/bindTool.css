@@ -1,0 +1,26 @@
+dialog.bind-tool {
+  width: min(500px, 94vw);
+  max-height: calc(100vh - 22px);
+  padding: 14px 18px;
+  border-radius: 14px;
+  font-size: var(--dl-font-size);
+}
+.bind-tool-heading, .bind-tool-footer, .bind-tool-reload {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bind-tool-heading { margin-bottom: 10px; font-size: var(--dl-title); }
+.bind-tool fieldset { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; gap: 12px; }
+.bind-tool-pages { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.bind-tool-pages .dl-select { width: 100%; }
+.bind-tool-keys { display: grid; gap: 5px; }
+.bind-tool-keys > div { display: flex; justify-content: center; gap: 5px; }
+.bind-tool-keys .dl-button { width: calc((100% - 45px) / 10); min-height: 31px; padding: 0; }
+.bind-tool-keys .dl-button:disabled { opacity: .45; text-decoration: line-through; }
+.bind-tool .binding-shortcuts { margin: 0; }
+.bind-tool-footer { border-top: 1px solid var(--dl-border); padding-top: 10px; }
+.bind-tool-footer span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bind-tool-reload [role=alert] { color: var(--dl-danger); overflow-wrap: anywhere; }
+.binding-saved { color: var(--dl-success); padding-top: 8px; }

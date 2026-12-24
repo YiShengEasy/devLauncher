@@ -1,6 +1,6 @@
 import { loadConfig, saveConfig } from "@/api/config";
 import { create } from "zustand";
-import type { KeyboardConfig, Page, KeyId, Action, ThemeConfig } from "@/types/actions";
+import type { KeyboardConfig, Page, KeyId, Action, BindingShortcut, ThemeConfig } from "@/types/actions";
 import { DEFAULT_THEME } from "@/types/actions";
 
 interface KeyboardState {
@@ -8,7 +8,7 @@ interface KeyboardState {
   activePageIndex: number;
   loading: boolean;
   error: string | null;
-  appIcons: Record<string, string>; // exe_path → base64 PNG data URL
+  appIcons: Record<string, string>; // app path → base64 PNG
   favicons: Record<string, string>;
   pluginIcons: Record<string, string>;
   showSettings: boolean;
@@ -24,7 +24,7 @@ interface KeyboardState {
   setError: (error: string | null) => void;
   setAppIcons: (icons: Record<string, string>) => void;
   setPluginIcons: (icons: Record<string, string>) => void;
-  bindKey: (pageIndex: number, keyId: KeyId, action: Action | null) => void;
+  bindKey: (pageIndex: number, keyId: KeyId, action: Action | null, shortcut?: BindingShortcut) => void;
   swapKeys: (pageIndex: number, fromKey: KeyId, toKey: KeyId) => void;
   addPage: (name: string) => void;
   renamePage: (index: number, name: string) => void;
@@ -62,17 +62,23 @@ export const useKeyboardStore = create<KeyboardState>((set, get) => ({
   setActivePageIndex: (index) => set({ activePageIndex: index }),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
-  setAppIcons: (icons) => set({ appIcons: icons }),
+  setAppIcons: (icons) => set(state => ({ appIcons: { ...state.appIcons, ...icons } })),
   setPluginIcons: (icons) => set({ pluginIcons: icons }),
   setFavicons: (icons) => set((state) => ({ favicons: { ...state.favicons, ...icons } })),
   setShowSettings: (show) => set({ showSettings: show }),
 
-  bindKey: (pageIndex, keyId, action) =>
+  bindKey: (pageIndex, keyId, action, shortcut) =>
     set((state) => {
       if (!state.config) return state;
       const pages = [...state.config.pages];
       const page = { ...pages[pageIndex] };
-      page.keys = { ...page.keys, [keyId]: { action } };
+      page.keys = { ...page.keys };
+      if (action) {
+        const pref = shortcut ?? page.keys[keyId]?.shortcut;
+        page.keys[keyId] = pref ? { action, shortcut: pref } : { action };
+      } else {
+        delete page.keys[keyId];
+      }
       pages[pageIndex] = page;
       return { config: { ...state.config, pages } };
     }),

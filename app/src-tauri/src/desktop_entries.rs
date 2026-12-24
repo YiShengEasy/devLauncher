@@ -1,28 +1,33 @@
 //! Startup visibility belongs to the device, independently of synced key bindings.
-use crate::{entries, island};
+use crate::island;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DesktopEntries {
     island: bool,
-    pet_on_startup: bool,
+}
+
+impl Default for DesktopEntries {
+    fn default() -> Self {
+        Self {
+            island: cfg!(target_os = "windows"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DesktopEntry {
     Island,
-    PetOnStartup,
 }
 
 impl DesktopEntry {
     fn show(self, app: &AppHandle, enabled: bool) -> Result<(), String> {
         match self {
             Self::Island => island::set_visible(app, enabled),
-            Self::PetOnStartup => entries::set_pet_visible(app, enabled),
         }
     }
 }
@@ -59,18 +64,14 @@ pub fn restore(app: &AppHandle) {
             return;
         }
     };
-    if cfg!(target_os = "macos") && settings.island {
-        if let Err(error) = island::set_visible(app, true) {
-            eprintln!("failed to restore island: {error}");
-        }
-    }
-    if settings.pet_on_startup {
+    if cfg!(any(target_os = "macos", target_os = "windows")) && settings.island {
         let app = app.clone();
         let open = move || {
-            if let Err(error) = entries::set_pet_visible(&app, true) {
-                eprintln!("failed to restore pet: {error}");
+            if let Err(error) = island::set_visible(&app, true) {
+                eprintln!("failed to restore island: {error}");
             }
         };
+        // WebView2 creation must not block the Windows event loop.
         #[cfg(target_os = "windows")]
         tauri::async_runtime::spawn_blocking(open);
         #[cfg(not(target_os = "windows"))]
@@ -98,10 +99,8 @@ pub async fn set_desktop_entry(
         let mut settings = read(&path)?;
         let (label, flag) = match entry {
             DesktopEntry::Island => ("island", &mut settings.island),
-            DesktopEntry::PetOnStartup => ("pet", &mut settings.pet_on_startup),
         };
         *flag = enabled;
-        // A pet temporarily opened with its shortcut may differ from its startup preference.
         let was_visible = app
             .get_webview_window(label)
             .is_some_and(|w| w.is_visible().unwrap_or(false));
@@ -123,32 +122,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn optional_entries_do_not_create_windows_by_default() {
+    fn windows_enables_the_island_on_first_launch_without_precreating_windows() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = read(&dir.path().join("missing.json")).unwrap();
-        assert!(!prefs.pet_on_startup && !prefs.island);
+        assert_eq!(prefs.island, cfg!(target_os = "windows"));
+        let legacy: DesktopEntries = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(legacy.island, prefs.island);
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let windows = config["app"]["windows"].as_array().unwrap();
-        let pet = windows.iter().find(|w| w["label"] == "pet").unwrap();
-        assert_eq!(pet["create"], false);
         assert!(!windows.iter().any(|w| w["label"] == "island"));
     }
 
     #[test]
-    fn startup_choices_are_independent_and_persist_locally() {
+    fn explicitly_disabled_island_stays_off_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop-entries.json");
+        std::fs::write(&path, r#"{"island":false}"#).unwrap();
+        let settings = read(&path).unwrap();
+        assert!(!settings.island);
+        save(&path, settings).unwrap();
+        assert_eq!(read(&path).unwrap(), settings);
+    }
+
+    #[test]
+    fn island_preference_persists_locally() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings/desktop-entries.json");
-        let mut settings: DesktopEntries = serde_json::from_str(r#"{"island":true}"#).unwrap();
-        assert!(settings.island && !settings.pet_on_startup);
+        let settings: DesktopEntries = serde_json::from_str(r#"{"island":true}"#).unwrap();
+        assert!(settings.island);
         save(&path, settings).unwrap();
         assert_eq!(read(&path).unwrap(), settings);
-        settings.pet_on_startup = true;
-        save(&path, settings).unwrap();
-        assert_eq!(read(&path).unwrap(), settings);
-        assert_eq!(
-            serde_json::to_value(settings).unwrap()["petOnStartup"],
-            true
-        );
     }
 }

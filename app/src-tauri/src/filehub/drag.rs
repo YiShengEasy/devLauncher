@@ -51,7 +51,8 @@ mod macos {
     use objc2_foundation::{
         NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
     };
-    use std::cell::OnceCell;
+    use std::cell::{Cell, OnceCell};
+    use tauri::Emitter;
 
     define_class!(
         #[unsafe(super = NSObject)]
@@ -71,17 +72,35 @@ mod macos {
                 // A transfer must never move or trash the indexed original.
                 NSDragOperation::Copy
             }
+
+            #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+            fn ended(
+                &self,
+                _session: &NSDraggingSession,
+                _point: NSPoint,
+                _operation: NSDragOperation,
+            ) {
+                if let Some(window) = OUTGOING_ISLAND.take() {
+                    let _ = window.emit_to("island", "island-drag-out", false);
+                }
+            }
         }
     );
 
     thread_local! {
         // AppKit can ask the source for the operation after the command returns.
         static SOURCE: OnceCell<Retained<FileSource>> = const { OnceCell::new() };
+        static OUTGOING_ISLAND: Cell<Option<tauri::WebviewWindow>> = const { Cell::new(None) };
     }
 
-    fn drag_event(win: &NSWindow) -> Option<Retained<NSEvent>> {
+    fn drag_event(win: &NSWindow, island: bool) -> Option<Retained<NSEvent>> {
         if NSEvent::pressedMouseButtons() & 1 == 0 {
             return None;
+        }
+        if island {
+            if let Some(event) = crate::island::take_drag_event(win) {
+                return Some(event);
+            }
         }
         let current = win.currentEvent();
         if let Some(event) = &current {
@@ -113,7 +132,8 @@ mod macos {
         // Tauri owns this NSWindow. Borrow it only for this main-thread callback.
         let win = unsafe { handle.cast::<NSWindow>().as_ref() }.ok_or("找不到文件窗口")?;
         let view = win.contentView().ok_or("找不到文件视图")?;
-        let event = drag_event(win).ok_or("请按住文件拖动")?;
+        let island = window.label() == "island";
+        let event = drag_event(win, island).ok_or("请按住文件拖动")?;
         let point = view.convertPoint_fromView(event.locationInWindow(), None);
         let workspace = NSWorkspace::sharedWorkspace();
         let mut items = Vec::with_capacity(paths.len());
@@ -141,6 +161,12 @@ mod macos {
                 // FileSource has no ivars and inherits NSObject's default initializer.
                 unsafe { msg_send![FileSource::alloc(mtm), init] }
             });
+            if island {
+                // Wry reports our own session as a file entering the island.
+                // Suppress only this session, including a drop back on its source.
+                OUTGOING_ISLAND.set(Some(window.clone()));
+                let _ = window.emit_to("island", "island-drag-out", true);
+            }
             view.beginDraggingSessionWithItems_event_source(
                 &NSArray::from_retained_slice(&items),
                 &event,

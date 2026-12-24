@@ -1,0 +1,72 @@
+.island-favorites .ishelf-bar > svg { color: var(--dl-warning); fill: currentColor; }
+.island-favorites .ishelf-bar small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.island-favorites .ishelf-bar button:is(:hover,[data-pointed]) { background: var(--dl-control-hover); }
+.ip-empty { height: 128px; display: grid; place-items: center; color: var(--dl-muted); white-space: normal; }
+.ip-list {
+  padding: 10px 0;
+}
+.ip-list article { flex-grow: 1; }
+.ip-list article {
+  height: 122px;
+  padding: 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dl-panel) 50%, var(--dl-surface));
+  box-shadow: inset 0 0 0 1px var(--dl-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  --state-color: var(--dl-muted);
+}
+.ip-list article:is(:hover,:focus-within,:has([data-pointed])) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--dl-focus) 52%, transparent);
+}
+.ip-list article[data-state=running] { --state-color: var(--dl-success); }
+.ip-list article[data-state=starting] { --state-color: var(--dl-focus); }
+.ip-list article[data-state=waiting] { --state-color: var(--dl-warning); }
+.ip-list article[data-state=failed] { --state-color: var(--dl-danger); }
+.ip-list .ip-name {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 9px;
+  height: 51px;
+  min-width: 0;
+  color: var(--dl-text);
+}
+.ip-name > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  border-radius: 10px;
+  background: linear-gradient(140deg, #68baff, #2560d6);
+  color: white;
+}
+.ip-name > span:is([data-color=green],[data-color=teal]) { background: linear-gradient(140deg,#30d7ba,#008071); }
+.ip-name > span:is([data-color=orange],[data-color=amber],[data-color=yellow]) { background: linear-gradient(140deg,#ffc947,#e06813); }
+.ip-name > span[data-color=violet] { background: linear-gradient(140deg,#ae9eff,#6542c3); }
+.ip-name > span[data-color=rose] { background: linear-gradient(140deg,#ff86a9,#d42358); }
+.ip-name > span[data-color=cyan] { background: linear-gradient(140deg,#27daee,#0085aa); }
+.ip-name div { min-width: 0; }
+.ip-name :is(strong,small) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ip-name strong { font-size: var(--dl-font-size); line-height: 20px; }
+.ip-name small { margin-top: 3px; }
+.ip-list footer { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+.ip-list footer small { color: var(--state-color); overflow: hidden; text-overflow: ellipsis; }
+.ip-list footer small::before {
+  content: ""; display: inline-block; background: currentColor;
+  width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; vertical-align: 1px;
+}
+.ip-list .ip-run {
+  --action-color: var(--dl-focus);
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  border-radius: 8px; height: 29px; padding-inline: 10px;
+  color: var(--action-color); font-size: var(--dl-font-size-sm);
+  background: color-mix(in srgb,var(--action-color) 13%,transparent);
+}
+.ip-list .ip-run[data-stop=true] { --action-color: var(--dl-danger); }
+.ip-list .ip-run:is(:hover,[data-pointed],:focus-visible):enabled {
+  background: color-mix(in srgb,var(--action-color) 24%,transparent);
+}

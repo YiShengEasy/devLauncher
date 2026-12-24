@@ -1,0 +1,135 @@
+server {
+    listen 80 default_server;
+    server_name _;
+    access_log off;
+    location ^~ /.well-known/acme-challenge/ { root /acme; }
+    location / { return 404; }
+}
+# domain-default-begin
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+# domain-default-end
+limit_req_zone $binary_remote_addr zone=dlconnect:1m rate=15r/s;
+limit_conn_zone $binary_remote_addr zone=dlconnect_conn:1m;
+server {
+    listen 443 ssl;
+    server_name ${CONNECT_HOST};
+    ssl_certificate /tls/fullchain.pem;
+    ssl_certificate_key /tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /dev/stderr crit;
+    client_max_body_size 64k;
+    client_body_buffer_size 64k;
+    client_body_timeout 8s;
+    limit_req zone=dlconnect burst=48 nodelay;
+    limit_conn dlconnect_conn 12;
+    limit_req_status 429;
+    add_header Strict-Transport-Security "max-age=86400" always;
+    location / {
+        if ($host != ${CONNECT_HOST}) { return 403; }
+        if ($ssl_server_name != ${CONNECT_HOST}) { return 403; }
+        proxy_set_header Host ${CONNECT_HOST};
+        proxy_set_header Connection "";
+        proxy_http_version 1.1;
+        proxy_read_timeout 12s;
+        proxy_pass http://connect:17863;
+    }
+}
+# BEGIN devlauncher-remote
+limit_req_zone $binary_remote_addr zone=dlremote:1m rate=25r/s;
+limit_conn_zone $binary_remote_addr zone=dlremote_conn:1m;
+map $uri $dlremote_upgrade {
+    default "";
+    /v1/portal $http_upgrade;
+    /v2/portal $http_upgrade;
+    "~^/s/[A-Za-z0-9_-]{22}/desktop/ws$" $http_upgrade;
+    /v1/direct-check $http_upgrade;
+    /desktop/ws $http_upgrade;
+}
+map $dlremote_upgrade $dlremote_connection {
+    default upgrade;
+    "" "";
+}
+map $uri $dlremote_cache {
+    default "no-store";
+    ~^/assets/ "private, max-age=31536000, immutable";
+}
+map $uri $dlremote_xfo {
+    default DENY;
+    /desktop/index.html SAMEORIGIN;
+    /desktop/ SAMEORIGIN;
+}
+map $dlremote_xfo $dlremote_csp {
+    default "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self' blob:; connect-src 'self'; worker-src 'self'; frame-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+    SAMEORIGIN "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' wss://${REMOTE_HOST}; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+}
+server {
+    listen 443 ssl;
+    server_name ${REMOTE_HOST};
+    ssl_certificate /tls/fullchain.pem;
+    ssl_certificate_key /tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /dev/stderr crit;
+    if ($host != ${REMOTE_HOST}) { return 403; }
+    if ($ssl_server_name != ${REMOTE_HOST}) { return 403; }
+    client_max_body_size 704k;
+    client_body_timeout 30s;
+    limit_req zone=dlremote burst=64 nodelay;
+    limit_conn dlremote_conn 40;
+    limit_req_status 429;
+    limit_conn_status 429;
+    add_header Strict-Transport-Security "max-age=86400" always;
+    proxy_set_header Host ${REMOTE_HOST};
+    # Replace any browser-supplied value at the TLS edge.
+    proxy_set_header X-DL-Observed-IP $remote_addr;
+    proxy_set_header Upgrade $dlremote_upgrade;
+    proxy_set_header Connection $dlremote_connection;
+    proxy_http_version 1.1;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+    proxy_connect_timeout 3s;
+    proxy_next_upstream off;
+    proxy_redirect off;
+    proxy_buffering off;
+    proxy_request_buffering off;
+    location ~ ^/api/sync/(status|snapshots|snapshots/latest)$ {
+        client_max_body_size 2m;
+        proxy_pass http://sync-api:8787;
+    }
+    location ~ ^/api/sync/ { return 404; }
+    location = /.well-known/devlauncher.json {
+        default_type application/json;
+        add_header Cache-Control "no-store";
+        return 200 '{"version":1,"remote":"https://${REMOTE_HOST}","connect":"https://${CONNECT_HOST}","turnHost":"${TURN_HOST}","publicIP":"${PUBLIC_IP}"}';
+    }
+    location = /v1/direct-check {
+        proxy_pass http://direct-check:17868;
+    }
+    location ~ "^/v1/direct-check/[0-9a-f]{32}/DirectCheck[.]apk$" {
+        proxy_pass http://direct-check:17868;
+    }
+    location ~ "^/(s/[A-Za-z0-9_-]{22}/)?api/send$" {
+        client_max_body_size 12m;
+        proxy_pass http://connect:17863;
+    }
+    location ~ "^/(api/|desktop/ws$|v1/portal$|v2/(portal|handoff)$|s/[A-Za-z0-9_-]{22}/(api/|desktop/ws$)|healthz$)" {
+        proxy_pass http://connect:17863;
+    }
+    location / {
+        proxy_pass http://web:80;
+        gzip_min_length 512;
+        gzip_types text/css text/javascript image/svg+xml application/manifest+json;
+        gzip_vary on;
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header Content-Security-Policy $dlremote_csp always;
+        add_header X-Frame-Options $dlremote_xfo always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+        add_header Cache-Control $dlremote_cache always;
+    }
+}
+# END devlauncher-remote

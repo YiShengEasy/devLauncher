@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -102,10 +103,10 @@ export function RecordingControl({ sample, stop, failed }: ReturnType<typeof use
 
   if (!sample) return null;
   const saving = sample.phase === "stopping";
-  const title = saving ? "正在保存录屏" : failed ? "停止失败，点击重试" : "停止录屏并保存";
+  const title = saving ? tr("正在保存录屏", "Saving recording") : failed ? tr("停止失败，点击重试", "Stop failed. Click to retry") : tr("停止录屏并保存", "Stop and save recording");
   return <Button variant="plain" className="island-recording-stop" title={title} aria-label={title}
     disabled={saving} onClick={stop}>
     {!saving && <Square size={10} fill="currentColor" aria-hidden />}
-    {saving ? "保存中" : failed ? "停止失败" : sample.phase === "starting" ? "准备中" : recordingTime(sample)}
+    {saving ? tr("保存中", "Saving") : failed ? tr("停止失败", "Stop failed") : sample.phase === "starting" ? tr("准备中", "Preparing") : recordingTime(sample)}
   </Button>;
 }

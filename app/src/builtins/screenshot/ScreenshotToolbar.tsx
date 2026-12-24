@@ -1,8 +1,9 @@
+import { t as trUi } from "../../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import {
   Check, Circle, CircleDot, Copy, Download, Grid2X2, GripVertical, Maximize, MessageSquarePlus,
-  Move, MoveUpRight, NotebookPen, Pencil, Pin, Redo2, Scan, ScanText, Square, Trash2, Type, Undo2, X,
+  Inbox, Move, MoveUpRight, NotebookPen, Pencil, Pin, Redo2, Scan, ScanText, Square, Trash2, Type, Undo2, X,
 } from "lucide-react";
 import type { Tool } from "./captureActions";
 import { clamp, placeFloatingPanel, type Pt, type Rect } from "./geometry";
@@ -10,15 +11,15 @@ import { clamp, placeFloatingPanel, type Pt, type Rect } from "./geometry";
 const modifier = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const colors = ["#ff3b30", "#ffcc00", "#34c759", "#007aff"];
 const tools = [
-  ["move", Move, "选择和移动标注 (V)"],
-  ["marker", CircleDot, "编号和说明 (N)"],
-  ["boxCallout", MessageSquarePlus, "框选并编号 (B)"],
-  ["rect", Square, "矩形 (R) · 按住 Shift 画正方形"],
-  ["ellipse", Circle, "椭圆 (E) · 按住 Shift 画圆"],
-  ["arrow", MoveUpRight, "箭头 (A) · 按住 Shift 锁定方向"],
-  ["pencil", Pencil, "画笔 (P)"],
-  ["text", Type, "文字 (T)"],
-  ["mosaic", Grid2X2, "马赛克 (M)"],
+  ["move", Move, trUi("选择和移动标注 (V)", "Select and move (V)")],
+  ["marker", CircleDot, trUi("编号和说明 (N)", "Number and note (N)")],
+  ["boxCallout", MessageSquarePlus, trUi("框选并编号 (B)", "Box and number (B)")],
+  ["rect", Square, trUi("矩形 (R) · 按住 Shift 画正方形", "Rectangle (R) · Shift for square")],
+  ["ellipse", Circle, trUi("椭圆 (E) · 按住 Shift 画圆", "Ellipse (E) · Shift for circle")],
+  ["arrow", MoveUpRight, trUi("箭头 (A) · 按住 Shift 锁定方向", "Arrow (A) · Shift to snap")],
+  ["pencil", Pencil, trUi("画笔 (P)", "Pen (P)")],
+  ["text", Type, trUi("文字 (T)", "Text (T)")],
+  ["mosaic", Grid2X2, trUi("马赛克 (M)", "Pixelate (M)")],
 ] as const;
 
 interface ToolbarProps {
@@ -44,6 +45,7 @@ interface ToolbarProps {
   onCopy: () => void;
   onOcr: () => void;
   onSave: () => void;
+  onStage: () => void;
   onPin: () => void;
   onCancel: () => void;
   onConfirm: () => void;
@@ -57,7 +59,7 @@ export function ScreenshotToolbar(props: ToolbarProps) {
   const drag = useRef<Pt | null>(null);
   const [manual, setManual] = useState<Pt | null>(null);
   const [position, setPosition] = useState<Pt>({ x: 8, y: 8 });
-  const confirm = workflow ? "完成" : editing ? "保存到报告" : "复制并退出";
+  const confirm = workflow ? trUi("完成", "Done") : editing ? trUi("保存到报告", "Save to report") : trUi("复制并退出", "Copy and exit");
   const nextWidth = lineWidth < 4 ? 4 : lineWidth < 6 ? 6 : 2;
 
   useLayoutEffect(() => {
@@ -84,14 +86,14 @@ export function ScreenshotToolbar(props: ToolbarProps) {
   }, [selection, manual, editing]);
 
   return (
-    <div ref={panel} className="shot-toolbar" role="toolbar" aria-label="截图标注"
+    <div ref={panel} className="shot-toolbar" role="toolbar" aria-label={trUi("截图标注", "Annotate")}
       aria-busy={busy} inert={busy || props.ocrActive}
       style={{ top: position.y, left: position.x, visibility: props.ocrActive ? "hidden" : undefined }}
       onClick={event => {
         // Keep Enter mapped to the editor after a pointer click. Tab navigation still focuses buttons.
         if (event.detail > 0) (event.target as HTMLElement).closest("button")?.blur();
       }}>
-      <Button variant="plain" className="shot-grip" title="拖动工具栏，双击归位" onDoubleClick={() => setManual(null)}
+      <Button variant="plain" className="shot-grip" title={trUi("拖动工具栏，双击归位", "Drag toolbar, double-click to reset")} onDoubleClick={() => setManual(null)}
         onPointerDown={e => {
           if (!e.isPrimary || e.button !== 0) return;
           drag.current = { x: e.clientX - position.x, y: e.clientY - position.y };
@@ -108,8 +110,8 @@ export function ScreenshotToolbar(props: ToolbarProps) {
       <div className="shot-rows">
         <div className="shot-row">
           {!editing && <div className="shot-group">
-            <Button variant="ghost" density="compact" title="重新框选，保留原图标注 (D)" onClick={props.onReselect}><Scan />重选</Button>
-            <Button variant="ghost" density="compact" title="选择全屏 (F)" onClick={props.onSelectFullScreen}><Maximize /></Button>
+            <Button variant="ghost" density="compact" title={trUi("重新框选，保留原图标注 (D)", "Reselect and keep annotations (D)")} onClick={props.onReselect}><Scan />{trUi("重选", "Reselect")}</Button>
+            <Button variant="ghost" density="compact" title={trUi("选择全屏 (F)", "Full screen (F)")} onClick={props.onSelectFullScreen}><Maximize /></Button>
           </div>}
           <div className="shot-group">
             {tools.map(([tool, Icon, title]) => (
@@ -122,27 +124,28 @@ export function ScreenshotToolbar(props: ToolbarProps) {
               <Button variant="ghost" density="compact" key={color} title={color} className="shot-color" aria-pressed={activeColor === color}
                 onClick={() => props.onColor(color)}><span style={{ background: color }} /></Button>
             ))}
-            <Button variant="ghost" density="compact" title={`线宽 ${Number(lineWidth.toFixed(2))} · 点击切换到 ${nextWidth}`} onClick={() => props.onWidth(nextWidth)}>
+            <Button variant="ghost" density="compact" title={trUi(`线宽 ${Number(lineWidth.toFixed(2))} · 点击切换到 ${nextWidth}`, `Width ${Number(lineWidth.toFixed(2))} · Switch to ${nextWidth}`)} onClick={() => props.onWidth(nextWidth)}>
               <span className="shot-stroke" style={{ height: lineWidth }} />
             </Button>
           </div>
         </div>
         <div className="shot-row">
           <div className="shot-group">
-            <Button variant="ghost" density="compact" title={`撤销标注 (${modifier}Z)`} disabled={!props.canUndo} onClick={props.onUndo}><Undo2 /></Button>
-            <Button variant="ghost" density="compact" title={`重做标注 (${modifier}Shift+Z)`} disabled={!props.canRedo} onClick={props.onRedo}><Redo2 /></Button>
-            <Button variant="ghost" density="compact" title="删除所选标注 (Delete)" disabled={!props.selected} onClick={props.onDelete}><Trash2 /></Button>
+            <Button variant="ghost" density="compact" title={trUi(`撤销标注 (${modifier}Z)`, `Undo (${modifier}Z)`)} disabled={!props.canUndo} onClick={props.onUndo}><Undo2 /></Button>
+            <Button variant="ghost" density="compact" title={trUi(`重做标注 (${modifier}Shift+Z)`, `Redo (${modifier}Shift+Z)`)} disabled={!props.canRedo} onClick={props.onRedo}><Redo2 /></Button>
+            <Button variant="ghost" density="compact" title={trUi("删除所选标注 (Delete)", "Remove annotation (Delete)")} disabled={!props.selected} onClick={props.onDelete}><Trash2 /></Button>
           </div>
           <div className="shot-group">
-            <Button variant="ghost" density="compact" title={ocrBusy ? "正在识别截图文字" : "识别截图文字"} disabled={ocrBusy} onClick={props.onOcr}><ScanText /></Button>
-            <Button variant="ghost" density="compact" title="钉住到屏幕" onClick={props.onPinScreenshot}><Pin /></Button>
-            {!workflow && !editing && <Button variant="ghost" density="compact" title="存入截图问题报告" onClick={props.onPin}><NotebookPen /></Button>}
-            <Button variant="ghost" density="compact" title={`保存 PNG${workflow ? "并完成工作流" : "并继续编辑"} (${modifier}S)`} onClick={props.onSave}><Download /></Button>
-            <Button variant="ghost" density="compact" title={`复制并继续编辑 (${modifier}C)`} onClick={props.onCopy}><Copy /></Button>
+            <Button variant="ghost" density="compact" title={ocrBusy ? trUi("正在识别截图文字", "Reading text") : trUi("识别截图文字", "Extract text")} disabled={ocrBusy} onClick={props.onOcr}><ScanText /></Button>
+            <Button variant="ghost" density="compact" title={trUi("钉住到屏幕", "Pin to screen")} onClick={props.onPinScreenshot}><Pin /></Button>
+            {!workflow && !editing && <Button variant="ghost" density="compact" title={trUi("存入截图问题报告", "Save to report")} onClick={props.onPin}><NotebookPen /></Button>}
+            {!workflow && <Button variant="ghost" density="compact" className="shot-stage" title={trUi(`放入文件库暂存区 (${modifier}J)`, `Stage in File Library (${modifier}J)`)} onClick={props.onStage}><Inbox />{trUi("暂存", "Stage")}</Button>}
+            <Button variant="ghost" density="compact" title={trUi(`保存 PNG${workflow ? "并完成工作流" : "并继续编辑"} (${modifier}S)`, `Save PNG and ${workflow ? "finish" : "keep editing"} (${modifier}S)`)} onClick={props.onSave}><Download /></Button>
+            <Button variant="ghost" density="compact" title={trUi(`复制并继续编辑 (${modifier}C)`, `Copy and keep editing (${modifier}C)`)} onClick={props.onCopy}><Copy /></Button>
           </div>
           <div className="shot-group">
-            <Button variant="ghost" density="compact" title="取消截图" onClick={props.onCancel}><X /></Button>
-            <Button variant="primary" density="compact" className="shot-confirm" title={`${workflow ? "完成工作流截图" : confirm} (Enter)`} onClick={props.onConfirm}>
+            <Button variant="ghost" density="compact" title={trUi("取消截图", "Cancel capture")} onClick={props.onCancel}><X /></Button>
+            <Button variant="primary" density="compact" className="shot-confirm" title={trUi(`${workflow ? "完成工作流截图" : confirm} (Enter)`, `${workflow ? "Finish workflow" : confirm} (Enter)`)} onClick={props.onConfirm}>
               <Check />{confirm}
             </Button>
           </div>

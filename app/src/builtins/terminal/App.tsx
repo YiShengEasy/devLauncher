@@ -1,3 +1,4 @@
+import { t as trUi } from "../../i18n";
 import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -7,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { MacWindowControls } from "@/components/MacWindowControls";
 import { animatePanelEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
+import { useKeyboardStore } from "@/store/useKeyboardStore";
 import { useReducedMotion } from "@/motion/useReducedMotion";
 import "@xterm/xterm/css/xterm.css";
 
@@ -18,6 +20,7 @@ export function TerminalApp() {
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
+  const light = useKeyboardStore(state => state.theme.keyboardSkin === "silver");
 
   useGsapContext(rootRef, () => {
     if (!rootRef.current) return;
@@ -119,21 +122,21 @@ export function TerminalApp() {
           alignItems: "center",
           justifyContent: "space-between",
           padding: "6px 12px",
-          background: "rgba(255,255,255,0.04)",
-          borderBottom: "1px solid rgba(255,255,255,0.07)",
+          background: "var(--dl-panel)",
+          borderBottom: "1px solid var(--dl-border)",
           flexShrink: 0,
           userSelect: "none",
         }}
         data-tauri-drag-region
       >
-        <span style={{ fontSize: 12, color: "#888", fontFamily: "var(--dl-font)" }}>
-          终端
+        <span style={{ fontSize: 12, color: "var(--dl-muted)", fontFamily: "var(--dl-font)" }}>
+          {trUi("终端", "Terminal")}
         </span>
         <MacWindowControls
           onClose={() => getCurrentWindow().hide().catch(() => {})}
           onMinimize={() => getCurrentWindow().minimize().catch(() => getCurrentWindow().hide().catch(() => {}))}
-          closeTitle="关闭终端 (Esc / Ctrl+W)"
-          minimizeTitle="最小化终端"
+          closeTitle={trUi("关闭终端 (Esc / Ctrl+W)", "Close terminal (Esc / Ctrl+W)")}
+          minimizeTitle={trUi("最小化终端", "Minimize terminal")}
         />
       </div>
 
@@ -144,7 +147,8 @@ export function TerminalApp() {
           flex: 1,
           padding: "4px 8px",
           overflow: "hidden",
-          // xterm.js manages its own scroll
+          // Keep the ANSI palette readable without restarting an active console on theme changes.
+          background: light ? "#17191e" : undefined,
         }}
       />
     </div>

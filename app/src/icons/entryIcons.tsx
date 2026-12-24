@@ -38,14 +38,3 @@ export function KeyboardIcon(props: IconProps) {
     </IconBase>
   );
 }
-
-export function PixelPetIcon(props: IconProps) {
-  return (
-    <IconBase {...withIconColor(props, iconColors.pet)}>
-      <path d="M7 9V6h3v2h4V6h3v3h2v7h-2v2H7v-2H5V9h2Z" />
-      <path d="M9 12h.1M15 12h.1" />
-      <path d="M10 16h4" opacity={0.75} />
-      <path d="M5 10H3M21 10h-2" opacity={0.55} />
-    </IconBase>
-  );
-}

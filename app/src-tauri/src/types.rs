@@ -347,6 +347,64 @@ pub struct WorkflowDefinition {
 pub struct Page {
     pub name: String,
     pub keys: HashMap<String, Action>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shortcuts: HashMap<String, BindingShortcut>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct BindingShortcut {
+    pub scope: ShortcutScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modifier: Option<ShortcutModifier>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutScope {
+    Keyboard,
+    Global,
+    App,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShortcutModifier {
+    Ctrl,
+    CmdOption,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum IconSkin {
+    Classic,
+    #[default]
+    #[serde(other)]
+    Minimal,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyboardSkin {
+    Silver,
+    Graphite,
+    #[default]
+    #[serde(other)]
+    Original,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyboardScene {
+    Auto,
+    Ink,
+    Town,
+    Cat,
+    Orbit,
+    #[default]
+    #[serde(other)]
+    Off,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -364,6 +422,20 @@ pub struct ThemeConfig {
     pub key_bg_opacity: f64,
     #[serde(default = "default_show_key_labels")]
     pub show_key_labels: bool,
+    #[serde(default)]
+    pub icon_skin: IconSkin,
+    #[serde(default)]
+    pub keyboard_skin: KeyboardSkin,
+    #[serde(default)]
+    pub keyboard_scene: KeyboardScene,
+    #[serde(default = "default_scene_opacity")]
+    pub scene_opacity: u8,
+    #[serde(default = "default_scene_speed")]
+    pub scene_speed: u8,
+    #[serde(default = "default_scene_interaction")]
+    pub scene_interaction: bool,
+    #[serde(default = "default_keycap_opacity")]
+    pub keycap_opacity: u8,
     #[serde(default = "default_keyboard_scale")]
     pub keyboard_scale: u16,
 }
@@ -383,6 +455,18 @@ fn default_border_color() -> String {
 fn default_key_bg_opacity() -> f64 {
     0.04
 }
+fn default_keycap_opacity() -> u8 {
+    88
+}
+fn default_scene_opacity() -> u8 {
+    65
+}
+fn default_scene_speed() -> u8 {
+    100
+}
+fn default_scene_interaction() -> bool {
+    true
+}
 fn default_keyboard_scale() -> u16 {
     100
 }
@@ -399,29 +483,16 @@ impl Default for ThemeConfig {
             border_color: default_border_color(),
             key_bg_opacity: default_key_bg_opacity(),
             show_key_labels: default_show_key_labels(),
+            icon_skin: IconSkin::default(),
+            keyboard_skin: KeyboardSkin::default(),
+            keyboard_scene: KeyboardScene::default(),
+            scene_opacity: default_scene_opacity(),
+            scene_speed: default_scene_speed(),
+            scene_interaction: default_scene_interaction(),
+            keycap_opacity: default_keycap_opacity(),
             keyboard_scale: default_keyboard_scale(),
         }
     }
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct PetCodexConfig {
-    #[serde(default)]
-    pub enabled: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub struct PetMenuConfig {
-    #[serde(default, rename = "customActions")]
-    pub custom_actions: Vec<Option<Action>>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub struct PetConfig {
-    #[serde(default)]
-    pub codex: PetCodexConfig,
-    #[serde(default)]
-    pub menu: PetMenuConfig,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -438,12 +509,6 @@ pub struct WidgetConfig {
     pub shortcuts: Vec<WidgetShortcut>,
 }
 
-impl Default for PetCodexConfig {
-    fn default() -> Self {
-        Self { enabled: false }
-    }
-}
-
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct KeyboardConfig {
     #[serde(default = "default_true", rename = "macCtrlShortcuts")]
@@ -457,8 +522,6 @@ pub struct KeyboardConfig {
     pub workflows: Vec<WorkflowDefinition>,
     #[serde(default)]
     pub theme: ThemeConfig,
-    #[serde(default)]
-    pub pet: PetConfig,
     #[serde(default)]
     pub widget: WidgetConfig,
 }
@@ -502,7 +565,52 @@ impl ClipboardEntry {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, KeyboardConfig};
+    use super::{Action, IconSkin, KeyboardConfig, KeyboardSkin, ThemeConfig};
+
+    #[test]
+    fn keyboard_scene_round_trip_and_safe_default() {
+        for yaml in ["{}", "keyboardScene: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.keyboard_scene, super::KeyboardScene::Off);
+            assert_eq!(theme.scene_opacity, 65);
+            assert_eq!(theme.scene_speed, 100);
+            assert!(theme.scene_interaction);
+        }
+        for name in ["auto", "ink", "town", "cat", "orbit", "off"] {
+            let yaml = format!("keyboardScene: {name}\nsceneOpacity: 50\nsceneSpeed: 75\nsceneInteraction: false");
+            let theme: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            let saved = serde_json::to_value(theme).unwrap();
+            assert_eq!(saved["keyboardScene"], name);
+            assert_eq!(saved["sceneOpacity"], 50);
+            assert_eq!(saved["sceneSpeed"], 75);
+            assert_eq!(saved["sceneInteraction"], false);
+        }
+    }
+
+    #[test]
+    fn keyboard_skin_preserves_legacy_defaults_and_round_trips_keycap_settings() {
+        for yaml in ["{}", "keyboardSkin: unknown"] {
+            let theme: ThemeConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(theme.keyboard_skin, KeyboardSkin::Original);
+            assert_eq!(theme.keycap_opacity, 88);
+        }
+        for (name, skin) in [
+            ("original", KeyboardSkin::Original),
+            ("silver", KeyboardSkin::Silver),
+            ("graphite", KeyboardSkin::Graphite),
+        ] {
+            let yaml = format!(
+                "keyboardSkin: {name}\nkeycapOpacity: 79\niconSkin: classic\nbgOpacity: 0.7"
+            );
+            let theme: ThemeConfig = serde_yaml::from_str(&yaml).unwrap();
+            let saved = serde_yaml::to_string(&theme).unwrap();
+            let restored: ThemeConfig = serde_yaml::from_str(&saved).unwrap();
+            assert_eq!(restored.keyboard_skin, skin);
+            assert_eq!(restored.keycap_opacity, 79);
+            assert_eq!(restored.icon_skin, IconSkin::Classic);
+            assert_eq!(restored.bg_opacity, 0.7);
+        }
+    }
 
     #[test]
     fn preserves_plugin_actions_in_yaml_config() {

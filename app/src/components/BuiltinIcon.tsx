@@ -1,4 +1,5 @@
-import { BUILTIN_ICON_COMPONENTS, BuiltinToolIcon } from "@/icons";
+import { BuiltinToolIcon } from "@/icons";
+import { ThemedIcon } from "@/icons/ThemedIcon";
 import { isBuiltinFeature } from "@/builtins/catalog";
 import type { BuiltinFeature } from "@/types/actions";
 
@@ -9,6 +10,6 @@ interface BuiltinIconProps {
 }
 
 export function BuiltinIcon({ feature, size = 20, title }: BuiltinIconProps) {
-  const Icon = isBuiltinFeature(feature) ? BUILTIN_ICON_COMPONENTS[feature] : BuiltinToolIcon;
-  return <Icon size={size} title={title} decorative={!title} />;
+  if (!isBuiltinFeature(feature)) return <BuiltinToolIcon size={size} title={title} decorative={!title} />;
+  return <ThemedIcon kind={feature} size={size} title={title} />;
 }
