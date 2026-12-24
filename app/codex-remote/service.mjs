@@ -1,3 +1,4 @@
+import { installRtc } from './server/rtc-runtime.mjs'
 import { preserveAcceleration } from './server/acceleration.mjs'
 // User-level Mac login item. Install a private snapshot so changing the
 // checkout, cleaning dist/ or closing Terminal cannot break a running job.
@@ -109,11 +110,7 @@ export function prepareRuntime(source, parent) {
     }
     const wrapper = existsSync(join(source, 'wrtc.cjs')) ? 'wrtc.cjs' : 'runtime/wrtc.cjs'
     cpSync(join(source, wrapper), join(stage, 'wrtc.cjs'))
-    if (process.platform === 'darwin') {
-      const helper = existsSync(join(source, 'physical-rtc')) ? 'physical-rtc' : 'runtime/physical-rtc'
-      cpSync(join(source, helper), join(stage, 'physical-rtc'))
-      accessSync(join(stage, 'physical-rtc'), constants.X_OK)
-    }
+    if (process.platform === 'darwin') installRtc(source, stage)
     const require = createRequire(join(source, 'console.mjs'))
     for (const pkg of dependencies) {
       const packagePath = require.resolve.paths(pkg).map(p => join(p, pkg))

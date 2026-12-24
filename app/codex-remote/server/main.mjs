@@ -10,6 +10,7 @@ import { Bridge } from './bridge.mjs'
 import { workspace } from './workspace.mjs'
 import { portalEnabled, desktopRoutesEnabled, entryState } from './entry.mjs'
 import { connectStore } from './connect-store.mjs'
+import { preparePhysicalRtc } from './physical-peer.mjs'
 import { Gateway } from './http.mjs'
 import { GuestModel } from './guest-model.mjs'
 import { WorkBuddy } from './workbuddy.mjs'
@@ -58,6 +59,11 @@ async function start() {
   const origin = args.origin || (tls ? 'https://' : 'http://') + host + ':' + port
   check(existsSync(join(dist, 'index.html')), '请先在 app 目录执行 npm run build:remote')
   mkdirSync(runtime, { recursive: true, mode: 0o700 })
+  try { preparePhysicalRtc(runtime) } catch {
+    if (args.background) throw new Problem('后台远程组件校验失败，请更新后台服务')
+    // Keep the foreground WebSocket path available if RTC cannot be prepared.
+    process.stderr.write('远程直连组件不可用，已保留 WebSocket 连接。\n')
+  }
   try { rpc = await connect(args) } catch (e) { throw new Problem(e.message) }
   if (shuttingDown) return rpc.close()
   rpc.once('close', () => fail('Codex 连接已断开，请重新启动远程访问。'))

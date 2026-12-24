@@ -5,10 +5,15 @@ import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { trace, tracing, testRouter, routerUnavailable } from './diagnostics.mjs'
+import { join } from 'node:path'
+import { foregroundRtc } from './rtc-runtime.mjs'
 
-const installed = fileURLToPath(new URL('../physical-rtc', import.meta.url))
-export const binary = existsSync(installed) ? installed : fileURLToPath(new URL('../runtime/physical-rtc', import.meta.url))
-export const physicalAvailable = () => process.platform === 'darwin' && existsSync(binary)
+const source = fileURLToPath(new URL('../', import.meta.url))
+export let binary
+export function preparePhysicalRtc(runtime) {
+  if (process.platform === 'darwin') binary = foregroundRtc(source, join(runtime, 'rtc-cache'))
+}
+export const physicalAvailable = () => process.platform === 'darwin' && !!binary && existsSync(binary)
 
 class Channel extends EventTarget {
   ordered = true

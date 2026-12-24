@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
 import { createConnection, createServer } from 'node:net'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
@@ -10,6 +12,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { agentPlist, prepareRuntime, validatePreset } from '../service.mjs'
 import { presetOrigin } from '../local-control.mjs'
+import { foregroundRtc, installRtc } from '../server/rtc-runtime.mjs'
 import { fileURLToPath } from 'node:url'
 
 test('the production pairing module renders the same offline page without React packages', async () => {
@@ -66,6 +69,87 @@ test('only the dedicated loopback tunnel may start on login', () => {
   }
 })
 
+test('macOS RTC supports both packed resources and legacy login snapshots', {
+  skip: process.platform !== 'darwin',
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), 'rtc-install-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = mkdtempSync(join(root, 'source-'))
+  const stage = mkdtempSync(join(root, 'stage-'))
+  const legacy = mkdtempSync(join(root, 'legacy-'))
+  const archive = readFileSync(new URL('../runtime/physical-rtc.br', import.meta.url))
+  const bytes = brotliDecompressSync(archive)
+  const unsigned = Buffer.from('not a signed executable')
+  writeFileSync(join(source, 'physical-rtc.br'), brotliCompressSync(unsigned))
+  writeFileSync(join(source, 'physical-rtc.sha256'), createHash('sha256').update(unsigned).digest('hex'))
+  assert.throws(() => installRtc(source, stage))
+  assert.equal(existsSync(join(stage, 'physical-rtc')), false)
+  writeFileSync(join(source, 'physical-rtc.br'), archive)
+  writeFileSync(join(source, 'physical-rtc.sha256'), createHash('sha256').update(bytes).digest('hex'))
+  installRtc(source, stage)
+  installRtc(stage, legacy)
+  for (const path of [join(stage, 'physical-rtc'), join(legacy, 'physical-rtc'),
+    foregroundRtc(legacy, join(root, 'cache'))]) {
+    assert.deepEqual(readFileSync(path), bytes)
+    assert.ok(statSync(path).mode & 0o100)
+  }
+})
+
+test('macOS RTC reuses a verified cache, repairs corruption and preserves it on invalid updates', {
+  skip: process.platform !== 'darwin',
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), 'rtc-cache-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = mkdtempSync(join(root, 'source-'))
+  const cache = mkdtempSync(join(root, 'cache-'))
+  const runtime = join(source, 'runtime')
+  mkdirSync(runtime)
+  const packed = join(runtime, 'physical-rtc.br')
+  const digest = join(runtime, 'physical-rtc.sha256')
+  const archive = readFileSync(new URL('../runtime/physical-rtc.br', import.meta.url))
+  const bytes = brotliDecompressSync(archive)
+  writeFileSync(packed, archive)
+  writeFileSync(digest, createHash('sha256').update(bytes).digest('hex'))
+  const path = foregroundRtc(source, cache)
+  assert.deepEqual(readFileSync(path), bytes)
+  assert.ok(statSync(path).mode & 0o100)
+  const inode = statSync(path).ino
+  assert.equal(foregroundRtc(source, cache), path)
+  assert.equal(statSync(path).ino, inode)
+
+  writeFileSync(path, Buffer.alloc(bytes.length))
+  assert.equal(foregroundRtc(source, cache), path)
+  assert.deepEqual(readFileSync(path), bytes)
+  assert.ok(statSync(path).mode & 0o100)
+
+  writeFileSync(digest, createHash('sha256').update('new version').digest('hex'))
+  for (const data of [archive, Buffer.from('corrupted')]) {
+    writeFileSync(packed, data)
+    const stage = mkdtempSync(join(root, 'stage-'))
+    assert.throws(() => installRtc(source, stage))
+    assert.equal(existsSync(join(stage, 'physical-rtc')), false)
+    assert.throws(() => foregroundRtc(source, cache))
+    assert.deepEqual(readFileSync(path), bytes)
+    assert.ok(statSync(path).mode & 0o100)
+  }
+})
+
+test('foreground peers and the background snapshot resolve the same built RTC executable', {
+  skip: process.platform !== 'darwin',
+}, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'rtc-resolve-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const source = fileURLToPath(new URL('../', import.meta.url))
+  const stage = mkdtempSync(join(home, 'stage-'))
+  const agent = installRtc(source, stage)
+  const peer = await import('../server/physical-peer.mjs?foreground-test')
+  peer.preparePhysicalRtc(home)
+  assert.equal(peer.physicalAvailable(), true)
+  assert.deepEqual(readFileSync(peer.binary), readFileSync(agent))
+  assert.equal(existsSync(join(source, 'runtime/physical-rtc')), false)
+  assert.equal(spawnSync(peer.binary, [], { input: '', timeout: 5000 }).status, 0)
+})
+
 test('isolated launcher restores a failed tunnel without restarting Codex or changing the pairing code', {
   skip: process.platform !== 'darwin', timeout: 20000,
 }, async t => {
@@ -81,6 +165,10 @@ test('isolated launcher restores a failed tunnel without restarting Codex or cha
   mkdirSync(frp, { recursive: true, mode: 0o700 })
   const source = fileURLToPath(new URL('../', import.meta.url))
   const snapshot = prepareRuntime(source, work)
+  const helper = join(snapshot, 'physical-rtc')
+  const digest = readFileSync(join(source, 'runtime/physical-rtc.sha256'), 'utf8').trim()
+  assert.equal(createHash('sha256').update(readFileSync(helper)).digest('hex'), digest)
+  assert.ok(statSync(helper).mode & 0o100)
   for (const item of ['index.html', 'viewer.js', 'controls.js', 'gestures.js', 'tools.js', 'tools.css', 'pointer.css', 'viewer.css', 'picker.js', 'picker.css']) {
     assert.equal(existsSync(join(snapshot, 'dist', 'desktop', item)), true)
   }

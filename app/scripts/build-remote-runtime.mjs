@@ -2,20 +2,51 @@
 // outside the phone's web root and leave the desktop React build untouched.
 import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
 
 const root = fileURLToPath(new URL('../codex-remote/', import.meta.url))
 const dest = join(root, 'runtime')
 mkdirSync(dest, { recursive: true })
+const rtc = join(dest, 'physical-rtc')
 if (process.platform === 'darwin') {
-  execFileSync('go', ['build', '-mod=readonly', '-trimpath', '-ldflags=-s -w',
-    '-o', join(dest, 'physical-rtc'), '.'], {
-    cwd: join(root, '../scripts/physical-rtc'), stdio: 'inherit',
-    env: { ...process.env, GOARCH: process.arch === 'arm64' ? 'arm64' : 'amd64' },
-  })
+  const work = mkdtempSync(join(tmpdir(), 'devlauncher-rtc-'))
+  try {
+    const exe = join(work, 'physical-rtc')
+    execFileSync('go', ['build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-ldflags=-s -w',
+      '-o', exe, '.'], {
+      cwd: join(root, '../scripts/physical-rtc'), stdio: 'inherit',
+      env: { ...process.env, GOARCH: process.arch === 'arm64' ? 'arm64' : 'amd64' },
+    })
+    // Go's arm64 linker signs by default. Intel binaries also need a signature.
+    if (process.arch === 'x64') execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', exe])
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', exe])
+    const bytes = readFileSync(exe)
+    const hash = createHash('sha256').update(bytes).digest('hex')
+    // Avoid repeating quality-11 compression on every dev/frontend build.
+    let reuse = false
+    if (existsSync(rtc + '.br') && existsSync(rtc + '.sha256') &&
+        readFileSync(rtc + '.sha256', 'utf8').trim() === hash) {
+      try {
+        reuse = brotliDecompressSync(readFileSync(rtc + '.br'), { maxOutputLength: bytes.length }).equals(bytes)
+      } catch { /* regenerate a partial build */ }
+    }
+    if (!reuse) {
+      writeFileSync(rtc + '.br', brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }))
+      writeFileSync(rtc + '.sha256', hash + '\n')
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+} else {
+  for (const suffix of ['.br', '.sha256']) rmSync(rtc + suffix, { force: true })
 }
+// Tauri bundles this entire generated folder, including leftovers from old builds.
+rmSync(rtc, { force: true })
 for (const name of ['console', 'service', 'local-control', 'frp-supervisor', 'workbuddy-login']) {
   copyFileSync(join(root, name + '.mjs'), join(dest, name + '.mjs'))
 }
