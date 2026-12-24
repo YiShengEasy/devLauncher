@@ -6,19 +6,30 @@
   <title>DevLauncher · 桌面启动器与手机远程会话</title>
   <meta name="description" content="用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 和 WorkBuddy 会话。">
   <link rel="icon" href="./public/devlauncher-icon.png">
-  <link rel="stylesheet" href="./src/styles.css?v=7">
-  <link rel="stylesheet" href="./src/desktop.css?v=7">
-  <link rel="stylesheet" href="./src/remote.css?v=7">
-  <link rel="stylesheet" href="./src/launcher.css?v=7">
-  <script defer src="./src/key-icons.js?v=7"></script>
-  <script defer src="./src/keyboard.js?v=7"></script>
-  <script defer src="./src/main.js?v=7"></script>
-  <script defer src="./src/files.js?v=7"></script>
-  <script defer src="./src/island.js?v=7"></script>
-  <script defer src="./src/pairing.js?v=7"></script>
-  <script defer src="./src/remote.js?v=7"></script>
-  <script defer src="./src/launcher.js?v=7"></script>
-  <script defer src="./src/guide.js?v=7"></script>
+  <script>
+    // Restore the palette before first paint, including on the static preview.
+    try {
+      if (localStorage.getItem('devlauncher.website.theme') === 'graphite') {
+        document.documentElement.dataset.theme = 'graphite';
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="./src/styles.css?v=13">
+  <link rel="stylesheet" href="./src/desktop.css?v=12">
+  <link rel="stylesheet" href="./src/remote.css?v=12">
+  <link rel="stylesheet" href="./src/launcher.css?v=20">
+  <link rel="stylesheet" href="./src/keys.css?v=1">
+  <script defer src="./src/locale.js?v=5"></script>
+  <script defer src="./src/key-icons.js?v=10"></script>
+  <script defer src="./src/keyboard.js?v=10"></script>
+  <script defer src="./src/main.js?v=11"></script>
+  <script defer src="./src/files.js?v=11"></script>
+  <script defer src="./src/island.js?v=11"></script>
+  <script defer src="./src/pairing.js?v=13"></script>
+  <script defer src="./src/remote.js?v=12"></script>
+  <script defer src="./src/workbench.js?v=8"></script>
+  <script defer src="./src/launcher.js?v=13"></script>
+  <script defer src="./src/guide.js?v=10"></script>
 </head>
 <body id="top">
   <header class="site-header">
@@ -26,14 +37,19 @@
       <a class="brand" href="#top"><img src="./public/devlauncher-icon.png" width="36" height="36" alt="">DevLauncher</a>
       <nav aria-label="产品功能" id="nav">
         <a href="#island">灵动岛</a>
-        <a href="#files">文件整理</a>
-        <a href="#remote">手机远程</a>
         <a href="#keyboard">快捷启动</a>
+        <a href="#remote">手机远程</a>
+        <a href="#files">文件整理</a>
         <a href="#operations">项目工作台</a>
       </nav>
       <div class="bar-links">
+        <button id="language" lang="en" aria-label="English">EN</button>
         <a class="git" href="https://github.com/YiShengEasy/devLauncher" aria-label="GitHub 仓库"><i data-icon="git"></i>GitHub</a>
-        <a class="download" href="https://github.com/YiShengEasy/devLauncher/releases">下载<i data-icon="download"></i></a>
+        <div class="themes" role="group" aria-label="官网与虚拟键盘主题">
+          <button data-skin="silver" aria-label="雾银" title="雾银" aria-pressed="true"><span>雾银</span></button>
+          <button data-skin="graphite" aria-label="石墨" title="石墨" aria-pressed="false"><span>石墨</span></button>
+        </div>
+        <a class="download" href="#downloads">下载<i data-icon="download"></i></a>
         <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="展开或收起导航"><i data-icon="menu"></i></button>
       </div>
     </div>
@@ -42,12 +58,12 @@
     <section class="hero">
       <div class="intro wrap">
         <h1>开发者的<span>桌面启动器<svg viewBox="0 0 194 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 11Q74 -1 190 6M32 12Q119 4 172 10"/></svg></span></h1>
-        <p>用 DevLauncher 一键启动应用和项目，把文件拖到 Mac 灵动岛归档。<br>手机扫码配对后，随时取文件、继续 Codex 或 WorkBuddy 会话。</p>
+        <p>用 DevLauncher 一键启动应用和项目，把文件拖到 Mac 灵动岛归档。<br>在手机上继续对话、取文件，或用触控板操作 Mac。</p>
         <div class="hero-actions">
-          <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases"><i data-icon="download"></i>下载 DevLauncher</a>
+          <a class="primary" href="#downloads"><i data-icon="download"></i>下载 DevLauncher</a>
           <button id="play"><i data-icon="play"></i>看灵动岛演示</button>
         </div>
-        <small>适用于 macOS 和 Windows<a class="mobile-remote" href="#remote">体验手机远程 <i data-icon="arrow"></i></a></small>
+        <small>macOS · Windows x64 · 开发版演示<a class="mobile-remote" href="#remote">体验手机远程 <i data-icon="arrow"></i></a></small>
       </div>
       <div id="island" class="showcase">
         <div class="mac-demo">
@@ -74,9 +90,9 @@
             <span class="pocket-title"><i data-icon="terminal"></i>Codex <small>已连接</small></span>
             <span class="pocket-content" id="pocket-content">
               <span class="pocket-question">商城为什么没启动？</span>
-              <span class="pocket-reply">接口服务的 8080 端口被占用了，换个端口就能继续。</span>
+              <span class="pocket-reply">另一个项目占用了 8080 端口。</span>
               <samp>npm run dev<br><b>EADDRINUSE :8080</b></samp>
-              <span class="pocket-question">换成 8081 再试一次。</span>
+              <span class="pocket-question">已释放端口，按原方案复验。</span>
               <span class="pocket-ok"><i data-icon="check"></i>复验通过，服务已启动。</span>
             </span>
             <span class="pocket-link">体验手机远程<i data-icon="arrow"></i></span>
@@ -93,6 +109,130 @@
       </div>
     </section>
 
+    <section class="wrap chapter" id="keyboard">
+      <div class="scene-head" id="tools">
+        <div>
+          <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
+          <h2>常用工具，一键直达</h2>
+          <p>把常用动作绑到键位，键盘隐藏时也能用组合键启动。临时找项目、文件和剪贴记录，直接搜。</p>
+        </div>
+        <div id="platform" role="group" aria-label="查看不同系统的快捷键">
+          <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
+        </div>
+      </div>
+      <div class="launcher">
+        <div class="keypad">
+          <div class="shortcut">虚拟键盘 <span id="key-combo">双击 <kbd>Ctrl</kbd></span></div>
+          <div class="key-shell">
+            <div class="key-head">
+              <img src="./public/devlauncher-icon.png" alt=""><strong>DevLauncher</strong><span id="key-trigger">双击 Ctrl 唤起</span>
+              <button id="key-work"><i data-icon="work"></i>项目工作台</button>
+              <button id="key-search"><i data-icon="search"></i>搜索</button>
+              <button id="key-settings" aria-label="键盘显示设置"><i data-icon="settings"></i></button>
+              <span class="lights"></span>
+            </div>
+            <div id="pages" role="group" aria-label="键盘分页"></div>
+            <div id="pad" role="group" aria-label="虚拟键盘"></div>
+            <div class="readout"><span id="hint" role="status"></span><span>单击执行　 Ctrl + 按键 后台执行　 右键编辑　 拖动换位</span></div>
+            <div id="binding" hidden></div>
+          </div>
+          <div class="caption"><span id="key-demo-title">点空键绑定动作，拖动键帽换位。</span><button id="key-reset">恢复示例</button></div>
+        </div>
+        <div id="search">
+          <div class="shortcut">全局搜索 <span id="search-combo"><kbd>Option</kbd> + <kbd>K</kbd></span></div>
+          <div class="window">
+            <label><i data-icon="search"></i><input id="quick-query" type="search" aria-label="筛选搜索示例" placeholder="搜索文件、项目、命令…" autocomplete="off"><kbd>Esc</kbd></label>
+            <div id="filters" role="group" aria-label="搜索范围"></div>
+            <ul id="hits" aria-live="polite"></ul>
+            <div id="tool-output" hidden></div>
+          </div>
+          <div class="caption" id="search-note" role="status"></div>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="remote">
+      <div class="connect-stage">
+        <div class="remote-info">
+          <div class="feature"><i data-icon="phone"></i>手机远程 · 开发版</div>
+          <h2>手机也能操作 Mac</h2>
+          <p>扫码后可继续 Codex 和 WorkBuddy 对话。试试「桌面」，授权后用手机移动指针、滚动和打字。</p>
+          <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
+            <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
+          </div>
+          <div class="pair-window" id="pairing" role="group" aria-label="Mac 端扫码配对与安全管理">
+            <div class="titlebar"><span class="traffic"></span><strong>手机远程访问</strong><small>离线演示</small></div>
+            <div class="pair-tabs">
+              <button id="personal" aria-pressed="true">我的设备</button>
+              <button id="guest" aria-pressed="false">游客模式</button>
+            </div>
+            <div class="pair-grid">
+              <div class="pair-image">
+                <img src="./public/pair-1.svg" id="pair-code" alt="演示二维码，仅含说明文字">
+                <span id="code-off" hidden><i data-icon="token"></i>配对码已停用</span>
+                <button id="scan">模拟扫码</button>
+              </div>
+              <div class="pair-config">
+                <form id="permissions">
+                  <fieldset class="pair-options">
+                    <legend>设备权限</legend>
+                    <div>
+                      <label><input type="radio" name="access" value="可操作" checked><span>可操作<i data-icon="check"></i></span></label>
+                      <label><input type="radio" name="access" value="只读"><span>只读<i data-icon="check"></i></span></label>
+                    </div>
+                  </fieldset>
+                  <fieldset class="pair-options">
+                    <legend>项目范围</legend>
+                    <div>
+                      <label><input type="radio" name="scope" value="全部项目" checked><span>全部项目<i data-icon="check"></i></span></label>
+                      <label><input type="radio" name="scope" value="商城前后端"><span>商城前后端<i data-icon="check"></i></span></label>
+                    </div>
+                  </fieldset>
+                </form>
+                <p id="scope-note"></p>
+                <div class="code-buttons"><button id="renew">更换配对码</button><button id="disable-code">停用配对码</button></div>
+              </div>
+            </div>
+            <div id="paired">
+              <div class="device-row">
+                <strong id="device-count">已授权设备 · 0</strong>
+                <button id="to-camera" hidden>返回扫码</button>
+                <button id="revoke" hidden>撤销授权</button>
+              </div>
+              <div id="pair-route" aria-hidden="true">
+                <svg viewBox="0 0 32 24"><path d="M4 18V5q0-2 2-2h20q2 0 2 2v13M1 19h30l-2 2H3z"/></svg>
+                <span></span><i data-icon="phone"></i>
+              </div>
+              <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
+              <div id="grants" hidden>
+                <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
+                <button role="switch" id="grant-files" aria-checked="false">文件访问</button>
+              </div>
+            </div>
+            <div id="pair-status" role="status"></div>
+          </div>
+          <div class="pair-guide">
+            <p>演示为个人设备预选了文件和 WorkBuddy。使用原生模式时，请在 Mac 上单独授权文件访问。</p>
+            <p>远控需 Mac 保持唤醒，仅限有全部项目操作权限的个人设备，每次授权 15 分钟。</p>
+          </div>
+        </div>
+        <div id="phone-stage">
+          <div class="handset" role="group" aria-label="模拟手机">
+            <div class="phone-screen">
+              <div class="signal" aria-hidden="true">9:41 <span></span><i data-icon="wifi"></i><i data-icon="battery"></i></div>
+              <div class="connection" id="connection" hidden></div>
+              <button id="file-permission" hidden>回到 Mac 开启文件访问 ↑</button>
+              <div id="phone-body"></div>
+              <div id="phone-nav" hidden role="group" aria-label="手机演示功能">
+                <button data-channel="codex"><i data-icon="terminal"></i>Codex</button>
+                <button data-channel="buddy"><i data-icon="chat"></i>WorkBuddy</button>
+                <button data-channel="files"><i data-icon="folder"></i>文件</button>
+              </div>
+            </div>
+          </div>
+          <div class="phone-help"><a href="#pairing" class="back-to-pair">配对与权限 ↑</a><span id="phone-hint" role="status"></span><button id="phone-reset"></button></div>
+        </div>
+      </div>
+    </section>
     <section class="wrap chapter" id="files">
       <div class="file-stage">
         <div class="query-list">
@@ -133,153 +273,84 @@
         </div>
       </div>
     </section>
-    <section class="wrap" id="remote">
-      <div class="connect-stage">
-        <div class="remote-info">
-          <div class="feature"><i data-icon="phone"></i>手机远程会话 · macOS</div>
-          <h2>离开电脑，继续原来的对话</h2>
-          <p>手机扫码连接 Mac，在浏览器里打开 Codex 原始会话，查看之前的消息和命令输出，接着处理手头的任务。</p>
-          <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
-            <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
-          </div>
-          <div class="pair-window" id="pairing" role="group" aria-label="Mac 端扫码配对与安全管理">
-            <div class="titlebar"><span class="traffic"></span><strong>Codex 远程访问</strong><small>离线演示</small></div>
-            <div class="pair-tabs">
-              <button id="personal" aria-pressed="true">我的设备</button>
-              <button id="guest" aria-pressed="false">游客模式</button>
-            </div>
-            <div class="pair-grid">
-              <div class="pair-image">
-                <img src="./public/pair-1.svg" id="pair-code" alt="演示二维码，仅含说明文字">
-                <span id="code-off" hidden><i data-icon="token"></i>配对码已停用</span>
-                <button id="scan">模拟扫码</button>
-              </div>
-              <div class="pair-config">
-                <form id="permissions">
-                  <fieldset class="pair-options">
-                    <legend>设备权限</legend>
-                    <div>
-                      <label><input type="radio" name="access" value="可操作" checked><span>可操作<i data-icon="check"></i></span></label>
-                      <label><input type="radio" name="access" value="只读"><span>只读<i data-icon="check"></i></span></label>
-                    </div>
-                  </fieldset>
-                  <fieldset class="pair-options">
-                    <legend>项目范围</legend>
-                    <div>
-                      <label><input type="radio" name="scope" value="全部项目" checked><span>全部项目<i data-icon="check"></i></span></label>
-                      <label><input type="radio" name="scope" value="商城前后端"><span>商城前后端<i data-icon="check"></i></span></label>
-                    </div>
-                  </fieldset>
-                </form>
-                <p id="scope-note"></p>
-                <div class="code-buttons"><button id="renew">更换配对码</button><button id="disable-code">停用配对码</button></div>
-              </div>
-            </div>
-            <div id="paired">
-              <div class="device-row">
-                <strong id="device-count">已授权设备 · 0</strong>
-                <button id="to-camera" hidden>返回扫码</button>
-                <button id="revoke" hidden>撤销授权</button>
-              </div>
-              <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
-              <div id="grants" hidden>
-                <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
-                <button role="switch" id="grant-files" aria-checked="false">文件访问</button>
-              </div>
-            </div>
-            <div id="pair-status" role="status"></div>
-          </div>
-          <div class="pair-guide">
-            <p>配对范围为「全部项目」时，可为每台手机单独开启 WorkBuddy 续聊和文件访问。撤销授权即断开连接。</p>
-            <p>Mac 需保持唤醒、联网并登录。配对码 1 小时内有效，设备授权 7 天。</p>
-          </div>
-        </div>
-        <div id="phone-stage">
-          <div class="handset" role="group" aria-label="模拟手机">
-            <div class="phone-screen">
-              <div class="signal" aria-hidden="true">9:41 <span></span><i data-icon="wifi"></i><i data-icon="battery"></i></div>
-              <div class="connection" id="connection" hidden></div>
-              <button id="file-permission" hidden>回到 Mac 开启文件访问 ↑</button>
-              <div id="phone-body"></div>
-              <div id="phone-nav" hidden role="group" aria-label="手机演示功能">
-                <button data-channel="codex"><i data-icon="terminal"></i>Codex</button>
-                <button data-channel="buddy"><i data-icon="chat"></i>WorkBuddy</button>
-                <button data-channel="files"><i data-icon="folder"></i>文件</button>
-              </div>
-            </div>
-          </div>
-          <div class="phone-help"><a href="#pairing" class="back-to-pair">配对与权限 ↑</a><span id="phone-hint" role="status"></span><button id="phone-reset"></button></div>
-        </div>
-      </div>
-    </section>
-    <section class="wrap chapter" id="keyboard">
-      <div class="scene-head" id="tools">
-        <div>
-          <div class="feature"><i data-icon="keyboard"></i>快捷启动</div>
-          <h2>常用工具，一键直达</h2>
-          <p>把应用、文件夹和命令放上虚拟键盘。偶尔用到的项目、剪贴记录和工具，随时用全局搜索找回来。</p>
-        </div>
-        <div id="platform" role="group" aria-label="查看不同系统的快捷键">
-          <button aria-pressed="true">macOS</button><button aria-pressed="false">Windows</button>
-        </div>
-      </div>
-      <div class="launcher">
-        <div class="keypad">
-          <div class="shortcut">虚拟键盘 <span id="key-combo">双击 <kbd>Ctrl</kbd></span></div>
-          <div class="key-shell">
-            <div class="key-head">
-              <img src="./public/devlauncher-icon.png" alt=""><strong>DevLauncher</strong><span id="key-trigger">双击 Ctrl 唤起</span>
-              <button id="key-work"><i data-icon="work"></i>项目工作台</button>
-              <button id="key-search"><i data-icon="search"></i>搜索</button>
-              <button id="key-settings" aria-label="键盘显示设置"><i data-icon="settings"></i></button>
-              <span class="lights"></span>
-            </div>
-            <div id="pages" role="group" aria-label="键盘分页"></div>
-            <div id="pad" role="group" aria-label="虚拟键盘"></div>
-            <div class="readout"><span id="hint" role="status"></span><span>单击执行　 Ctrl + 按键 后台执行　 右键编辑　 拖动换位</span></div>
-            <div id="binding" hidden></div>
-          </div>
-          <div class="caption"><span id="key-demo-title">点空键绑定动作，拖动键帽换位。</span><button id="key-reset">恢复示例</button></div>
-        </div>
-        <div id="search">
-          <div class="shortcut">全局搜索 <span id="search-combo"><kbd>Option</kbd> + <kbd>K</kbd></span></div>
-          <div class="window">
-            <label><i data-icon="search"></i><input id="quick-query" type="search" aria-label="筛选搜索示例" placeholder="搜索文件、项目、命令…" autocomplete="off"><kbd>Esc</kbd></label>
-            <div id="filters" role="group" aria-label="搜索范围"></div>
-            <ul id="hits" aria-live="polite"></ul>
-            <div id="tool-output" hidden></div>
-          </div>
-          <div class="caption" id="search-note" role="status"></div>
-        </div>
-      </div>
-    </section>
     <section class="wrap chapter" id="operations">
-      <div class="work-stage">
-        <div class="work-copy">
+      <div class="file-stage">
+        <div>
           <div class="feature"><i data-icon="work"></i>项目工作台</div>
-          <h2>每个服务的状态，一目了然</h2>
-          <p>启动项目时自动复用已运行的服务。遇到故障，工作台会标出失败的步骤，保留日志供你复查。</p>
-          <div id="cases" role="group" aria-label="切换排障示例">
-              <button aria-pressed="true" data-case="商城前后端">商城前后端<small>端口占用</small></button>
-              <button aria-pressed="false" data-case="管理后台">管理后台<small>缺少依赖</small></button>
-              <button aria-pressed="false" data-case="组件库">组件库<small>版本不匹配</small></button>
-            </div>
+          <h2>切换环境，一键开工</h2>
+          <p>不用翻 README 找启动命令，也不用来回改 .env。选好项目和环境，工作台就会按顺序启动所需服务。</p>
+          <ul class="work-benefits">
+            <li><i data-icon="terminal"></i>准备环境，检查数据库并启动前后端</li>
+            <li><i data-icon="grid"></i>切到测试环境，本机只跑前端</li>
+            <li><i data-icon="activity"></i>在运行记录中查看故障和复验结果</li>
+          </ul>
+          <button id="work-fail" aria-controls="services log retry"></button>
         </div>
-        <div class="console-stage">
-          <div class="console">
-            <div class="line"><span class="traffic"></span><strong id="project">商城前后端</strong><span>本地环境</span></div>
-            <div id="services"></div>
-            <div class="line"><samp role="status" id="log"></samp><button id="retry"></button></div>
+        <div class="library-scene">
+          <div class="library work-stage" role="group" aria-label="项目启动演示">
+            <div class="titlebar">
+              <span class="traffic" aria-hidden="true"></span>
+              <strong>项目工作台</strong>
+              <button id="run-history" aria-expanded="false" aria-controls="run-list"><i data-icon="activity"></i>运行记录</button>
+            </div>
+            <aside class="work-side">
+              <small>我的项目</small>
+              <div id="work-projects" role="group" aria-label="切换项目"></div>
+            </aside>
+            <div class="work-inputs">
+              <div class="work-location"><strong id="project"></strong><code id="work-path"></code></div>
+              <div class="work-picker">
+                <button id="work-config" aria-haspopup="listbox" aria-expanded="false" aria-controls="config-options">
+                  <span id="work-file"></span><span><strong id="work-environment"></strong><b id="work-filename"></b></span><i data-icon="down"></i>
+                </button>
+                <div hidden role="listbox" aria-label="选择启动环境" id="config-options"></div>
+              </div>
+            </div>
+            <ol id="run-list" tabindex="0" aria-label="运行记录" hidden></ol>
+            <ol id="services" aria-label="服务状态"></ol>
+            <div class="work-run">
+              <span id="log" role="status" aria-atomic="true"><strong></strong><small></small></span>
+              <button class="primary" id="retry"></button>
+            </div>
           </div>
-          <div class="case-notes"><strong id="case-title"></strong><span id="case-detail"></span></div>
         </div>
       </div>
     </section>
-    <section class="closing">
+    <div class="wrap native-note">
+      <i data-icon="terminal"></i>
+      <div><strong>键盘、搜索和剪贴板开箱即用。</strong>
+        <p><b>开发版预览</b> 原生文件互传无需安装 Node.js 或 npm。需要其他工具时，可在环境设置中检查依赖和权限。</p>
+      </div>
+    </div>
+    <section class="closing" id="downloads">
       <img src="./public/devlauncher-icon.png" alt="" width="58" height="58">
-      <h2>下载 DevLauncher</h2>
-      <p>在发布页选择适合你的 macOS 或 Windows 版本。</p>
-      <a class="primary" href="https://github.com/YiShengEasy/devLauncher/releases"><i data-icon="download"></i>查看发布版本</a>
+      <h2>下载 DevLauncher 0.4.0 R2</h2>
+      <p class="release-note">选择系统和下载来源。Windows 请完整解压后运行 DevLauncher.exe。</p>
+      <div class="installers">
+        <div class="platform-download">
+          <h3>macOS · Apple Silicon</h3>
+          <a class="primary" href="https://www.example.invalid/downloads/desktop-0.4.0-r2/DevLauncher_0.4.0_aarch64.dmg"><i data-icon="download"></i>阿里云下载 · DMG</a>
+          <div class="release-links">
+            <a href="https://www.example.invalid/downloads/desktop-0.4.0-r2/DevLauncher_0.4.0_aarch64-mac.zip">阿里云 · ZIP</a>
+            <a href="https://github.com/YiShengEasy/devLauncher/releases/download/desktop-0.4.0-r2/DevLauncher_0.4.0_aarch64.dmg">GitHub · DMG</a>
+            <a href="https://github.com/YiShengEasy/devLauncher/releases/download/desktop-0.4.0-r2/DevLauncher_0.4.0_aarch64-mac.zip">GitHub · ZIP</a>
+          </div>
+        </div>
+        <div class="platform-download">
+          <h3>Windows · x64</h3>
+          <a class="primary" href="https://www.example.invalid/downloads/desktop-0.4.0-r2/DevLauncher_0.4.0_windows_x64.zip"><i data-icon="download"></i>阿里云下载 · ZIP</a>
+          <div class="release-links">
+            <a href="https://www.example.invalid/downloads/desktop-0.4.0-r2/DevLauncher_0.4.0_windows_x64.7z">阿里云 · 7z</a>
+            <a href="https://github.com/YiShengEasy/devLauncher/releases/download/desktop-0.4.0-r2/DevLauncher_0.4.0_windows_x64.zip">GitHub · ZIP</a>
+            <a href="https://github.com/YiShengEasy/devLauncher/releases/download/desktop-0.4.0-r2/DevLauncher_0.4.0_windows_x64.7z">GitHub · 7z</a>
+          </div>
+        </div>
+      </div>
+      <div class="release-links">
+        <a href="https://www.example.invalid/downloads/desktop-0.4.0-r2/SHA256SUMS.txt">阿里云 · SHA256</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/download/desktop-0.4.0-r2/SHA256SUMS.txt">GitHub · SHA256</a>
+        <a href="https://github.com/YiShengEasy/devLauncher/releases/tag/desktop-0.4.0-r2">版本说明 ↗</a>
+      </div>
     </section>
   </main>
   <footer class="wrap bar"><span>© DevLauncher</span>

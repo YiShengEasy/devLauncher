@@ -41,6 +41,62 @@ const paths = {
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// A short dwell avoids playing every scene on the way to a navigation target.
+// Intros never dispatch clicks, move focus or scroll the page.
+function demoOnce(section, stage, begin, {delay = 380, cancelButton} = {}) {
+  if (reducedMotion.matches || !('IntersectionObserver' in window)) return () => {};
+  const events = new AbortController();
+  const {signal} = events;
+  const timers = [];
+  let visible = false;
+  let pending;
+  let playing = false;
+  let cleanup;
+
+  function stop(reason = 'user') {
+    if (signal.aborted) return;
+    events.abort();
+    observer.disconnect();
+    clearTimeout(pending);
+    timers.forEach(timer=>clearTimeout(timer));
+    cleanup?.(reason);
+  }
+  function after(ms, fn) {
+    timers.push(setTimeout(fn,ms));
+  }
+  function update() {
+    clearTimeout(pending);
+    if (!visible || document.hidden || reducedMotion.matches) {
+      if (playing) stop('away');
+    } else if (!playing && !signal.aborted) {
+      pending = setTimeout(() => {
+        playing = true;
+        cleanup = begin({after,finish:()=>stop('done')});
+      },delay);
+    }
+  }
+  const observer = new IntersectionObserver(entries => {
+    const last = entries[entries.length-1];
+    // Tall, stacked demos can exceed the viewport in landscape.
+    const threshold = last.rootBounds?.height < last.boundingClientRect.height * .65 ? .25 : .45;
+    visible = last.isIntersecting && (playing || last.intersectionRatio >= threshold);
+    update();
+  },{threshold:[0,.25,.45],rootMargin:'-68px 0px 0px'});
+  observer.observe(stage);
+  document.addEventListener('visibilitychange',update,{signal});
+  reducedMotion.addEventListener('change',update,{signal});
+  function interact(event) {
+    if (!event.target.closest('button,input,label,a,summary')) return;
+    if (playing && cancelButton?.contains(event.target)) return;
+    stop();
+  }
+  for (const type of ['pointerdown','focusin','click','input','keydown']) {
+    section.addEventListener(type,interact,{capture:true,signal});
+  }
+  return stop;
+}
+
 function icon(name) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
 }
@@ -69,3 +125,19 @@ document.addEventListener('keydown', event => {
     $('menu').focus();
   }
 });
+
+const themes = document.querySelectorAll('.themes button');
+function showTheme(skin) {
+  document.documentElement.dataset.theme = skin;
+  for (const item of themes) item.setAttribute('aria-pressed', item.dataset.skin === skin);
+}
+
+showTheme(document.documentElement.dataset.theme || 'silver');
+for (const item of themes) {
+  item.onclick = () => {
+    showTheme(item.dataset.skin);
+    try {
+      localStorage.setItem('devlauncher.website.theme', item.dataset.skin);
+    } catch {} // Private browsing can disable storage.
+  };
+}

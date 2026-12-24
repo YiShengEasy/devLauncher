@@ -2,23 +2,24 @@
 // Search input is only used for matching. Rendered markup uses fixed demo data.
 const library = (() => {
   const samples = [
-    {id:'plan', name:'上线方案.pdf', size:'1.6 MB', title:'上线方案', body:'预演环境 → 检查服务 → 发布验收'},
-    {id:'coast', name:'海岸线.png', size:'2.1 MB', image:'coast'},
-    {id:'api', name:'接口文档.md', size:'12 KB', title:'商城接口', body:'GET /products\n商品列表\n\nGET /orders\n查询订单进度'},
+    {id:'plan', name:siteText('上线方案.pdf', 'Launch.pdf'), size:'1.6 MB', title:siteText('上线方案', 'Launch'), body:siteText('预演环境 → 检查服务 → 发布验收', 'Staging → Check services → Sign off')},
+    {id:'coast', name:siteText('海岸线.png', 'Coast.png'), size:'2.1 MB', image:'coast'},
+    {id:'api', name:siteText('接口文档.md', 'API.md'), size:'12 KB', title:siteText('商城接口', 'Shop API'), body:siteText('GET /products\n商品列表\n\nGET /orders\n查询订单进度', 'GET /products\nProducts\n\nGET /orders\nOrder status')},
   ];
   const files = [
-    {id:'lake', name:'湖畔日出.png', image:'lake', size:'3.2 MB', favorite:true, archived:true},
-    {id:'report', name:'迭代报告.pdf', size:'820 KB', title:'迭代报告', body:'商城前后端　·　本周进度', project:'商城前后端', archived:true},
-    {id:'todo', name:'联调记录.md', size:'8 KB', title:'联调记录', body:'1. 复用本地数据库\n2. 检查接口服务端口\n3. 启动前端，验证商品列表', temporary:true},
-    {id:'review', name:'设计评审.pdf', size:'2.3 MB', title:'设计评审', body:'从草图到商店首页', yesterday:true, archived:true},
-    {id:'cover', name:'封面草稿.png', size:'1.2 MB', image:'coast', yesterday:true, project:'设计系统', archived:true},
-    {id:'notes', name:'发布清单.md', size:'14 KB', title:'发布清单', body:'✓ 核对运行环境\n✓ 检查依赖\n✓ 静态资源构建\n□ 回归测试', yesterday:true, favorite:true},
+    {id:'lake', name:siteText('湖畔日出.png', 'Sunrise.png'), image:'lake', size:'3.2 MB', favorite:true, archived:true},
+    {id:'report', name:siteText('迭代报告.pdf', 'Sprint.pdf'), size:'820 KB', title:siteText('迭代报告', 'Sprint'), body:siteText('商城前后端　·　本周进度', 'Shop　·　This week'), project:siteText('商城前后端', 'Shop'), archived:true},
+    {id:'todo', name:siteText('联调记录.md', 'Integration.md'), size:'8 KB', title:siteText('联调记录', 'Integration'), body:siteText('1. 复用本地数据库\n2. 检查接口服务端口\n3. 启动前端，验证商品列表', '1. Reuse local database\n2. Check API port\n3. Start frontend and verify products'), temporary:true},
+    {id:'review', name:siteText('设计评审.pdf', 'Review.pdf'), size:'2.3 MB', title:siteText('设计评审', 'Review'), body:siteText('从草图到商店首页', 'From sketch to storefront'), yesterday:true, archived:true},
+    {id:'cover', name:siteText('封面草稿.png', 'Cover.png'), size:'1.2 MB', image:'coast', yesterday:true, project:siteText('设计系统', 'Design system'), archived:true},
+    {id:'notes', name:siteText('发布清单.md', 'Release.md'), size:'14 KB', title:siteText('发布清单', 'Release'), body:siteText('✓ 核对运行环境\n✓ 检查依赖\n✓ 静态资源构建\n□ 回归测试', '✓ Check environment\n✓ Check dependencies\n✓ Build assets\n□ Regression tests'), yesterday:true, favorite:true},
   ];
   const sections = [
-    ['all','files','全部文件'], ['archived','archive','已归档'], ['favorite','star','我的收藏'],
-    ['project','folder','项目资料'], ['temporary','inbox','暂存区'],
+    ['all','files',siteText('全部文件', 'All')], ['archived','archive',siteText('已归档', 'Archived')], ['favorite','star',siteText('我的收藏', 'Starred')],
+    ['project','folder',siteText('项目资料', 'Projects')], ['temporary','inbox',siteText('暂存区', 'Inbox')],
   ];
   const query = $('file-query');
+  const previewHint = $('file-note').textContent;
   const preview = $('library-preview');
   const list = $('library-list');
   let category = 'all';
@@ -44,9 +45,9 @@ const library = (() => {
   }
 
   function matches(file, value) {
-    const words = value.toLowerCase().trim().replace(/(今天|昨天)的/g,'$1 ').replace(/项目[:：]/g,' ').split(/\s+/);
-    const kind = file.image ? '图片' : '文档';
-    const terms = [file.name, file.project, file.yesterday ? '昨天' : '今天', kind].join(' ').toLowerCase();
+    const words = value.toLowerCase().trim().replace(/(今天|昨天)的/g,'$1 ').replace(/(?:项目|project)[:：]/g,' ').split(/\s+/);
+    const kind = file.image ? siteText('图片', 'Images') : siteText('文档', 'Docs');
+    const terms = [file.name, file.project, file.yesterday ? siteText('昨天', 'Yesterday') : siteText('今天', 'Today'), kind].join(' ').toLowerCase();
     return words.every(word => terms.includes(word));
   }
 
@@ -65,10 +66,21 @@ const library = (() => {
       preview.replaceChildren();
       return;
     }
-    const location = selected.project || (selected.archived ? '已归档' : selected.temporary ? '暂存区' : '原件引用');
+    const location = selected.project || (selected.archived ? siteText('已归档', 'Archived') : selected.temporary ? siteText('暂存区', 'Inbox') : siteText('原件引用', 'Original'));
     preview.innerHTML = `<div class="preview-title"><strong>${selected.name}</strong>
-      <button aria-label="关闭文件预览">${icon('close')}</button></div>
-      ${content(selected)}<div class="metadata">${location} · ${selected.size}</div>`;
+      <button aria-label="${siteText("关闭文件预览", "Close preview")}">${icon('close')}</button></div>
+      ${content(selected)}<div class="metadata"><span>${location} · ${selected.size}</span>
+        <button id="stage-file" aria-pressed="${!!selected.temporary}"></button></div>`;
+    const stage = $('stage-file');
+    stage.innerHTML = icon(selected.temporary ? 'check' : 'inbox') +
+      (selected.temporary ? siteText('移出暂存','Unstage') : siteText('加入暂存','Stage'));
+    stage.onclick = () => {
+      selected.temporary = !selected.temporary;
+      const file = selected;
+      render();
+      $('stage-file').focus({preventScroll:true});
+      notify(file.name + (file.temporary ? siteText(' 已加入暂存区',' staged') : siteText(' 已移出暂存区',' unstaged')));
+    };
     preview.querySelector('button').onclick = () => {
       const id = selected.id;
       selected = undefined;
@@ -85,14 +97,14 @@ const library = (() => {
     for (const button of $('queries').children) {
       button.setAttribute('aria-pressed', category === 'all' && query.value === button.textContent);
     }
-    $('file-count').textContent = sections.find(([key]) => key === category)[2] + '  ·  ' + results.length + ' 项';
+    $('file-count').textContent = sections.find(([key]) => key === category)[2] + '  ·  ' + results.length + siteText(' 项', ' items');
     $('layout').innerHTML = icon(grid ? 'list' : 'grid');
-    $('layout').setAttribute('aria-label',grid ? '切换到列表' : '切换到缩略图');
+    $('layout').setAttribute('aria-label',grid ? siteText('切换到列表', 'List view') : siteText('切换到缩略图', 'Grid view'));
     list.className = grid ? 'tiles' : 'rows';
     list.innerHTML = results.map(file => `<div class="entry">
-      <button data-open="${file.id}">${thumbnail(file)}<span>${file.name}</span><small>${file.yesterday ? '昨天' : '今天'}</small></button>
-      <button data-star="${file.id}" aria-pressed="${!!file.favorite}" aria-label="收藏 ${file.name}">${icon('star')}</button>
-    </div>`).join('') || `<div class="empty">没有符合条件的文件<button id="clear-query">查看全部文件</button></div>`;
+      <button data-open="${file.id}">${thumbnail(file)}<span>${file.name}</span><small>${file.yesterday ? siteText('昨天', 'Yesterday') : siteText('今天', 'Today')}</small></button>
+      <button data-star="${file.id}" aria-pressed="${!!file.favorite}" aria-label="${siteText("收藏", "Starred")} ${file.name}">${icon('star')}</button>
+    </div>`).join('') || `<div class="empty">${siteText("没有符合条件的文件", "No matches")}<button id="clear-query">${siteText("查看全部文件", "Show all")}</button></div>`;
     list.scrollTop = 0;
     drawPreview();
   }
@@ -110,16 +122,17 @@ const library = (() => {
     files.unshift({...file, archived: mode === 'archive' || mode === 'project',
       favorite: mode === 'favorite', temporary: mode === 'temporary', project});
     setCategory('all');
-    notify(file.name + ' 已收录');
+    notify(file.name + siteText(' 已收录', ' added'));
     return () => {
       files.splice(files.indexOf(find(file.id)),1);
       if (previous) files.splice(index,0,previous);
       setCategory('all');
-      notify('已撤销本次收录');
+      notify(siteText('已撤销本次收录', 'Undone'));
     };
   }
 
   function open(file) {
+    stopIntro();
     setCategory('all');
     selected = file;
     drawPreview();
@@ -164,7 +177,7 @@ const library = (() => {
       list.scrollTop = top;
       const star = list.querySelector(`[data-star="${file.id}"]`);
       (star || $('folders').querySelector('[aria-pressed="true"]')).focus({preventScroll:true});
-      notify(file.name + (file.favorite ? ' 已收藏' : ' 已取消收藏'));
+      notify(file.name + (file.favorite ? siteText(' 已收藏', ' starred') : siteText(' 已取消收藏', ' unstarred')));
     }
   };
   $('files').onkeydown = event => {
@@ -172,5 +185,19 @@ const library = (() => {
   };
   $('to-phone').onclick = () => phone.openFiles(selected,category);
   render();
+  const stopIntro = demoOnce($('files'),$('files').querySelector('.library'),({after,finish})=>{
+    const example = $('queries').firstElementChild.textContent;
+    $('file-note').textContent = previewHint;
+    setCategory('all',siteText('昨天','Yesterday'));
+    after(720,()=>setCategory('all',example));
+    after(1500,()=>{
+      selected = find('review');
+      drawPreview();
+    });
+    after(3600,finish);
+    return reason=>{
+      if (reason !== 'user') setCategory('all');
+    };
+  });
   return {samples, files, find, content, thumbnail, matches, add, open};
 })();
