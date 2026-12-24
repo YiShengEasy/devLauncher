@@ -146,7 +146,12 @@ h2+p {margin-top:13px}
 #operations {border-top:1px solid var(--line)}
 .closing {background:linear-gradient(var(--paper),var(--pale));text-align:center;padding-block:44px 64px;display:grid;justify-items:center;gap:14px}
 .installers,.release-links {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding-inline:12px}
-.installers {margin-top:8px}
+.installers {margin-top:8px;width:min(100%,780px);gap:18px}
+.platform-download {flex:1 1 320px;min-width:0;padding:22px 8px;background:var(--panel);border:1px solid var(--line);border-radius:18px;display:grid;justify-items:center;gap:12px}
+.platform-download h3 {font-size:18px;margin:0}
+.platform-download .primary {min-width:205px;justify-content:center}
+.platform-download .release-links {gap:4px 12px;padding:0}
+.release-links a:hover,.release-links a:focus-visible {color:var(--ink);text-decoration:underline}
 .release-links {gap:4px 18px;color:var(--gray);font-size:13px}
 .release-links a {padding-block:6px}
 footer {padding-block:26px;flex-wrap:wrap}

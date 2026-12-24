@@ -23,7 +23,7 @@ const siteText = (() => {
   button.textContent = '中';
   button.setAttribute('aria-label', '简体中文');
   const messages = {
-    "上方演示包含开发中的功能，下载版功能请以版本说明为准。": "The demos include features in development. See release notes for what is included in this download.",
+    "选择系统和下载来源。Windows 请完整解压后运行 DevLauncher.exe。": "Choose a platform and mirror. On Windows, extract the entire archive before running DevLauncher.exe.",
     "原生文件互传无需安装 Node.js 或 npm。需要其他工具时，可在环境设置中检查依赖和权限。": "Native file transfers need no Node.js or npm. Check permissions and dependencies in settings as needed.",
     "开发版预览": "Development preview",
     "键盘、搜索和剪贴板开箱即用。": "Start using the keyboard, search and clipboard right away.",
@@ -48,7 +48,7 @@ const siteText = (() => {
     "在手机上继续对话、取文件，或用触控板操作 Mac。": "Continue chats, grab files or use your phone as a Mac trackpad.",
     "下载 DevLauncher": "Download DevLauncher",
     "看灵动岛演示": "Watch demo",
-    "Apple Silicon Mac · 以下为开发版演示": "Apple Silicon Mac · Development preview",
+    "macOS · Windows x64 · 开发版演示": "macOS · Windows x64 · Development preview",
     "体验手机远程": "Try Remote",
     "Mac 桌面与灵动岛演示": "Mac Desktop and Island demo",
     "展开灵动岛": "Expand Island",
@@ -138,9 +138,12 @@ const siteText = (() => {
     "切换项目": "Switch project",
     "选择启动环境": "Choose environment",
     "服务状态": "Service status",
-    "下载 DevLauncher v0.4.0": "Download DevLauncher v0.4.0",
-    "macOS 压缩包 (ZIP)": "macOS archive (ZIP)",
-    "SHA256 校验值": "SHA256 checksums",
+    "下载 DevLauncher 0.4.0 R2": "Download DevLauncher 0.4.0 R2",
+    "阿里云下载 · DMG": "Alibaba Cloud · DMG",
+    "阿里云下载 · ZIP": "Alibaba Cloud · ZIP",
+    "阿里云 · ZIP": "Alibaba Cloud · ZIP",
+    "阿里云 · 7z": "Alibaba Cloud · 7z",
+    "阿里云 · SHA256": "Alibaba Cloud · SHA256",
     "版本说明 ↗": "Release notes ↗",
     "使用说明": "User guide",
     "浙ICP备2026053456号": "浙ICP备2026053456号"
