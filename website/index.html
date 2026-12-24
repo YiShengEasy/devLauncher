@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DevLauncher · 桌面启动器与手机远程会话</title>
-  <meta name="description" content="用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 和 WorkBuddy 会话。">
+  <meta name="description" content="用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 会话并操作远程桌面。">
   <link rel="icon" href="./public/devlauncher-icon.png">
   <script>
     // Restore the palette before first paint, including on the static preview.
@@ -16,17 +16,18 @@
   </script>
   <link rel="stylesheet" href="./src/styles.css?v=13">
   <link rel="stylesheet" href="./src/desktop.css?v=12">
-  <link rel="stylesheet" href="./src/remote.css?v=12">
+  <link rel="stylesheet" href="./src/remote.css?v=14">
   <link rel="stylesheet" href="./src/launcher.css?v=20">
   <link rel="stylesheet" href="./src/keys.css?v=1">
-  <script defer src="./src/locale.js?v=5"></script>
+  <script defer src="./src/locale.js?v=7"></script>
   <script defer src="./src/key-icons.js?v=10"></script>
   <script defer src="./src/keyboard.js?v=10"></script>
-  <script defer src="./src/main.js?v=11"></script>
+  <script defer src="./src/main.js?v=12"></script>
   <script defer src="./src/files.js?v=11"></script>
   <script defer src="./src/island.js?v=11"></script>
-  <script defer src="./src/pairing.js?v=13"></script>
-  <script defer src="./src/remote.js?v=12"></script>
+  <script defer src="./src/pairing.js?v=14"></script>
+  <script defer src="./src/remote-desktop.js?v=2"></script>
+  <script defer src="./src/remote.js?v=13"></script>
   <script defer src="./src/workbench.js?v=8"></script>
   <script defer src="./src/launcher.js?v=13"></script>
   <script defer src="./src/guide.js?v=10"></script>
@@ -38,7 +39,7 @@
       <nav aria-label="产品功能" id="nav">
         <a href="#island">灵动岛</a>
         <a href="#keyboard">快捷启动</a>
-        <a href="#remote">手机远程</a>
+        <a href="#remote">Codex 远程</a>
         <a href="#files">文件整理</a>
         <a href="#operations">项目工作台</a>
       </nav>
@@ -153,9 +154,9 @@
     <section class="wrap" id="remote">
       <div class="connect-stage">
         <div class="remote-info">
-          <div class="feature"><i data-icon="phone"></i>手机远程 · 开发版</div>
-          <h2>手机也能操作 Mac</h2>
-          <p>扫码后可继续 Codex 和 WorkBuddy 对话。试试「桌面」，授权后用手机移动指针、滚动和打字。</p>
+          <div class="feature"><i data-icon="phone"></i>Codex 远程 · 开发版</div>
+          <h2>从 Codex 对话切到远程桌面</h2>
+          <p>扫码后，在手机上继续 Codex 对话。点底部「桌面」，在 Mac 上授权后，就能搜索和收藏应用、使用快捷键和触控板。点「对话」回到原对话。</p>
           <div class="pair-heading"><i data-icon="token"></i>配对与安全管理
             <a class="guide" href="https://github.com/YiShengEasy/devLauncher/blob/main/app/codex-remote/README.md">权限说明 ↗</a>
           </div>
@@ -204,14 +205,13 @@
               </div>
               <fieldset class="device-list" id="devices" aria-label="切换演示手机" hidden><div></div></fieldset>
               <div id="grants" hidden>
-                <button role="switch" id="grant-buddy" aria-checked="false">WorkBuddy</button>
                 <button role="switch" id="grant-files" aria-checked="false">文件访问</button>
               </div>
             </div>
             <div id="pair-status" role="status"></div>
           </div>
           <div class="pair-guide">
-            <p>演示为个人设备预选了文件和 WorkBuddy。使用原生模式时，请在 Mac 上单独授权文件访问。</p>
+            <p>演示为个人设备预选了文件访问。使用原生模式时，请在 Mac 上单独授权文件访问。</p>
             <p>远控需 Mac 保持唤醒，仅限有全部项目操作权限的个人设备，每次授权 15 分钟。</p>
           </div>
         </div>
@@ -223,9 +223,9 @@
               <button id="file-permission" hidden>回到 Mac 开启文件访问 ↑</button>
               <div id="phone-body"></div>
               <div id="phone-nav" hidden role="group" aria-label="手机演示功能">
-                <button data-channel="codex"><i data-icon="terminal"></i>Codex</button>
-                <button data-channel="buddy"><i data-icon="chat"></i>WorkBuddy</button>
+                <button data-channel="codex"><i data-icon="chat"></i>对话</button>
                 <button data-channel="files"><i data-icon="folder"></i>文件</button>
+                <button data-channel="settings"><i data-icon="user"></i>我的</button>
               </div>
             </div>
           </div>

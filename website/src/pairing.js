@@ -1,10 +1,9 @@
 // Pair codes configure future devices. Existing devices keep a snapshot of the
-// permissions from their scan, plus their own optional WorkBuddy and file grants.
-function setupPairing(onDevice, onCamera) {
+// permissions from their scan, plus their own file access setting.
+function setupPairing(onDevice, onCamera, playDesktop) {
   const personal = {enabled:true,code:1};
   const guest = {enabled:true,code:2};
   const devices = new Map();
-  const grants = ['files','buddy'];
   const permissions = $('permissions').elements;
   const deviceList = $('devices').firstElementChild;
   const pairingLabel = () => code === guest ? siteText('游客 · 仅自己的对话', 'Guest · Own chats only') :
@@ -48,7 +47,7 @@ function setupPairing(onDevice, onCamera) {
     displayDevices();
     $('to-camera').hidden = $('revoke').hidden = !current;
     $('grants').hidden = !current?.all;
-    for (const key of grants) $('grant-' + key).setAttribute('aria-checked',!!current?.[key]);
+    $('grant-files').setAttribute('aria-checked',!!current?.files);
     $('pair-status').textContent = message || siteText('模拟扫码，不会连接真实设备。', 'Demo scan only. No real connection.');
     if (!current) onCamera({code,visitor,revoked,label:pairingLabel()});
   }
@@ -81,7 +80,7 @@ function setupPairing(onDevice, onCamera) {
       readOnly:!visitor && permissions.access.value === siteText('只读', 'Read only'),
       all,
       label:pairingLabel(),
-      files:all, buddy:all,
+      files:all,
     };
     revoked = false;
     if (!automatic) {
@@ -95,7 +94,7 @@ function setupPairing(onDevice, onCamera) {
       }
       devices.set(device.id,device);
       activate(device,automatic ? siteText('已配对示例手机，未连接真实设备。', 'Demo paired. No real connection.')
-        : device.all ? siteText('已连接。可在手机上切换 Codex、WorkBuddy 和文件库。', 'Connected. Switch between Codex, WorkBuddy and files.')
+        : device.all ? siteText('已连接。点「我的」查看当前设备和权限。', 'Connected. See Me for device and access details.')
         : visitor ? siteText('游客已连接，只能看到自己的文字对话。', 'Guest connected. Only their chats are visible.') : siteText('已连接。限定项目的设备只能访问该项目的 Codex 会话。', 'Connected. This phone can only access this project’s Codex sessions.'));
     } finally {
       scanning = false;
@@ -132,16 +131,13 @@ function setupPairing(onDevice, onCamera) {
     (code.enabled ? target : $('renew')).focus({preventScroll:true});
     focusPhone();
   };
-  for (const key of grants) {
-    $('grant-' + key).onclick = () => {
-      if (!current?.all) return;
-      current[key] = !current[key];
-      const note = key === 'files' ? siteText('手机现在可以查看文件库中的示例资料。', 'Sample files are now available.')
-        : siteText('仅支持已有会话的文字续聊。示例 Mac 已登录 CodeBuddy。', 'Text only in existing chats. Demo Mac is signed in to CodeBuddy。');
-      activate(current,current[key] ? note : siteText('已关闭这台手机的', 'Disabled ') + $('grant-' + key).textContent + siteText('权限。', ' access.'),current[key] ? key : undefined);
-      focusPhone();
-    };
-  }
+  $('grant-files').onclick = () => {
+    if (!current?.all) return;
+    current.files = !current.files;
+    activate(current,current.files ? siteText('手机现在可以查看文件库中的示例资料。','Sample files are now available.')
+      : siteText('已关闭这台手机的文件访问权限。','File access disabled.'),current.files ? 'files' : undefined);
+    focusPhone();
+  };
   $('revoke').onclick = () => {
     devices.delete(current.id);
     code = current.visitor ? guest : personal;
@@ -161,15 +157,17 @@ function setupPairing(onDevice, onCamera) {
   });
   // Keep both scan controls live during playback. Only complete the offline
   // pairing if the visitor stayed to see the phone scan without intervening.
-  const stopIntro = demoOnce($('remote'),document.querySelector('.handset'),({finish})=>{
+  const stopIntro = demoOnce($('remote'),document.querySelector('.handset'),({after,finish})=>{
+    let cancelDesktop;
     const animation = sweep($('phone-body').querySelector('.scan-line'),1050);
     animation.onfinish = ()=>{
       scan(true);
-      finish();
+      after(2200,()=>{ cancelDesktop = playDesktop(after,finish); });
     };
     return ()=>{
       animation.onfinish = null;
       animation.cancel();
+      cancelDesktop?.();
     };
   });
   return {

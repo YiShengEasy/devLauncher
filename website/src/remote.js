@@ -21,16 +21,8 @@ const phone = (() => {
         [siteText('只有三分钟，怎么安排？', 'What if I have three minutes?'),siteText('用半分钟介绍问题，两分钟演示，最后半分钟收集问题。', '30 seconds for the problem, two minutes for the demo and 30 seconds for questions.')],
       ],
     },
-    buddy: {
-      name:'WorkBuddy', title:siteText('发布文案 · 已有会话', 'Launch copy · Existing chat'),
-      turns:[
-        [siteText('帮我写一句介绍手机取文件的文案。', 'Write a line about mobile file access.'),siteText('出门忘了传文件？用手机打开 Mac 文件库，找到刚才的资料，点开就能看。', 'Forgot a file? Open the Mac library on your phone to find it.')],
-        [siteText('短一点，适合放在标题里。', 'Shorter, like a headline.'),siteText('电脑留在家，文件随身带。', 'Leave your computer. Take your files.')],
-        [siteText('换成适合发给同事的一句话。', 'How about a message for teammates?'),siteText('下次开会，手机上就能找到 Mac 里归档的资料，不用提前传来传去了。', 'At your next meeting, open the Mac archive from your phone. No transfers needed.')],
-      ],
-    },
   };
-  const progress = {codex:1,buddy:1,queued:1};
+  const progress = {codex:1,queued:1};
   let queued = false;
   const sections = [['all',siteText('最近', 'Recent')],['favorite',siteText('收藏', 'Starred')],['temporary',siteText('暂存', 'Inbox')],['archived',siteText('归档', 'Archive')]];
   let channel;
@@ -44,9 +36,61 @@ const phone = (() => {
 
   // The desktop, text and pointer exist only in this offline preview.
   const desktopIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>';
-  nav.insertAdjacentHTML('beforeend',`<button data-channel="desktop">${desktopIcon}${siteText('桌面','Desktop')}</button>`);
+  nav.querySelector('[data-channel=files]').insertAdjacentHTML('beforebegin',`<button data-channel="desktop">${desktopIcon}${siteText('桌面','Desktop')}</button>`);
   let authorized;
   let expiry;
+  let desktopSession;
+  let desktopTools;
+
+  function playDesktop(after,finish) {
+    if (channel !== 'codex' || !device?.all || device.readOnly) return finish();
+    let motion;
+    show('desktop');
+    after(1500,()=>{
+      authorizeDesktop();
+      $('phone-hint').textContent = siteText('模拟授权 · 离线演示','Simulated approval · Offline');
+    });
+    after(2600,()=>desktopTools.library(true));
+    after(4100,()=>desktopTools.terminal());
+    after(5300,()=>{
+      desktopTools.library(false);
+      motion = desktopTools.movePointer();
+      motion.onfinish = finish;
+    });
+    return () => motion?.cancel();
+  }
+
+  function drawSettings() {
+    $('phone-hint').textContent = siteText('当前设备的连接信息','Current connection');
+    const rows = [
+      [siteText('电脑','Computer'),'Mac'],
+      [siteText('连接方式','Network'),siteText('局域网直连','Local network')],
+      [siteText('设备权限','Access'),device.label],
+      [siteText('文件访问','File access'),device.files ? siteText('已开启','Enabled') : siteText('未开启','Off')],
+      [siteText('远程桌面','Desktop'),authorized === device ? siteText('已授权','Allowed') : device.all && !device.readOnly ? siteText('待授权','Approval needed') : siteText('不可用','Unavailable')],
+    ];
+    screen.innerHTML = `<div class="phone-title">${siteText('我的设备','My devices')}</div>
+      <div class="phone-settings"><strong>${icon('phone')}${siteText('手机 ','Phone ')}${device.id}</strong>
+      <dl>${rows.map(([key,value])=>`<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>
+      <a href="#pairing">${siteText('管理配对与权限 ↑','Manage pairing & permissions ↑')}</a></div>`;
+  }
+
+  function authorizeDesktop() {
+    clearTimeout(expiry);
+    desktopSession = desktopTools = undefined;
+    authorized = device;
+    expiry = setTimeout(() => {
+      const connected = authorized === device;
+      authorized = desktopSession = desktopTools = undefined;
+      if (!connected) return;
+      if (channel === 'settings') drawSettings();
+      if (channel === 'desktop') {
+        show('codex');
+        $('phone-hint').textContent = siteText('远控授权已到期','Control expired');
+      }
+    },15 * 60 * 1000);
+    drawDesktop();
+  }
 
   function drawDesktop() {
     const hint = $('phone-hint');
@@ -60,21 +104,16 @@ const phone = (() => {
         <button id="allow-desktop">${siteText('允许 15 分钟','Allow for 15 minutes')}</button>
       </div>`;
       $('allow-desktop').onclick = () => {
-        clearTimeout(expiry);
-        authorized = device;
-        expiry = setTimeout(() => {
-          if (channel === 'desktop' && authorized === device) {
-            show('codex');
-            hint.textContent = siteText('远控授权已到期','Control expired');
-          }
-          authorized = undefined;
-        }, 15 * 60 * 1000);
-        drawDesktop();
+        authorizeDesktop();
         $('desktop-pad').focus({preventScroll:true});
       };
       return;
     }
-    hint.textContent = siteText('轻点单击 · 双指轻点右键','Tap · Two-finger right-click');
+    hint.textContent = siteText('点「应用」搜索或收藏','Tap Apps to search or star');
+    if (desktopSession) {
+      screen.replaceChildren(desktopSession);
+      return;
+    }
     const trackpad = siteText('滑动移动指针 · 双指滚动','Slide to move · Two fingers to scroll');
     const lines = siteText(['发布清单','检查启动端口','确认中英文布局','核对下载链接','验证安装包','整理版本说明','更新官网演示','通知测试用户'],
       ['Release checklist','Check service ports','Verify both languages','Check download links','Verify installer','Write release notes','Update demos','Notify testers']);
@@ -82,10 +121,20 @@ const phone = (() => {
       <div class="desktop-toolbar"><strong>Mac · ${siteText('远程桌面','Desktop')}</strong>
         <button id="desktop-disconnect">${siteText('断开','Disconnect')}</button></div>
       <div class="desktop-monitor">
-        <div class="desktop-notes"><b>${lines[0]}</b><div id="desktop-text"></div>
-        ${lines.slice(1).map(line=>`<div>○　${line}</div>`).join('')}</div>
+        <div class="desktop-notes"></div>
         <span id="desktop-menu" hidden>${siteText('复制　粘贴','Copy　Paste')}</span>
         <span id="desktop-pointer">${icon('pointer')}</span>
+      </div>
+      <div class="desktop-tools">
+        <button id="rd-apps" aria-expanded="false" aria-controls="rd-library">${icon('grid')}${siteText('应用','Apps')}</button>
+        <button id="rd-switch" aria-label="${siteText('切换应用','Switch apps')}">⌘ Tab</button>
+        <button id="rd-select" aria-label="${siteText('全选','Select all')}">⌘ A</button>
+        <button id="rd-copy" aria-label="${siteText('复制','Copy')}">⌘ C</button>
+      </div>
+      <div id="rd-library" hidden>
+        <label>${icon('search')}<input id="rd-search" type="search" autocomplete="off" placeholder="${siteText('搜索 Mac 应用','Search Mac apps')}" aria-label="${siteText('搜索 Mac 应用','Search Mac apps')}"></label>
+        <div id="rd-grid"></div>
+        <span id="rd-empty" hidden>${siteText('没有匹配的应用','No matching apps')}</span>
       </div>
       <button id="desktop-pad" aria-label="${siteText('触控板，方向键移动，回车单击','Trackpad. Arrows to move, Enter to click')}">
         ${icon('pointer')}<b>${siteText('触控板','Trackpad')}</b><span>${trackpad}</span>
@@ -96,6 +145,8 @@ const phone = (() => {
     const cursor = $('desktop-pointer');
     const notes = screen.querySelector('.desktop-notes');
     const menu = $('desktop-menu');
+    desktopSession = screen.firstElementChild;
+    desktopTools = setupDesktopTools(notes,lines,hint);
     const points = new Map();
     let x = 55, y = 42, moved = false, fingers = 0;
     function move(dx,dy) {
@@ -148,10 +199,6 @@ const phone = (() => {
       if (delta) { event.preventDefault(); move(...delta); }
     };
     pad.onclick = event => { if (!event.detail) click(false); };
-    $('desktop-type').oninput = event => {
-      $('desktop-text').textContent = event.target.value;
-      notes.scrollTop = 0;
-    };
     $('desktop-disconnect').onclick = () => {
       show('codex');
       hint.textContent = siteText('已断开 · 授权期内可重连','Disconnected · Can reconnect');
@@ -174,7 +221,7 @@ const phone = (() => {
     const sent = turns.slice(0,count);
     $('phone-hint').textContent = waiting ? siteText('正在生成示例回复…', 'Generating a sample reply…') : next ? siteText('点蓝色箭头发送示例消息', 'Tap the arrow to send') : siteText('示例会话已结束', 'Demo complete');
     const queue = channel === 'queued';
-    const history = channel === 'buddy' || channel === 'guest' ? '' : `<button id="history">${icon('clock')}${siteText("原始会话", "Original chat")}</button>`;
+    const history = channel === 'guest' ? '' : `<button id="history">${icon('clock')}${siteText("原始会话", "Original chat")}</button>`;
     if (queue) $('phone-hint').textContent = siteText('电脑独占时，手机仅可排队', 'Desktop busy. Queue only.');
     if (device.readOnly) $('phone-hint').textContent = siteText('只读设备仅可查看', 'Read only');
     const route = device.readOnly ? siteText('只读 · 可查看历史消息和输出', 'Read only · View history and output') : queue ? siteText('仅排队 · 原生 Codex 占用', 'Queued · Desktop Codex busy') : siteText('实时共享 · 手机与电脑可同时跟进', 'Live · Shared with desktop');
@@ -182,7 +229,7 @@ const phone = (() => {
       ${history ? `<div class="route">${route}</div>` : ''}
       <div class="thread" aria-live="polite">
         ${sent.map(([question,answer],i) => `<div class="mine">${question}</div>
-          <div class="agent">${icon(channel === 'buddy' ? 'chat' : 'terminal')}${name}</div>
+          <div class="agent">${icon('terminal')}${name}</div>
           ${results?.[i] ? `<details ${i === 0 && count === 1 ? 'open' : ''}><summary>${siteText("命令输出", "Output")}</summary><pre>${results[i]}</pre></details>` : ''}
           <div class="reply">${answer}</div>`).join('')}
         ${waiting ? `<div class="mine">${next[0]}</div><div class="reply">${siteText("正在回复", "Replying")}…</div>` : ''}
@@ -272,8 +319,9 @@ const phone = (() => {
   function show(key) {
     if (!device) return;
     if (device.visitor) key = 'guest';
+    else if (key === 'desktop' && (!device.all || device.readOnly)) key = 'codex';
     else if (key === 'queued' && !device.all) key = 'codex';
-    else if ((key === 'files' || key === 'buddy') && !device[key]) key = 'codex';
+    else if (key === 'files' && !device[key]) key = 'codex';
     if (waiting) completeTurn();
     channel = key;
     for (const button of document.querySelectorAll('[data-channel]')) {
@@ -281,6 +329,7 @@ const phone = (() => {
     }
     $('phone-reset').innerHTML = icon('reset') + siteText('重置', 'Reset');
     if (key === 'desktop') drawDesktop();
+    else if (key === 'settings') drawSettings();
     else if (key === 'files') {
       $('phone-hint').textContent = siteText('点选文件，查看预览', 'Tap a file to preview');
       drawFiles();
@@ -294,9 +343,10 @@ const phone = (() => {
     category = 'all';
     clearTimeout(waiting);
     waiting = undefined;
+    if (channel === 'desktop') desktopSession = undefined;
     if (channel === 'queued') queued = false;
     if (channel === 'guest') device.turn = 1;
-    else if (channel !== 'files' && channel !== 'desktop') progress[channel] = 1;
+    else if (channel in progress) progress[channel] = 1;
     show(channel);
   }
 
@@ -339,7 +389,7 @@ const phone = (() => {
     nav.hidden = device.visitor;
     for (const button of nav.children) {
       const type = button.dataset.channel;
-      button.hidden = type === 'desktop' ? !device.all || device.readOnly : type !== 'codex' && !device[type];
+      button.hidden = type === 'desktop' ? !device.all || device.readOnly : type === 'files' && !device.files;
     }
     if (pendingFile && device.files) {
       selected = library.find(pendingFile.id);
@@ -378,6 +428,6 @@ const phone = (() => {
     $('grant-files').focus({preventScroll:true});
   };
   $('phone-reset').onclick = reset;
-  const pairing = setupPairing(connect,camera);
+  const pairing = setupPairing(connect,camera,playDesktop);
   return {openFiles};
 })();
