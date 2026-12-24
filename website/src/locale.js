@@ -24,9 +24,6 @@ const siteText = (() => {
   button.setAttribute('aria-label', '简体中文');
   const messages = {
     "选择系统和下载来源。Windows 请完整解压后运行 DevLauncher.exe。": "Choose a platform and mirror. On Windows, extract the entire archive before running DevLauncher.exe.",
-    "原生文件互传无需安装 Node.js 或 npm。需要其他工具时，可在环境设置中检查依赖和权限。": "Native file transfers need no Node.js or npm. Check permissions and dependencies in settings as needed.",
-    "开发版预览": "Development preview",
-    "键盘、搜索和剪贴板开箱即用。": "Start using the keyboard, search and clipboard right away.",
     "运行记录": "Run history",
     "DevLauncher · 桌面启动器与手机远程会话": "DevLauncher · Desktop launcher & remote sessions",
     "用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 会话并操作远程桌面。": "Use DevLauncher to launch projects from a virtual keyboard or global search. Drop files onto the Mac Island and access files or resume Codex chats and control the desktop.",
