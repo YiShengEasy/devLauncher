@@ -279,3 +279,38 @@ test('paired WSS reconstructs large frames in bounded messages and retains contr
   assert.deepEqual(Buffer.concat(parts),payload)
   link.close()
 })
+
+test('app requests require a verified Mac hello and never reach the desktop input handler', { timeout: 5000 }, async t => {
+  const { local, add } = await setup(t)
+  const phone = add('apps')
+  phone.enable()
+  const hostOpened = once(local, 'connection')
+  const socket = phone.connect()
+  await once(socket, 'open')
+  socket.send(JSON.stringify({ token }))
+  const [host] = await hostOpened
+  await once(host, 'message')
+  const forwarded = []
+  host.on('message', data => forwarded.push(JSON.parse(data).type))
+  const barrier = once(host, 'message')
+  socket.send('{"type":"apps"}')
+  socket.send('{"type":"ping"}')
+  await barrier
+  assert.deepEqual(forwarded, ['ping'])
+  const hello = once(socket, 'message')
+  host.send('{"type":"hello","mac":true}')
+  assert.equal(JSON.parse((await hello)[0]).apps, process.platform === 'darwin' || undefined)
+  if (process.platform === 'darwin') {
+    const rejected = once(socket, 'message')
+    socket.send('{"type":"openApp","id":"/Applications/Untrusted.app"}')
+    assert.equal(JSON.parse((await rejected)[0]).reason, 'invalid')
+    const list = once(socket, 'message')
+    socket.send('{"type":"apps"}')
+    const apps = JSON.parse((await list)[0])
+    assert.equal(apps.type, 'apps')
+    assert.ok(apps.ok && Array.isArray(apps.items))
+    assert.ok(apps.items.every(item => !item.path && typeof item.name === 'string'))
+    assert.deepEqual(forwarded, ['ping'])
+  }
+  socket.terminate()
+})

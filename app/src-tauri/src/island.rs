@@ -11,13 +11,33 @@ pub enum HoverZone {
 const LABEL: &str = "island";
 pub(crate) const SHELF_HEIGHT: u16 = 303;
 
+const COMPACT: (f64, f64) = (112.0, 28.0);
+const EXPANDED_WIDTH: f64 = 640.0;
+fn panel_size(expanded: bool, height: Option<u16>) -> (f64, f64) {
+    if !expanded {
+        return COMPACT;
+    }
+    let height = match height {
+        Some(h @ (168 | 220 | 272 | SHELF_HEIGHT | 334)) => h,
+        _ => 116,
+    };
+    (EXPANDED_WIDTH, height.into())
+}
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(any(target_os = "windows", test))]
+mod windows_layout;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::set_visible;
+
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{set_visible, take_drag_event};
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn set_visible(_app: &AppHandle, visible: bool) -> Result<(), String> {
     if visible {
-        return Err("The island requires macOS".into());
+        return Err("The island requires macOS or Windows".into());
     }
     Ok(())
 }
@@ -33,15 +53,19 @@ pub fn watch_island_hover(
         return Err("Only the island can watch hover".into());
     }
     #[cfg(target_os = "macos")]
-    return macos::watch_hover(
+    use macos as platform;
+    #[cfg(target_os = "windows")]
+    use windows as platform;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    return platform::watch_hover(
         window,
         on_hover,
         on_proximity.map(|id| id.channel_on(webview)),
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (webview, on_hover, on_proximity);
-        Err("The island requires macOS".into())
+        Err("The island requires macOS or Windows".into())
     }
 }
 
@@ -54,22 +78,24 @@ pub fn set_island_expanded(
     if window.label() != LABEL {
         return Err("Only the island can change its size".into());
     }
+    #[cfg(target_os = "windows")]
+    return windows::resize(&window, panel_size(expanded, height));
     #[cfg(target_os = "macos")]
     {
-        macos::place(&window, Some(macos::panel_size(expanded, height)))?;
+        macos::place(&window, Some(panel_size(expanded, height)))?;
         macos::track_pointer(expanded.then_some(window));
         return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (expanded, height);
-        Err("The island requires macOS".into())
+        Err("The island requires macOS or Windows".into())
     }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{AppHandle, HoverZone, WebviewWindow, LABEL};
+    use super::{panel_size, AppHandle, HoverZone, WebviewWindow, COMPACT, EXPANDED_WIDTH, LABEL};
     use block2::RcBlock;
     use objc2::{rc::Retained, runtime::AnyObject, MainThreadMarker};
     use objc2_app_kit::{
@@ -83,24 +109,11 @@ mod macos {
     };
     use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-    const COMPACT: (f64, f64) = (112.0, 28.0);
-    const EXPANDED_WIDTH: f64 = 640.0;
     const STATUS_WIDTH: f64 = 26.0;
 
     fn status_frame(mut camera: NSRect) -> NSRect {
         camera.size.width += STATUS_WIDTH;
         camera
-    }
-
-    pub(super) fn panel_size(expanded: bool, height: Option<u16>) -> (f64, f64) {
-        if !expanded {
-            return COMPACT;
-        }
-        let height = match height {
-            Some(h @ (168 | 220 | 272 | super::SHELF_HEIGHT | 334)) => h,
-            _ => 116,
-        };
-        (EXPANDED_WIDTH, height.into())
     }
 
     thread_local! {
@@ -667,6 +680,11 @@ pub fn island_folder(
     if matches!(action.as_str(), "project" | "config") {
         use tauri::Manager;
         crate::operations::open_file_target(window.app_handle().clone(), &action, path)?;
+        return Ok(true);
+    }
+    #[cfg(target_os = "windows")]
+    if action == "explorer" {
+        open::that(dir).map_err(|e| e.to_string())?;
         return Ok(true);
     }
     let bundle = match action.as_str() {

@@ -165,6 +165,9 @@ pub(super) fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/desktop/viewer.js" => ("text/javascript", viewer!("viewer.js")),
         "/desktop/controls.js" => ("text/javascript", viewer!("controls.js")),
         "/desktop/gestures.js" => ("text/javascript", viewer!("gestures.js")),
+        "/desktop/tools.js" => ("text/javascript", viewer!("tools.js")),
+        "/desktop/tools.css" => ("text/css", viewer!("tools.css")),
+        "/desktop/pointer.css" => ("text/css", viewer!("pointer.css")),
         _ => return None,
     })
 }

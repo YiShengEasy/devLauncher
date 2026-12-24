@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ThemedIcon } from "@/icons/ThemedIcon";
 import { ChevronUp, Pin } from "lucide-react";
+import { isWindowsPlatform } from "@/platform/shortcuts";
 import { KeyboardIcon } from "@/icons";
 import { isBuiltinFeature } from "@/builtins/catalog";
 import { useIslandPreferences, islandEditKey, shortcutLabel, type IslandShortcut } from "./islandPreferences";
@@ -98,7 +99,7 @@ export function createIslandControls(
       if (disposed || desired !== target || actual === target) return;
       try {
         const node = element?.();
-        if (!expanded && node?.dataset.notch === "true" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (!expanded && node?.dataset.morph === "true" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
           await retract(node);
           if (disposed || desired !== target) return;
         }
@@ -191,12 +192,14 @@ export function createIslandControls(
 
 export default function IslandEntryApp() {
   const [prefs, save] = useIslandPreferences();
-  const tasks = useCodexTasks(prefs.codex);
+  const windows = isWindowsPlatform();
+  const tasks = useCodexTasks(!windows && prefs.codex);
   const recording = useIslandRecording();
   const [notchWidth, setNotchWidth] = useState(0);
+  const morph = windows || notchWidth > 0;
   const [heartbeat, setHeartbeat] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  const control = useIslandRemote(expanded, prefs.remote);
+  const control = useIslandRemote(expanded, !windows && prefs.remote);
   const [error, setError] = useState("");
   const root = useRef<HTMLElement>(null);
   const [selection, setView] = useState<{ view: IslandView; fromHeader: boolean } | null>(null);
@@ -221,13 +224,13 @@ export default function IslandEntryApp() {
   useLayoutEffect(() => {
     const node = root.current;
     if (!node) return;
-    if (expanded && notchWidth && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (expanded && morph && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       node.setAttribute("data-retracted", "");
-      // Commit the camera-sized mask at the new native size before revealing content.
+      // Commit the compact mask at the new native size before revealing content.
       void node.offsetWidth;
     }
     node.removeAttribute("data-retracted");
-  }, [expanded, notchWidth]);
+  }, [expanded, morph, notchWidth]);
 
   // Passive macOS windows can suspend CSS animations on their first frame.
   useEffect(() => {
@@ -282,7 +285,7 @@ export default function IslandEntryApp() {
       onProximity.onmessage = ([near, x, width = 0]) => {
         setNotchWidth(width);
         clearTimeout(stale);
-        if (width && root.current?.dataset.expanded === "false") {
+        if ((windows || width) && root.current?.dataset.expanded === "false") {
           setHeartbeat(value => value + 1);
           stale = setTimeout(() => setHeartbeat(0), 9000);
         }
@@ -310,7 +313,7 @@ export default function IslandEntryApp() {
       transfers.dispose();
       controls.dispose();
     };
-  }, [controls, transfers]);
+  }, [controls, transfers, windows]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -329,6 +332,13 @@ export default function IslandEntryApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [controls, transfers, view, pinned]);
 
+  const mark = !expanded && morph && (
+    <span className="island-heartbeat" data-live={heartbeat > 0} role="status"
+      aria-label={heartbeat ? tr("DevLauncher 运行中", "DevLauncher running") : tr("等待应用响应", "Waiting for app")}>
+      <img key={heartbeat} src="/devlauncher-icon.png" width={20} height={20} draggable={false} alt=""/>
+    </span>
+  );
+
   return (
     <nav
       ref={root}
@@ -336,6 +346,8 @@ export default function IslandEntryApp() {
       aria-label={tr("灵动岛", "Island")}
       data-expanded={expanded}
       data-notch={notchWidth > 0}
+      data-windows={windows}
+      data-morph={morph}
       onMouseEnter={() => controls.hover(true)}
       onMouseMove={() => controls.hover(true)}
       onMouseLeave={() => controls.hover(false)}
@@ -344,12 +356,7 @@ export default function IslandEntryApp() {
         if (!event.currentTarget.contains(event.relatedTarget)) void controls.resize(false);
       }}
     >
-      {!expanded && notchWidth > 0 ? (
-        <span className="island-heartbeat" data-live={heartbeat > 0} role="status"
-          aria-label={heartbeat ? tr("DevLauncher 运行中", "DevLauncher running") : tr("等待应用响应", "Waiting for app")}>
-          <img key={heartbeat} src="/devlauncher-icon.png" width={20} height={20} draggable={false} alt=""/>
-        </span>
-      ) : expanded && panel ? (
+      {!expanded && notchWidth > 0 ? mark : expanded && panel ? (
         <FileTransferPanel panel={panel} transfers={transfers} open={openHub} />
       ) : (
         <>
@@ -368,7 +375,7 @@ export default function IslandEntryApp() {
               type="button"
               className="launcher-island-keyboard"
               aria-label={tr("打开虚拟键盘", "Open keyboard")}
-              aria-keyshortcuts="Alt+J"
+              aria-keyshortcuts={windows ? "Control+Alt+J" : "Alt+J"}
               aria-expanded={expanded}
               onFocus={(event) => {
                 if (!expanded && event.currentTarget.matches(":focus-visible")) void controls.resize(true);
@@ -380,6 +387,7 @@ export default function IslandEntryApp() {
             >
               {error ? <span role="alert">{error}</span> : (
                 <>
+                  {windows && mark}
                   {!expanded && <RemoteSignal remote={control?.remote} />}
                   {!expanded && recording.sample && <span className="island-recording-dot" role="status"
                     aria-label={recording.sample.phase === "stopping" ? tr("正在保存录屏", "Saving recording") : tr("正在录屏", "Recording")} />}
@@ -401,7 +409,7 @@ export default function IslandEntryApp() {
             {expanded && <Button variant="plain" aria-label={tr("收起灵动岛", "Collapse island")}
               onClick={() => { releasePin(); void controls.resize(false); }}><ChevronUp size={16} /></Button>}
           </div>
-          {expanded && <IslandDock preferences={prefs} view={view}
+          {expanded && <IslandDock preferences={windows ? { ...prefs, remote: false } : prefs} view={view}
             pinned={pinned || !!selection?.fromHeader} change={changeView}
             activate={item => {
               releasePin();

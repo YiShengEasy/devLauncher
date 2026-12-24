@@ -5,7 +5,8 @@ import { Button, Input, Modal, Select } from "@/components/ui/controls";
 import { BUILTIN_FEATURES } from "@/builtins/catalog";
 import { matchingOfficialTemplateId } from "@/api/workflowTemplates";
 import type { Action, WorkflowDefinition } from "@/types/actions";
-import { shortcutLabel, type IslandShortcut } from "@/entry/islandPreferences";
+import { isWindowsPlatform } from "@/platform/shortcuts";
+import { shortcutLabel, validIslandPath, type IslandShortcut } from "@/entry/islandPreferences";
 import { t } from "@/i18n";
 import { nativeMessage } from "@/nativeMessage";
 import "./islandShortcutEditor.css";
@@ -39,11 +40,12 @@ export function IslandShortcutEditor({ initial, items = [], workflows, onSave, o
   onSave: (item: IslandShortcut) => string | void;
   onClose: () => void;
 }) {
+  const windows = isWindowsPlatform();
   const action = initial?.action;
   const savedWorkflow = action?.type === "workflow" ? action.workflowId : "";
   const choices = workflows.filter(w => w.id === savedWorkflow || !matchingOfficialTemplateId(w));
   const [category, setCategory] = useState<Category>(categories.find(([id]) => id === initial?.kind)?.[0] ?? "builtin");
-  const toolOptions = tools.map(tool => ({
+  const toolOptions = tools.filter(tool => !windows || tool.value !== "screenrecord").map(tool => ({
     ...tool, disabled: items.some(item => item.id !== initial?.id && item.kind === tool.value),
   }));
   const [tool, setTool] = useState(() => toolOptions.find(x => x.value === initial?.kind)?.value
@@ -61,19 +63,20 @@ export function IslandShortcutEditor({ initial, items = [], workflows, onSave, o
   const target = category === "builtin" || category === "workflow" ? "" :
     category === "app" ? paths.app.trim().replace(/\/$/, "") : paths[category].trim();
   const url = category === "url" ? website(target) : undefined;
+  const basename = target.split(windows ? /[\\/]/ : "/").filter(Boolean).pop();
   const defaultLabel = category === "builtin" ? shortcutLabel({ id: tool, kind: tool }) :
     category === "workflow" ? workflow?.name :
     category === "url" ? url?.hostname :
-    category === "app" ? target.split("/").pop()?.replace(/\.app$/i, "") :
-    target.split("/").filter(Boolean).pop() || (target === "/" ? "/" : "");
+    category === "app" ? basename?.replace(windows ? /\.exe$/i : /\.app$/i, "") :
+    basename || (target === "/" ? "/" : "");
   const pathTitle = category === "app" ? t("应用路径", "Application path") :
     category === "folder" ? t("文件夹路径", "Folder path") : t("网址", "Website URL");
 
   async function browse(kind: "app" | "folder") {
     try {
       const result = await open(kind === "folder" ? { directory: true, multiple: false } : {
-        directory: false, multiple: false, defaultPath: "/Applications",
-        filters: [{ name: t("应用", "Applications"), extensions: ["app"] }],
+        directory: false, multiple: false, defaultPath: windows ? undefined : "/Applications",
+        filters: [{ name: t("应用", "Applications"), extensions: [windows ? "exe" : "app"] }],
       });
       if (typeof result === "string") {
         setPaths(current => ({ ...current, [kind]: result }));
@@ -88,13 +91,15 @@ export function IslandShortcutEditor({ initial, items = [], workflows, onSave, o
     let next: Action | undefined;
     switch (category) {
       case "app":
-        if (!/^\/(?:[^/]+\/)*[^/]+\.app$/i.test(target)) {
-          return setError(t("请选择 .app 应用或填写完整路径。", "Choose an .app bundle or enter its full path."));
+        if (!validIslandPath("app", target)) {
+          return setError(windows
+            ? t("请选择本机 .exe 应用或填写完整路径。", "Choose a local .exe or enter its full path.")
+            : t("请选择 .app 应用或填写完整路径。", "Choose an .app bundle or enter its full path."));
         }
         next = { type: "app", target, name };
         break;
       case "folder":
-        if (!target.startsWith("/")) return setError(t("请选择文件夹或填写完整路径。", "Choose a folder or enter its full path."));
+        if (!validIslandPath("folder", target)) return setError(t("请选择文件夹或填写完整路径。", "Choose a folder or enter its full path."));
         next = { type: "folder", target, name };
         break;
       case "url":
@@ -139,7 +144,9 @@ export function IslandShortcutEditor({ initial, items = [], workflows, onSave, o
         <span>{pathTitle}</span>
         <div className="island-editor-path">
           <Input aria-label={pathTitle} value={paths[category]} spellCheck={false}
-            placeholder={category === "url" ? "https://example.com" : category === "app" ? "/Applications/Safari.app" : "/Users/me/Documents"}
+            placeholder={category === "url" ? "https://example.com" :
+              windows ? (category === "app" ? "C:\\Windows\\notepad.exe" : "C:\\Users\\me\\Documents") :
+              category === "app" ? "/Applications/Safari.app" : "/Users/me/Documents"}
             onChange={e => { setPaths({ ...paths, [category]: e.target.value }); setError(""); }} />
           {category !== "url" && <Button onClick={() => void browse(category)}>
             <FolderOpen size={15} aria-hidden="true" />{t("浏览", "Browse")}

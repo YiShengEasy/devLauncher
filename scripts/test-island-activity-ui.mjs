@@ -19,6 +19,9 @@ try {
     return route.fulfill({ path: file });
   });
   await page.addInitScript(() => {
+    const windows = sessionStorage.getItem("testPlatform") === "Win32";
+    Object.defineProperty(navigator, "platform", {value:windows ? "Win32" : "MacIntel"});
+    if (windows) Object.defineProperty(window, "devicePixelRatio", {value:1.5});
     const callbacks = new Map();
     const events = new Map();
     let seq = 0;
@@ -545,8 +548,58 @@ try {
     await result.getByText("撤销").waitFor();
     await result.getByText(/智能归档/).waitFor();
   }
+  // WebView2 reports physical drag positions, while the dock uses CSS pixels.
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.setItem("testPlatform","Win32");
+  });
+  await page.setViewportSize({width:112,height:28});
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.reload();
+  const capsule = page.locator(".launcher-island[data-windows=true][data-expanded=false]");
+  await capsule.waitFor();
+  await page.waitForFunction(() => !!window.cameraWidth);
+  await page.evaluate(() => window.cameraWidth(0));
+  await capsule.locator(".island-heartbeat[data-live=true] img").waitFor();
+  assert.equal(await keyboard.getAttribute("aria-keyshortcuts"), "Control+Alt+J");
+  await page.setViewportSize({width:640,height:116});
+  await page.evaluate(() => window.nativeHover("edge"));
+  await transitioning();
+  await page.locator(".launcher-island[data-settled]").waitFor();
+  await page.evaluate(() => window.nativeHover("panel"));
+  await tile("calculator").waitFor();
+  assert.equal(await tile("screenrecord").count(), 0);
+  await page.setViewportSize({width:640,height:303});
+  await tile("totp").hover();
+  await peek.waitFor();
+  await tile("quickmemory").hover();
+  await commands.waitFor();
+  await page.evaluate(() => {
+    window.testFiles = [{id:1,name:"报告.pdf",kind:"文档",created:1,used:0,added:0,modified:1}];
+    window.previewCalls = [];
+  });
+  await page.setViewportSize({width:640,height:334});
+  await tile("filehub").hover();
+  await file.click();
+  assert.deepEqual((await calls()).at(-1),["hub_action",{ids:[1],action:"copy"}]);
+  await page.evaluate(() => window.nativeHover("outside"));
+  await transitioning();
+  await capsule.waitFor();
+  await page.setViewportSize({width:640,height:116});
+  await page.evaluate(() => window.send("tauri://drag-enter",{
+    paths:["C:\\Docs\\报告.pdf"],position:{x:360,y:105}
+  }));
+  await page.getByText("松开以收藏原件").waitFor();
+  await page.getByText("报告.pdf",{exact:true}).waitFor();
+  await page.evaluate(() => window.send("tauri://drag-over",{position:{x:60,y:105}}));
+  await page.getByText("松开以智能归档").waitFor();
+  await page.evaluate(() => window.send("tauri://drag-drop",{
+    paths:["C:\\Docs\\报告.pdf"],position:{x:60,y:105}
+  }));
+  await page.getByRole("button",{name:"复制文件",exact:true}).waitFor();
+  assert.equal(await page.locator(".island-result-actions button").count(), 1);
   assert.deepEqual(errors, []);
-  console.log("PASS island previews, continuous horizontal scrolling, file and clipboard drag-out, drop, status and navigation");
+  console.log("PASS macOS and Windows island motion, previews, scrolling, clipboard, file actions and navigation");
 } finally {
   await browser.close();
 }

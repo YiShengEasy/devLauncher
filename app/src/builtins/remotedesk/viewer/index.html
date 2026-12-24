@@ -8,6 +8,8 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./viewer.css">
   <link rel="stylesheet" href="./picker.css">
+  <link rel="stylesheet" href="./tools.css">
+  <link rel="stylesheet" href="./pointer.css">
   <link rel="modulepreload" href="./controls.js">
   <link rel="modulepreload" href="./gestures.js">
   <script type="module" src="./viewer.js"></script>
@@ -17,6 +19,8 @@
     <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4M8 21h8M7 12l4-4m-4 0h4v4"/></symbol>
     <symbol id="track" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 15h20m-10 0v5"/></symbol>
     <symbol id="adjust" viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="finger" viewBox="0 0 24 24"><path d="M8 12V5a2 2 0 0 1 4 0v6-1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v4a6 6 0 0 1-6 6h-2a5 5 0 0 1-4-2l-5-6a2 2 0 0 1 3-2l2 2z"/></symbol>
     <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="3"/><path d="M5.5 9h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01M5.5 12h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01m3.2 0h.01M8 15h8"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></symbol>
     <symbol id="move" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3m4 4 3 3 3-3m4-10 3 3-3 3"/></symbol>
@@ -65,6 +69,10 @@
       <div id="splitter" role="separator" tabindex="0" aria-controls="stage" aria-orientation="horizontal"
         aria-label="拖动调整桌面和触控板大小，双击复位" data-en-aria-label="Resize desktop and trackpad, double-tap to reset"
         aria-valuemin="30" aria-valuemax="72" aria-valuenow="46"></div>
+      <div id="quick-bar" role="group" aria-label="常用快捷键" data-en-aria-label="Pinned shortcuts">
+        <div id="pins"></div>
+        <button id="customize" aria-label="编辑快捷键" data-en-aria-label="Edit shortcuts" aria-haspopup="dialog">•••</button>
+      </div>
       <section id="pad" aria-label="触控板" data-en-aria-label="Trackpad">
         <div id="surface">
           <svg class="pad-icon" aria-hidden="true" viewBox="0 0 60 40">
@@ -85,6 +93,13 @@
     <footer>
       <div id="tip"></div>
       <section id="panel" hidden>
+        <button id="more-keys" aria-expanded="false" aria-controls="modifiers shortcuts" data-en="More">更多</button>
+        <div id="key-modes">
+          <button id="ime" data-en="Phone" aria-pressed="true">手机输入</button>
+          <button id="pc" data-en="PC keys" aria-pressed="false">电脑键盘</button>
+          <button id="caret-slide" data-en="↔ Cursor">↔ 滑动移光标</button>
+          <button id="close-keys" aria-label="收起键盘" data-en-aria-label="Close keys">×</button>
+        </div>
         <div id="modifiers">
           <button data-mod="Meta" aria-pressed="false">⌘</button><button data-mod="Alt" aria-pressed="false">⌥</button>
           <button data-mod="Control" aria-pressed="false">⌃</button><button data-mod="Shift" aria-pressed="false">⇧</button>
@@ -102,19 +117,35 @@
           <button data-key="Backspace" data-en="Backspace" aria-label="退格，删除光标前的字符" data-en-aria-label="Backspace, delete before cursor">退格</button>
           <button data-key="Delete" data-en="Delete" aria-label="删除，删除光标后的字符" data-en-aria-label="Delete, delete after cursor">删除</button>
         </div>
+        <div id="pc-board"></div>
+        <small id="paste-hint" role="status"></small>
         <form id="typing">
+          <button type="button" id="phone-paste" hidden data-en="Paste" aria-label="从手机粘贴到草稿" data-en-aria-label="Paste from phone into draft">粘贴</button>
           <input aria-label="远程输入" data-en-aria-label="Remote input" id="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入文字或粘贴后发送" data-en-placeholder="Type or paste" maxlength="8000">
           <button class="primary" data-en="Send">发送</button>
         </form>
       </section>
       <nav>
         <button id="pad-mode" aria-pressed="false"><svg><use href="#track"/></svg><span data-en="Pad only">纯触控板</span></button>
+        <button id="apps" hidden aria-haspopup="dialog"><svg><use href="#grid"/></svg><span data-en="Apps">应用</span></button>
+        <button id="touch-mode" aria-pressed="false"><svg><use href="#finger"/></svg><span data-en="Touch">触摸</span></button>
         <button id="keyboard" aria-pressed="false"><svg><use href="#keys"/></svg><span data-en="Keys">键盘</span></button>
         <button id="drag" aria-pressed="false"><svg><use href="#move"/></svg><span data-en="Drag">拖拽</span></button>
         <button id="scale"><svg><use href="#zoom"/></svg><span data-en="Zoom">放大</span></button>
         <button id="full" aria-pressed="false"><svg><use href="#expand"/></svg><span data-en="Full">全屏</span></button>
       </nav>
     </footer>
+    <dialog class="tool-sheet" id="edit-keys" aria-labelledby="keys-title">
+      <form method="dialog"><strong id="keys-title" data-en="Pinned shortcuts">常用快捷键</strong><button class="primary" data-en="Done">完成</button></form>
+      <p data-en="Tap a key to replace it. Drag the handle to reorder.">点按更换快捷键，拖动左侧手柄调整顺序。</p>
+      <div id="key-list"></div>
+      <button id="restore-keys" data-en="Reset to defaults">恢复默认</button>
+    </dialog>
+    <dialog class="tool-sheet" id="launcher" aria-labelledby="apps-title">
+      <form method="dialog"><strong id="apps-title" data-en="Mac apps">Mac 应用</strong><button data-en="Close">关闭</button></form>
+      <input id="app-search" type="search" placeholder="搜索应用" data-en-placeholder="Search apps" autocomplete="off" aria-label="搜索应用" data-en-aria-label="Search apps">
+      <div id="app-message" role="status"></div><div id="app-list"></div>
+    </dialog>
     <dialog id="stream-stats" aria-labelledby="stats-title">
       <form method="dialog">
         <h2 id="stats-title" data-en="Stream performance">连接性能</h2>
@@ -181,8 +212,11 @@
       <p data-en="Gestures use app and system shortcuts. Some may be reserved by your phone.">手势使用应用和系统快捷键，部分手势可能被手机系统拦截。</p>
     </dialog>
     <div id="float-tools" hidden>
+      <button id="quick-type" aria-label="直接输入" data-en-aria-label="Type text"><svg><use href="#keys"/></svg></button>
       <button id="tools-toggle" type="button" aria-expanded="false" aria-label="桌面工具" data-en-aria-label="Desktop tools" aria-controls="floating-actions"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
       <div id="floating-actions" hidden>
+        <button data-control="apps" hidden aria-label="应用" data-en-aria-label="Apps"><svg><use href="#grid"/></svg></button>
+        <button data-control="touch-mode" aria-label="切换触摸模式" data-en-aria-label="Switch input mode"><svg><use href="#finger"/></svg></button>
         <button data-control="keyboard" aria-label="键盘" data-en-aria-label="Keyboard"><svg><use href="#keys"/></svg></button>
         <button data-control="scale" aria-label="缩放" data-en-aria-label="Zoom"><svg><use href="#zoom"/></svg></button>
         <button data-control="drag" aria-label="拖拽" data-en-aria-label="Drag"><svg><use href="#move"/></svg></button>

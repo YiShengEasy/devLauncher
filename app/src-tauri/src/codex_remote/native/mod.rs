@@ -2,6 +2,7 @@
 pub(crate) mod ai;
 mod desktop;
 mod files;
+pub(crate) use files::needs_archive_copy;
 mod http;
 mod login;
 mod tunnel;

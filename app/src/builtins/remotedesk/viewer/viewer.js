@@ -50,10 +50,13 @@ function leaveViewer() {
 $("host").textContent = host;
 // Keep the text field visible on mobile browsers whose on-screen keyboard overlays the page.
 function fitKeyboard() {
-  desk.style.height = desk.classList.contains("typing") && window.visualViewport
-    ? window.visualViewport.height + "px" : "";
+  const viewport = window.visualViewport;
+  const fitting = desk.classList.contains("typing") && viewport && Math.abs(viewport.scale - 1) < 0.01;
+  desk.style.height = fitting ? viewport.height + "px" : "";
+  desk.style.setProperty("--ime-top", fitting && !embedded ? viewport.offsetTop + "px" : "0px");
 }
 window.visualViewport?.addEventListener("resize", fitKeyboard);
+window.visualViewport?.addEventListener("scroll", fitKeyboard);
 document.addEventListener("focusin", fitKeyboard);
 let socket, credentials, reconnect, retry = 0, suspended = false, heartbeat, attempt, routeTimer, watchdog;
 const network = navigator.connection;
@@ -106,10 +109,25 @@ function setVideoOptions(enabled, limited) {
 
 // Keep the requested JPEG preset. Back off only while sustained frame
 // pressure blocks control messages, then retry during a low-latency interval.
-function checkJpegPressure(ws, rtt, ack) {
+function checkJpegPressure(ws, rtt, ack, frameMs) {
   if (ws.route || videoEnabled || legacy.value !== "sharp" || !ws.chunks) return;
   const p = ws.pressure ??= { high: 0, low: 0, until: 0, delay: 20000 };
   const now = performance.now();
+  // A three-second ping interval is too long during a drag. Time the
+  // complete chunk stream locally (including decode), ignoring idle time
+  // before the announcement. Two separate slow frames must coincide with
+  // input. Let only the periodic end-to-end measurements restore HD.
+  if (frameMs !== undefined) {
+    if (p.until) return;
+    if (frameMs < 190 || (!pressed.size && Date.now() - lastInput > 900)) {
+      p.slowFrame = undefined;
+    } else if (now - p.slowFrame <= 2500) {
+      p.slowFrame = undefined;
+      p.until = now + p.delay;
+      updateQuality();
+    } else p.slowFrame = now;
+    return;
+  }
   if (p.until) {
     p.low = rtt < 135 && ack < 210 ? p.low + 1 : 0;
     if (now >= p.until && p.low >= 3) {
@@ -278,6 +296,7 @@ function cleanUp(handoff = false) {
   if (handoff) controlsUI.pause();
   else controlsUI.reset();
   const old = socket;
+  if (old) window.dispatchEvent(new CustomEvent("desktop-apps", { detail: {type:"support", ok:false} }));
   socket = null;
   setVideoOptions(false, false);
   attempt?.abort();
@@ -398,6 +417,10 @@ function videoSession(ws, options, canRefresh) {
     supported = result.supported;
     update();
   }).catch(() => {});
+  function armWatchdog() {
+    clearTimeout(timer);
+    if (pending.size) timer = setTimeout(refresh, canRefresh ? 600 : 1500);
+  }
   function read(data, key, queueMs) {
     if (!route || failed) throw Error("video disabled");
     if (!key && waitingKey) return null;
@@ -428,7 +451,9 @@ function videoSession(ws, options, canRefresh) {
           const entry = pending.get(frame.timestamp);
           if (current !== decoder || !entry) return frame.close();
           pending.delete(frame.timestamp);
-          if (!pending.size) clearTimeout(timer);
+          // Some mobile decoders always hold one frame. Watch for lack
+          // of progress, not for the queue to ever become completely empty.
+          armWatchdog();
           entry.resolve(frame);
         },
         error() { if (current === decoder) refresh(); },
@@ -438,8 +463,8 @@ function videoSession(ws, options, canRefresh) {
     if (pending.size >= 3) { refresh(); return null; }
     return new Promise(resolve => {
       timestamp = Math.max(timestamp + 1, Math.round(performance.now() * 1000));
-      if (!pending.size) timer = setTimeout(refresh, canRefresh ? 600 : 1500);
       pending.set(timestamp, { resolve });
+      if (pending.size === 1) armWatchdog();
       try {
         decoder.decode(new EncodedVideoChunk({
           type: key ? "key" : "delta", timestamp, data: new Uint8Array(data, 8),
@@ -450,7 +475,7 @@ function videoSession(ws, options, canRefresh) {
   return { reset, read, update, fallback, refresh, get refreshes() { return refreshes; } };
 }
 
-async function draw(data, source, revision, queueMs, prepared) {
+async function draw(data, source, revision, queueMs, prepared, superseded) {
   const header = new DataView(data, 0, 8);
   const w = header.getUint16(0), h = header.getUint16(2);
   const x = header.getUint16(4), y = header.getUint16(6);
@@ -463,7 +488,7 @@ async function draw(data, source, revision, queueMs, prepared) {
       video?.reset();
       image = await decode(new Blob([new Uint8Array(data, 8)], { type: "image/jpeg" }));
     }
-    if (!image || socket !== source || revision !== displayRevision) return;
+    if (!image || socket !== source || revision !== displayRevision || (avc && superseded())) return;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -1004,7 +1029,7 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
       ...(paired && wssChunks && { chunks: ws.chunks, viewer: true, rtc: typeof RTCPeerConnection === "function",
         secure: window.isSecureContext, direct: !!direct, turn: !!direct?.turn, p2p: !!direct?.p2p }) }));
   };
-  let partial, offset = 0;
+  let partial, offset = 0, announced, sequence = 0, decoded = 0;
   const progress = (binary, assembled, decode = false) => {
     if (!displayed && ws.chunks && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "frameProgress", binary, assembled, decode, visible: tabVisible, buffer: offset }));
@@ -1017,6 +1042,7 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
     if (ws.chunks && typeof e.data === "string" && e.data.startsWith("frame:")) {
       const size = Number(e.data.slice(6));
       if (partial || !Number.isInteger(size) || size < 8 || size > 16 * 1024 * 1024) return ws.close();
+      announced = performance.now();
       partial = new Uint8Array(size);
       offset = 0;
       progress(false, false);
@@ -1028,7 +1054,7 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
       if (!offset) progress(true, false);
       offset += e.data.byteLength;
       if (offset < partial.length) return;
-      e = { data: partial.buffer };
+      e = { data: partial.buffer, announced };
       partial = undefined;
       progress(true, true);
     }
@@ -1044,6 +1070,7 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
         pin.value = "";
         gate.hidden = true;
         desk.hidden = false;
+        window.dispatchEvent(new CustomEvent("desktop-apps", { detail: {type:"support", ok:hello.apps === true} }));
         // Reserve the monitor's final space before the first frame enables input.
         controlsUI.prepare(hello.screen_w / hello.screen_h);
         $("status").textContent = connected();
@@ -1064,6 +1091,8 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
         preferLan();
         ping();
         for (const frame of earlyFrames.splice(0)) ws.onmessage(frame);
+      } else if (hello?.apps === true && (msg.type === "apps" || msg.type === "openApp")) {
+        window.dispatchEvent(new CustomEvent("desktop-apps", { detail:msg }));
       } else if (msg.type === "videoUnavailable") {
         video?.fallback();
       } else if (msg.type === "pong" && msg.id === pingId) {
@@ -1118,11 +1147,20 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
     // Decode adjacent AVC packets concurrently on a buffered mobile decoder.
     // Keep painting and ACKs ordered. JPEG deltas must never overtake a full frame.
     let prepared;
-    if (ws.chunks && video && e.data.byteLength >= 8) {
+    const number = ++sequence;
+    if ((ws.chunks || ws.split) && video && e.data.byteLength >= 8) {
       const header = new DataView(e.data, 0, 8);
       if (header.getUint16(4) === 0xffff && header.getUint16(0) && header.getUint16(2) &&
           Math.max(header.getUint16(0), header.getUint16(2)) <= 4096) {
-        try { prepared = Promise.resolve(video.read(e.data, header.getUint16(6) & 1, 0)); }
+        try {
+          // Keep WebRTC and WSS decoders fed in order. Never discard an
+          // encoded delta. A newer decoded picture can replace an older
+          // paint without breaking the decoder chain or the ACK order.
+          prepared = Promise.resolve(video.read(e.data, header.getUint16(6) & 1, 0)).then(image => {
+            if (image) decoded = Math.max(decoded, number);
+            return image;
+          });
+        }
         catch { video.refresh(); prepared = Promise.resolve(null); }
       }
     }
@@ -1132,13 +1170,17 @@ async function connect(handoff = false, restorePath = null, prepared = null) {
         return;
       }
       const begin = performance.now();
-      const painted = await draw(e.data, ws, revision, begin - received, prepared);
+      const painted = await draw(e.data, ws, revision, begin - received, prepared,
+        () => displayed && decoded > number);
       const end = performance.now();
       if (revision !== displayRevision) return;
       if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
       // Drain old video packets while the host switches to a full JPEG.
       ws.send('{"type":"ack"}');
       if (!painted) return;
+      if (displayed && painted === "JPEG" && e.announced !== undefined) {
+        checkJpegPressure(ws, undefined, undefined, end - e.announced);
+      }
       queueMs += begin - received;
       drawMs += end - begin;
       codec = painted;

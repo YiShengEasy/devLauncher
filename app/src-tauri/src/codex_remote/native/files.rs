@@ -31,6 +31,11 @@ fn sensitive(s: &str) -> bool {
     excluded(s, false)
 }
 
+// Build output can only be served from a separate, allowed location.
+pub(crate) fn needs_archive_copy(path: &str) -> bool {
+    excluded(path, false) && !excluded(path, true)
+}
+
 fn excluded(s: &str, archived_source: bool) -> bool {
     static SKIPPED_DIRECTORY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -224,6 +229,7 @@ impl<'a> Access<'a> {
             return Err("无效的文件筛选条件".into());
         }
         let folder = query["folder"].as_str().unwrap_or_default();
+        let archive = query["view"] == "archive";
         let q = fold(query["q"].as_str().unwrap_or_default());
         if q.len() > 1024 {
             return Err("无效的文件筛选条件".into());
@@ -303,15 +309,18 @@ impl<'a> Access<'a> {
             if self.can_upload() && !roots.contains(&self.inbox) {
                 roots.push(self.inbox.clone());
             }
-            for root in roots {
-                add(root, true, None)?;
+            if !archive {
+                for root in roots {
+                    add(root, true, None)?;
+                }
             }
             if let Some(db) = db.as_ref().filter(|_| self.grant["library"] == true) {
                 let mut stmt = db.prepare("SELECT id,path FROM files WHERE json_valid(meta)
+                    AND (NOT ?1 OR json_type(meta,'$.archived')='true' OR json_type(meta,'$.referenced')='true')
                     ORDER BY max(coalesce(json_extract(meta,'$.used'),0),coalesce(json_extract(meta,'$.modified'),0),
                     coalesce(json_extract(meta,'$.added'),0)) DESC,id DESC").map_err(|_| INDEX)?;
                 let rows = stmt
-                    .query_map([], |row| {
+                    .query_map([archive], |row| {
                         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
                     })
                     .map_err(|_| INDEX)?;
@@ -662,6 +671,64 @@ mod tests {
     }
 
     #[test]
+    fn island_references_use_the_original_in_recent_and_archive() {
+        let (_temp, home) = fixture();
+        let hub = home.join("Library/Application Support/com.yisheng.app/filehub");
+        fs::create_dir_all(&hub).unwrap();
+        let db = Connection::open(hub.join("index.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE files(id INTEGER PRIMARY KEY,path TEXT UNIQUE,meta TEXT NOT NULL)",
+        )
+        .unwrap();
+        for (id, name, archived, referenced) in [
+            (1, "original.txt", false, true),
+            (2, "scanned.txt", false, false),
+            (3, "copy.txt", true, false),
+            (4, "settings.json", false, true),
+        ] {
+            let path = home.join("Downloads").join(name);
+            fs::write(&path, name).unwrap();
+            let meta = json!({"path":path,"id":id,"sensitive":false,"original":path,
+                              "archived":archived,"referenced":referenced});
+            db.execute(
+                "INSERT INTO files VALUES (?,?,?)",
+                rusqlite::params![id, path.to_str().unwrap(), meta.to_string()],
+            )
+            .unwrap();
+        }
+        let grant = json!({"library":true});
+        let access = Access::new(&grant, home.clone()).unwrap();
+        for (view, count) in [("recent", 3), ("archive", 2)] {
+            let page = access.list(&json!({"view":view})).unwrap();
+            let items = page["items"].as_array().unwrap();
+            assert_eq!(items.len(), count);
+            assert_eq!(items[0]["name"], "copy.txt");
+            assert_eq!(items.last().unwrap()["name"], "original.txt");
+            assert!(!page.to_string().contains(home.to_str().unwrap()));
+        }
+        let query = json!({"view":"archive","q":"original"});
+        let page = access.list(&query).unwrap();
+        let id = page["items"][0]["id"].as_str().unwrap();
+        let path = home.join("Downloads/original.txt");
+        let (file, _) = access.download(id).unwrap();
+        assert_eq!(
+            file.metadata().unwrap().ino(),
+            fs::metadata(&path).unwrap().ino()
+        );
+        fs::write(&path, "latest").unwrap();
+        assert!(access.download(id).is_err());
+        let fresh = access.list(&query).unwrap();
+        let id = fresh["items"][0]["id"].as_str().unwrap();
+        let (mut file, _) = access.download(id).unwrap();
+        let mut body = String::new();
+        file.read_to_string(&mut body).unwrap();
+        assert_eq!(body, "latest");
+        db.execute("DELETE FROM files WHERE id=1", []).unwrap();
+        assert!(access.download(id).is_err());
+        assert_eq!(access.list(&query).unwrap()["items"], json!([]));
+    }
+
+    #[test]
     fn archived_build_download_checks_the_copy_and_source_privacy() {
         let (_temp, home) = fixture();
         let path = home.join("Downloads/Setup.exe");
@@ -674,6 +741,9 @@ mod tests {
         )
         .unwrap();
         let source = home.join("target/release/Setup.exe");
+        assert!(needs_archive_copy(source.to_str().unwrap()));
+        assert!(!needs_archive_copy("target/release/secret.txt"));
+        assert!(!needs_archive_copy(path.to_str().unwrap()));
         let meta = json!({"path":path,"id":1,"sensitive":false,"archived":true,"original":source});
         db.execute(
             "INSERT INTO files VALUES (1,?,?)",

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import WebSocket, { WebSocketServer } from 'ws'
 import { lifetime } from './devices.mjs'
 import { check } from './messages.mjs'
+import { desktopApps } from './desktop-apps.mjs'
 
 let sessionNumber = 0
 const valid = value => typeof value === 'string' && /^[\w-]{32}$/.test(value)
@@ -354,6 +355,9 @@ export class DesktopAccess {
             else clearTimeout(ackDeadline)
           }
         }
+        const canLaunch = () => !closed && grant.connected && grant.disconnect === disconnect &&
+          this.#current(grant) && host.readyState === WebSocket.OPEN && phone.readyState === WebSocket.OPEN
+        let applications
         let activeEchoes = 0, activeLast = 0
         const relay = to => (chunk, binary) => {
           if (grant.disconnect !== disconnect || !this.#current(grant) ||
@@ -390,6 +394,16 @@ export class DesktopAccess {
           if (!binary && (to === host || draining || tracing())) {
             try {
               const msg = JSON.parse(chunk)
+              if (to === host && (msg?.type === 'apps' || msg?.type === 'openApp')) {
+                // Only a verified Mac hello enables the launcher. Never pass
+                // launcher requests to the native mouse/keyboard input path.
+                if (!applications || !canLaunch()) return
+                idle.refresh()
+                applications(msg).then(reply => {
+                  if (reply && canLaunch()) forward(JSON.stringify(reply), false)
+                }).catch(() => disconnect('send'))
+                return
+              }
               if (to === host && msg?.type === 'frameProgress') {
                 trace('frame-progress', { ...info, binary: msg.binary, assembled: msg.assembled, visible: msg.visible,
                   decode: msg.decode, buffer: msg.buffer })
@@ -432,6 +446,11 @@ export class DesktopAccess {
           let hello
           try { hello = JSON.parse(data) } catch { return forward(data, binary) }
           if (hello?.type !== 'hello') return forward(data, binary)
+          if (hello.mac === true && process.platform === 'darwin') {
+            applications = desktopApps(canLaunch)
+            hello.apps = true
+            data = JSON.stringify(hello)
+          }
           if (issueHandoff) {
             // Only the authenticated viewer receives this ephemeral proof.
             // It is not sent to the capture host or recorded in diagnostics.

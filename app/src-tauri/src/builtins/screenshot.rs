@@ -1129,7 +1129,8 @@ pub fn cancel_screenshot_workflow_capture(
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn create_pinned_screenshot_window(
     app: tauri::AppHandle,
     state: tauri::State<'_, ScreenshotCaptureState>,

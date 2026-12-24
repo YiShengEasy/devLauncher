@@ -1,14 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   bindingModifier,
   getGlobalShortcutLabels,
   getGlobalShortcuts,
   isMacPlatform,
+  isWindowsPlatform,
   keyIdToShortcut,
   launcherKey,
 } from "./shortcuts";
 
 describe("shortcut platform mapping", () => {
+  it("detects Windows WebView2 and handles a missing browser platform", () => {
+    expect(isWindowsPlatform("Win32")).toBe(true);
+    expect(isWindowsPlatform("Win64")).toBe(true);
+    expect(isWindowsPlatform("Windows")).toBe(true);
+    expect(isWindowsPlatform("MacIntel")).toBe(false);
+    expect(isWindowsPlatform("Linux x86_64")).toBe(false);
+    vi.stubGlobal("navigator", undefined);
+    try {
+      expect(isWindowsPlatform()).toBe(false);
+      expect(isMacPlatform()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("detects macOS-like platform strings", () => {
     expect(isMacPlatform("MacIntel")).toBe(true);
     expect(isMacPlatform("MacPPC")).toBe(true);

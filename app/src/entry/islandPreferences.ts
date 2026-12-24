@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { BUILTIN_FEATURES, isBuiltinFeature } from "@/builtins/catalog";
 import { t } from "@/i18n";
+import { isWindowsPlatform } from "@/platform/shortcuts";
 import type { Action } from "@/types/actions";
 
 export type IslandShortcut = { id: string; kind: string; label?: string; action?: Action };
@@ -14,7 +15,7 @@ export type IslandPreferences = {
 };
 
 export const defaultIslandPreferences: IslandPreferences = {
-  items: ["search", "clipboard", "filehub", "screenshot", "screenrecord", "totp", "quickmemory", "operations"]
+  items: ["search", "clipboard", "filehub", "screenshot", isWindowsPlatform() ? "calculator" : "screenrecord", "totp", "quickmemory", "operations"]
     .map(kind => ({ id: kind, kind })),
   projects: true, codex: true, remote: true, wave: 140, delay: 135,
 };
@@ -32,6 +33,19 @@ export function shortcutLabel(item: IslandShortcut) {
     || (isBuiltinFeature(item.kind) ? BUILTIN_FEATURES[item.kind].name : item.kind);
 }
 
+export function validIslandPath(kind: "app" | "folder", target: string) {
+  if (!target || target.includes("\0")) return false;
+  if (!isWindowsPlatform()) {
+    return kind === "folder" ? target.startsWith("/") : /^\/(?:[^/]+\/)*[^/]+\.app\/?$/i.test(target);
+  }
+  const path = target.replaceAll("/", "\\");
+  if (/[\x00-\x1f"<>|?*]/.test(path) || path.startsWith("\\\\.\\")) return false;
+  const drive = /^[a-z]:\\/i.test(path);
+  const share = /^\\\\[^\\]+\\[^\\]+/.test(path);
+  if ((!drive && !share) || path.slice(drive ? 2 : 0).includes(":")) return false;
+  return kind === "folder" || (drive && /\\[^\\]+\.exe$/i.test(path));
+}
+
 // Rebuild the supported action fields. Never take a native command, app arguments,
 // sign-in options or an external folder opener from web storage.
 function shortcut(value: unknown): IslandShortcut | undefined {
@@ -39,6 +53,7 @@ function shortcut(value: unknown): IslandShortcut | undefined {
   const { id, kind, label, action } = value as IslandShortcut;
   if (typeof id !== "string" || !id.trim() || typeof kind !== "string") return;
   const item = { id, kind, ...(typeof label === "string" && label.trim() ? { label: label.trim() } : {}) };
+  if (kind === "screenrecord" && isWindowsPlatform()) return;
   if (kind === "search" || kind === "calculator" || isBuiltinFeature(kind)) return item;
   if (!action || action.type !== kind || typeof action.name !== "string" || !action.name.trim()) return;
   const name = action.name.trim();
@@ -53,7 +68,7 @@ function shortcut(value: unknown): IslandShortcut | undefined {
       const url = new URL(target);
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
     } catch { return; }
-  } else if (!target.startsWith("/") || (kind === "app" && !/\.app\/?$/i.test(target))) return;
+  } else if (!validIslandPath(action.type, target)) return;
   return { ...item, action: { type: action.type, name, target } };
 }
 

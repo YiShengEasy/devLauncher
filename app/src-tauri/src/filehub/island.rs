@@ -31,13 +31,20 @@ pub fn island_phone_candidate(window: WebviewWindow, path: String) -> bool {
 }
 
 #[tauri::command]
-pub async fn island_files(window: WebviewWindow, filter: ShelfFilter) -> Result<Vec<File>, String> {
-    run(&window, &["island"], move |_, db| list(&db, filter)).await
+pub async fn island_files(
+    window: WebviewWindow,
+    filter: ShelfFilter,
+    project: Option<String>,
+) -> Result<Vec<File>, String> {
+    run(&window, &["island"], move |_, db| {
+        list(&db, filter, project.as_deref().unwrap_or(""))
+    })
+    .await
 }
 
 // Rank within the selected collection before limiting the result. The webview
 // receives only display metadata; every operation resolves its ID afresh.
-fn list(db: &Connection, filter: ShelfFilter) -> Res<Vec<File>> {
+fn list(db: &Connection, filter: ShelfFilter, project: &str) -> Res<Vec<File>> {
     let predicate = match filter {
         ShelfFilter::All => "1",
         ShelfFilter::Created => "date(created/1000,'unixepoch','localtime') BETWEEN date('now','localtime','-6 days') AND date('now','localtime')",
@@ -56,10 +63,12 @@ fn list(db: &Connection, filter: ShelfFilter) -> Res<Vec<File>> {
          json_extract(meta,'$.used') AS used, json_extract(meta,'$.added') AS added
          FROM files WHERE NOT json_extract(meta,'$.missing')
          AND NOT json_extract(meta,'$.sensitive') AND ({predicate})
+         AND (?1='' OR json_extract(meta,'$.project')=?1
+              OR EXISTS (SELECT 1 FROM json_each(meta,'$.relatedProjects') WHERE value=?1))
          ORDER BY {order} DESC, id DESC LIMIT 64"
     );
     let mut statement = db.prepare(&sql)?;
-    let mut rows = statement.query([])?;
+    let mut rows = statement.query([project])?;
     let mut cards = Vec::new();
     while let Some(row) = rows.next()? {
         let f: File = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
@@ -68,6 +77,7 @@ fn list(db: &Connection, filter: ShelfFilter) -> Res<Vec<File>> {
             name: f.name,
             kind: f.kind,
             project: f.project,
+            related_projects: f.related_projects,
             created: f.created,
             modified: f.modified,
             added: f.added,
@@ -186,7 +196,7 @@ mod tests {
                 rusqlite::params![id, serde_json::to_string(&f)?],
             )?;
         }
-        let cards = list(&db, ShelfFilter::All)?;
+        let cards = list(&db, ShelfFilter::All, "")?;
         assert_eq!(cards.len(), 64);
         assert!(cards
             .iter()
@@ -198,9 +208,19 @@ mod tests {
             (ShelfFilter::Temporary, 3),
             (ShelfFilter::Project, 4),
         ] {
-            let rows = list(&db, filter)?;
+            let rows = list(&db, filter, "")?;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].id, id);
+        }
+        db.execute(
+            "UPDATE files SET meta=json_set(meta,'$.project','Recent') WHERE id>4",
+            [],
+        )?;
+        db.execute(r#"UPDATE files SET meta=json_set(meta,'$.relatedProjects',json('["Other"]')) WHERE id=4"#, [])?;
+        for name in ["Project", "Other"] {
+            let rows = list(&db, ShelfFilter::Project, name)?;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].id, 4);
         }
         Ok(())
     }

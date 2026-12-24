@@ -9,7 +9,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Res<Self> {
-        let dir = tempfile::tempdir()?;
+        let dir = tempfile::Builder::new()
+            .prefix("filehub-tests-")
+            .tempdir()?;
         let (h, rx) = Hub::create(dir.path().join("index"), dir.path().join("资料库"))?;
         let db = h.connect()?;
         Ok(Self { dir, h, db, rx })
@@ -596,5 +598,100 @@ fn clipboard_image_archives_jpeg_without_a_stale_temp_path() -> Res<()> {
         }
     )
     .is_err());
+    Ok(())
+}
+
+#[test]
+fn island_matches_each_original_before_archiving() -> Res<()> {
+    let f = Fixture::new()?;
+    let paths = ["work/sub/a.txt", "work/b.txt", "work-other/c.txt"]
+        .into_iter()
+        .map(|name| store::display(&f.write(name, name)?))
+        .collect::<Res<Vec<_>>>()?;
+    let folders = [("work", "Parent"), ("work/sub", "Nested")].map(|(path, name)| Folder {
+        path: f.dir.path().join(path).to_string_lossy().into_owned(),
+        project: name.into(),
+        ..Folder::default()
+    });
+    let mut roots = projects::roots(&folders);
+    let result = import_many_from(
+        &f.h,
+        &f.db,
+        paths.clone(),
+        "archive",
+        "",
+        store::ImportSource::Manual(&roots),
+    )?;
+    assert!(result.errors.is_empty());
+    assert_eq!(result.ids.len(), 3);
+    for (id, expected) in result.ids.iter().zip(["Nested", "Parent", ""]) {
+        let item = store::get(&f.db, *id)?;
+        assert!(item.archived);
+        assert_eq!(item.project, expected);
+    }
+    let manual = store::import_from(
+        &f.db,
+        &f.h.settings(&f.db)?,
+        Path::new(&paths[0]),
+        "project",
+        "Chosen",
+        store::ImportSource::Manual(&roots),
+    )?;
+    let item = store::get(&f.db, manual.id())?;
+    assert_eq!(item.related_projects, ["Chosen"]);
+    let names = projects::names(&f.db, &f.h.settings(&f.db)?)?;
+    for name in ["Chosen", "Nested", "Parent"] {
+        assert!(names.iter().any(|n| n == name));
+    }
+    roots.push((roots[1].0.clone(), "Ambiguous".into()));
+    assert_eq!(projects::infer(Path::new(&paths[0]), &roots), None);
+    Ok(())
+}
+
+#[test]
+fn island_reference_records_only_metadata_and_undo_preserves_original() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("work/notes.txt", "original")?;
+    let roots = [(path.parent().unwrap().to_owned(), "Project".to_owned())];
+    let result = import_many_from(
+        &f.h,
+        &f.db,
+        vec![store::display(&path)?],
+        "reference",
+        "",
+        store::ImportSource::Manual(&roots),
+    )?;
+    assert!(result.message.contains("已引用"));
+    let id = result.ids[0];
+    let linked = store::get(&f.db, id)?;
+    assert_eq!(linked.project, "Project");
+    assert!(linked.referenced && !linked.archived && !linked.temporary && !linked.favorite);
+    assert_eq!(store::checked(&linked)?, path);
+    let digest: String =
+        f.db.query_row("SELECT hash FROM files WHERE id=?", [id], |r| r.get(0))?;
+    assert!(digest.is_empty());
+    assert!(matches!(f.rx.try_recv(), Ok(Job::Index)));
+    let manual = store::import(&f.db, &f.h.settings(&f.db)?, &path, "reference", "Other")?;
+    assert_eq!(manual.id(), id);
+    assert_eq!(store::get(&f.db, id)?.related_projects, ["Other"]);
+    store::undo(&f.db, &manual)?;
+    let (_, steps) = f.h.undos.lock().unwrap().pop_back().unwrap();
+    store::undo(&f.db, &steps[0])?;
+    assert!(store::get(&f.db, id).is_err());
+    assert_eq!(fs::read_to_string(&path)?, "original");
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn island_reference_preserves_remote_access_to_build_output() -> Res<()> {
+    let f = Fixture::new()?;
+    let path = f.write("work/target/release/setup.exe", "build")?;
+    let step = f.add(&path, "reference")?;
+    let item = store::get(&f.db, step.id())?;
+    assert!(item.archived && !item.referenced);
+    assert_ne!(Path::new(&item.path), path);
+    assert_eq!(fs::read_to_string(&item.path)?, "build");
+    assert_eq!(item.original, store::display(&path)?);
     Ok(())
 }

@@ -81,7 +81,7 @@ test('isolated launcher restores a failed tunnel without restarting Codex or cha
   mkdirSync(frp, { recursive: true, mode: 0o700 })
   const source = fileURLToPath(new URL('../', import.meta.url))
   const snapshot = prepareRuntime(source, work)
-  for (const item of ['index.html', 'viewer.js', 'controls.js', 'gestures.js', 'viewer.css', 'picker.js', 'picker.css']) {
+  for (const item of ['index.html', 'viewer.js', 'controls.js', 'gestures.js', 'tools.js', 'tools.css', 'pointer.css', 'viewer.css', 'picker.js', 'picker.css']) {
     assert.equal(existsSync(join(snapshot, 'dist', 'desktop', item)), true)
   }
   assert.equal(existsSync(join(snapshot, 'server', 'desktop.mjs')), true)

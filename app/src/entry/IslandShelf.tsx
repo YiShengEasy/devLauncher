@@ -9,6 +9,7 @@ import { clipboardEntryTitle } from "@/components/clipboardPanelModel";
 import type { ClipboardEntry, ClipboardFavorite } from "@/types/actions";
 import { t } from "@/i18n";
 import { nativeMessage } from "@/nativeMessage";
+import { isWindowsPlatform } from "@/platform/shortcuts";
 import { useCardStrip } from "./island/useCardStrip";
 import "./IslandShelf.css";
 
@@ -44,9 +45,9 @@ export function shelfCards(view: ShelfView, files: HubFile[], history: Clipboard
   return view === "recent" || view === "saved" ? cards.sort((a, b) => b.time - a.time) : cards;
 }
 
-async function loadCards(view: ShelfView, filter: Filter) {
+async function loadCards(view: ShelfView, filter: Filter, project: string) {
   const [files, history, favorites] = await Promise.all([
-    view === "clips" ? [] : invoke<HubFile[]>("island_files", { filter: view === "files" ? filter : view === "saved" ? "saved" : "all" }),
+    view === "clips" ? [] : invoke<HubFile[]>("island_files", { project: filter === "project" ? project : "", filter: view === "files" ? filter : view === "saved" ? "saved" : "all" }),
     view === "files" || view === "saved" ? [] : invoke<ClipboardEntry[]>("get_clipboard_history", { previews: true }),
     view === "files" ? [] : invoke<ClipboardFavorite[]>("get_clipboard_favorites", { previews: true }),
   ]);
@@ -61,6 +62,10 @@ function age(time: number) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return t(hours + " 小时前", hours + "h ago");
   return t(Math.floor(hours / 24) + " 天前", Math.floor(hours / 24) + "d ago");
+}
+
+export function projectLabel(file: HubFile) {
+  return [file.project, ...(file.relatedProjects ?? [])].filter(Boolean).join(" · ");
 }
 
 function fileTime(file: HubFile, filter: Filter) {
@@ -97,8 +102,10 @@ function ShelfCard({ card, filter, run, drag }: {
   const { file, clip } = card;
   const [Icon, label, kind] = clip ? clipKind(clip) : [Files, "", file.kind];
   const title = file ? file.name : clipboardEntryTitle(clip);
-  const canDrag = !!file || clip?.kind === "files";
-  const action = file ? t("预览，或拖出文件", "Preview or drag out")
+  const windows = isWindowsPlatform();
+  const canDrag = !windows && (!!file || clip?.kind === "files");
+  const action = file && windows ? t("复制文件", "Copy file")
+    : file ? t("预览，或拖出文件", "Preview or drag out")
     : canDrag ? t("复制，或拖出文件", "Copy or drag out") : t("复制", "Copy");
   const star = card.saved ? t("取消收藏", "Unfavorite") : t("加入收藏", "Favorite");
   return <div className="ishelf-card" data-kind={kind}>
@@ -124,13 +131,14 @@ function ShelfCard({ card, filter, run, drag }: {
       }}
       onClick={e => {
         if (dragged.current && e.detail) return;
-        if (file) run(() => hub.action([file.id], "preview"));
+        if (file && windows) run(() => hub.action([file.id], "copy"), t("已复制文件", "File copied"));
+        else if (file) run(() => hub.action([file.id], "preview"));
         else run(() => invoke("copy_clipboard_entry", { id: clip.id }), t("已复制", "Copied"));
       }}>
       {file ? <>
         <FileIcon key={file.modified} file={file} grid />
         <strong>{title}</strong>
-        <small>{fileTime(file, filter)}</small>
+        <small title={projectLabel(file)}>{filter === "project" && projectLabel(file) || fileTime(file, filter)}</small>
       </> : <>
         <span><Icon size={14}/>{label}</span>
         {clip.kind === "image" && clip.data
@@ -151,8 +159,35 @@ export function IslandShelf(props: Props) {
   return <Shelf key={props.view} {...props}/>;
 }
 
+function ProjectFilters({ revision, value, select, back }: {
+  revision: number; value: string; select: (name: string) => void; back: () => void;
+}) {
+  const [names, setNames] = useState<string[]>([]);
+  const rail = useCardStrip(names.length);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void hub.state().then(state => {
+      if (live) { setNames(state.projects); setFailed(false); }
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [revision]);
+  return <div className="ishelf-filters">
+    <Button variant="plain" onClick={back}><ChevronLeft size={14}/>{t("返回", "Back")}</Button>
+    <Button variant="plain" aria-pressed={!value} onClick={() => select("")}>{t("全部项目", "All projects")}</Button>
+    <Button variant="plain" aria-label={t("上一组项目", "Previous projects")} disabled={!rail.edges.prev} onClick={() => rail.scroll(-1)}><ChevronLeft size={14}/></Button>
+    <div className="ishelf-projects" ref={rail.strip} onScroll={rail.update}>
+      {failed && <small>{t("项目加载失败", "Projects unavailable")}</small>}
+      {names.map(name => <Button variant="plain" key={name} title={name} aria-pressed={value === name}
+        onClick={() => select(name)}><span>{name}</span></Button>)}
+    </div>
+    <Button variant="plain" aria-label={t("下一组项目", "Next projects")} disabled={!rail.edges.next} onClick={() => rail.scroll(1)}><ChevronRight size={14}/></Button>
+  </div>;
+}
+
 function Shelf({ view, onClose, openHub, openClipboard }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [project, setProject] = useState("");
   const [cards, setCards] = useState<Card[]>();
   const [message, setMessage] = useState("");
   const [revision, refresh] = useState(0);
@@ -161,11 +196,11 @@ function Shelf({ view, onClose, openHub, openClipboard }: Props) {
 
   useEffect(() => {
     let live = true;
-    void loadCards(view, filter).then(list => { if (live) setCards(list); }).catch(() => {
+    void loadCards(view, filter, project).then(list => { if (live) setCards(list); }).catch(() => {
       if (live) { setCards([]); setMessage(t("加载失败", "Load failed")); }
     });
     return () => { live = false; };
-  }, [view, filter, revision]);
+  }, [view, filter, project, revision]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -216,6 +251,14 @@ function Shelf({ view, onClose, openHub, openClipboard }: Props) {
     });
   }
 
+  function choose(next: Filter, name = "") {
+    if (next === filter && project === name) return;
+    setFilter(next);
+    setProject(name);
+    setCards(undefined);
+    strip.current!.scrollLeft = 0;
+  }
+
   return <section className="ishelf" aria-label={titles[view]}>
     <div className="ishelf-bar">
       <strong>{titles[view]}</strong>
@@ -226,9 +269,11 @@ function Shelf({ view, onClose, openHub, openClipboard }: Props) {
       <Button variant="plain" aria-label={t("下一页", "Next page")} disabled={!paging.next} onClick={() => scroll(1)}><ChevronRight size={15}/></Button>
       <Button variant="plain" aria-label={t("关闭卡片", "Close cards")} onClick={onClose}><X size={15}/></Button>
     </div>
-    {view === "files" && <div className="ishelf-filters">
+    {view === "files" && filter === "project" && <ProjectFilters revision={revision} value={project}
+      select={name => choose("project", name)} back={() => choose("all")}/>}
+    {view === "files" && filter !== "project" && <div className="ishelf-filters">
       {(Object.keys(filters) as Filter[]).map(id => <Button variant="plain" key={id} aria-pressed={filter === id}
-        onClick={() => { if (filter !== id) { setFilter(id); setCards(undefined); strip.current!.scrollLeft = 0; } }}>
+        onClick={() => choose(id)}>
         {filters[id]}
       </Button>)}
     </div>}

@@ -29,6 +29,7 @@ pub struct File {
     pub favorite: bool,
     pub temporary: bool,
     pub archived: bool,
+    pub referenced: bool,
     pub duplicate: bool,
     pub version: String,
     pub missing: bool,
@@ -389,6 +390,14 @@ pub struct Undo {
     origin: String,
     copied: Option<String>,
 }
+impl Undo {
+    pub(super) fn referenced(&self) -> bool {
+        self.after.referenced
+    }
+    pub(super) fn project(&self) -> &str {
+        &self.after.project
+    }
+}
 pub fn undo(db: &Connection, step: &Undo) -> Res<()> {
     let tx = db.unchecked_transaction()?;
     let f = get(&tx, step.after.id)?;
@@ -426,8 +435,8 @@ pub fn undo(db: &Connection, step: &Undo) -> Res<()> {
     Ok(())
 }
 #[derive(Clone, Copy, PartialEq)]
-pub enum ImportSource {
-    Manual,
+pub enum ImportSource<'a> {
+    Manual(&'a [(PathBuf, String)]),
     ClipboardFile,
     ClipboardImage,
 }
@@ -440,7 +449,14 @@ pub fn import(
     mode: &str,
     project: &str,
 ) -> Res<Undo> {
-    import_from(db, settings, input, mode, project, ImportSource::Manual)
+    import_from(
+        db,
+        settings,
+        input,
+        mode,
+        project,
+        ImportSource::Manual(&[]),
+    )
 }
 pub fn import_from(
     db: &Connection,
@@ -448,15 +464,24 @@ pub fn import_from(
     input: &Path,
     mode: &str,
     project: &str,
-    source: ImportSource,
+    source: ImportSource<'_>,
 ) -> Res<Undo> {
     let input = safe_path(input)?;
     let original = display(&input)?;
-    let archive = matches!(mode, "archive" | "project");
+    // The gateway can serve an archived build, but cannot open its build tree.
+    #[cfg(target_os = "macos")]
+    let fallback =
+        mode == "reference" && crate::codex_remote::native::needs_archive_copy(&original);
+    #[cfg(not(target_os = "macos"))]
+    let fallback = false;
+    let archive = matches!(mode, "archive" | "project") || fallback;
     if mode == "project" && project.trim().is_empty() {
         return Err("请先选择项目".into());
     }
-    if !matches!(mode, "archive" | "project" | "favorite" | "temporary") {
+    if !matches!(
+        mode,
+        "archive" | "project" | "favorite" | "temporary" | "reference"
+    ) {
         return Err("收纳方式无效".into());
     }
     if !project.is_empty()
@@ -490,7 +515,7 @@ pub fn import_from(
                 r.get(0)
             })
             .optional()?;
-        let label = if source == ImportSource::Manual {
+        let label = if matches!(source, ImportSource::Manual(_)) {
             "手动拖入"
         } else {
             "剪贴板"
@@ -524,6 +549,17 @@ pub fn import_from(
         f.favorite |= mode == "favorite";
         f.temporary = mode == "temporary" || (!archive && f.temporary);
         f.archived |= archive;
+        if mode == "reference" {
+            f.referenced = !f.archived;
+            f.added = now();
+        }
+        // Inferred labels are metadata only. Never use them as directory names.
+        let project = match source {
+            ImportSource::Manual(roots) if project.is_empty() => {
+                projects::infer(&input, roots).unwrap_or("")
+            }
+            _ => project,
+        };
         if !project.is_empty() && project != f.project {
             if f.project.is_empty() {
                 f.project = project.into();

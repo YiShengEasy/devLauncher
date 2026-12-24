@@ -55,7 +55,7 @@ await build({
 // Share the desktop client with the native gateway. Load it only on demand.
 const desktop = join(root, 'dist/desktop')
 mkdirSync(desktop, { recursive: true })
-for (const file of ['index.html', 'viewer.css', 'viewer.js', 'picker.js', 'picker.css', 'controls.js', 'gestures.js']) {
+for (const file of ['index.html', 'viewer.css', 'viewer.js', 'picker.js', 'picker.css', 'controls.js', 'gestures.js', 'tools.js', 'tools.css', 'pointer.css']) {
   copyFileSync(join(root, '../src/builtins/remotedesk/viewer', file), join(desktop, file))
 }
 

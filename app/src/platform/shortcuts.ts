@@ -2,8 +2,12 @@ export type GlobalShortcutId = "keyboard" | "clipboard" | "search" | "pet";
 
 export type GlobalShortcutMap = Record<GlobalShortcutId, string>;
 
-export function isMacPlatform(platform = navigator.platform): boolean {
+export function isMacPlatform(platform = globalThis.navigator?.platform ?? ""): boolean {
   return platform.toLowerCase().startsWith("mac");
+}
+
+export function isWindowsPlatform(platform = globalThis.navigator?.platform ?? ""): boolean {
+  return platform.toLowerCase().startsWith("win");
 }
 
 export function getGlobalShortcuts(platform = navigator.platform): GlobalShortcutMap {

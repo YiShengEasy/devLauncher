@@ -213,6 +213,13 @@
   border-radius: 0;
   transition: none;
 }
+.launcher-island[data-windows=true][data-expanded=false] {
+  width: min(100vw, 112px);
+  height: 28px;
+  transition: none;
+}
+.launcher-island[data-windows=true] .island-heartbeat { margin: 0; }
+.launcher-island[data-windows=true] .island-grip { width: 36px; }
 .island-heartbeat {
   display: grid;
   place-items: center;
@@ -234,21 +241,25 @@
     56% { transform: scale(.97); }
     75% { transform: scale(1.035); }
   }
-  .launcher-island[data-notch=true][data-expanded=true] {
+  .launcher-island[data-morph=true][data-expanded=true] {
     animation: none;
     clip-path: inset(0 0 0 round 26px);
     transition: clip-path 330ms cubic-bezier(.18,.84,.24,1), background-color 290ms ease;
   }
-  .launcher-island[data-notch=true][data-expanded=true][data-retracted] {
+  .launcher-island[data-morph=true][data-expanded=true][data-retracted] {
     clip-path: inset(0 calc((100% - var(--notch-width)) / 2) 100% round 0 0 14px 14px);
     background-color: black;
     transition-duration: 205ms, 185ms;
     transition-timing-function: cubic-bezier(.46,0,.68,.42);
   }
-  .launcher-island[data-notch=true][data-expanded=true] > * {
+  .launcher-island[data-windows=true][data-expanded=true][data-retracted] {
+    clip-path: inset(0 calc(50% - 56px) calc(100% - 28px) round 14px);
+    background-color: var(--dl-floating);
+  }
+  .launcher-island[data-morph=true][data-expanded=true] > * {
     transition: opacity 180ms ease 55ms;
   }
-  .launcher-island[data-notch=true][data-expanded=true][data-retracted] > * {
+  .launcher-island[data-morph=true][data-expanded=true][data-retracted] > * {
     opacity: 0;
     transition: opacity 105ms ease;
   }
@@ -532,8 +543,19 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
   margin: 6px 12px;
-  max-height: 76px;
-  overflow: auto;
+  /* Keep the title and margins outside the scrolling grid. */
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.island-files-title:has(+ .island-projects) button {
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
 }
 .island-projects button, .island-result button {
   flex: none;

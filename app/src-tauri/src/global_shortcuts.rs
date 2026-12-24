@@ -307,9 +307,9 @@ fn refresh(app: &AppHandle, changing_app: bool) -> Result<Vec<String>, String> {
                     {
                         return;
                     }
-                    if let Err(error) = execute_binding(app, &current.action) {
-                        eprintln!("global binding shortcut failed: {error}");
-                    }
+                    crate::dispatch_window_event(app, move |handle| {
+                        execute_binding(&handle, &current.action)
+                    });
                 })
                 .map_err(|error| eprintln!("global shortcut {shortcut} unavailable: {error}"))
                 .is_ok()

@@ -2,28 +2,45 @@ import { invoke } from "@tauri-apps/api/core";
 import { fileOptions, type FileOption } from "@/launcher/fileOptions";
 import { getPhoneTargets, sendToPhone, SendToPhone, type PhoneTarget } from "@/launcher/SendToPhone";
 import { nativeMessage } from "@/nativeMessage";
+import { isWindowsPlatform } from "@/platform/shortcuts";
 import { t as tr } from "../i18n";
 import { Button } from "@/components/ui/controls";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Archive, ArrowRight, Check, CircleAlert, CodeXml, Copy, Database, Eye, File, FileImage, FileMusic,
+  Archive, ArrowRight, Check, ChevronDown, ChevronUp, CircleAlert, CodeXml, Copy, Database, Eye, File, FileImage, FileMusic,
   Files, FileSpreadsheet, FileText, FileVideo, Folder, FolderKanban, Library, LoaderCircle, Minimize2,
   QrCode, ScanText, Scissors, Settings2, Smartphone, Star, Terminal, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { hub, type Mode } from "@/builtins/filehub/api";
 
 const destinations = [
-  { mode: "archive", label: tr("智能归档", "Organize"), detail: tr("默认 · 复制分类", "Copy & sort"), hint: tr("松开以智能归档", "Drop to organize"), icon: Archive },
+  { mode: "archive", label: tr("智能归档", "Organize"), detail: tr("自动识别 · 优先引用", "Auto-link project"), hint: tr("松开以智能归档", "Drop to organize"), icon: Archive },
   { mode: "favorite", label: tr("常用文件", "Favorites"), detail: tr("仅保存引用", "Keep link only"), hint: tr("松开以收藏原件", "Drop to favorite"), icon: Star },
-  { mode: "project", label: tr("项目资料", "Projects"), detail: tr("按项目归档", "Sort by project"), hint: tr("松开后选择项目", "Drop to select"), icon: FolderKanban },
+  { mode: "project", label: tr("项目资料", "Projects"), detail: tr("按项目引用", "Link to project"), hint: tr("松开后选择项目", "Drop to select"), icon: FolderKanban },
   { mode: "temporary", label: tr("暂存区", "Staging"), detail: tr("稍后拖出", "Drag out later"), hint: tr("松开以暂存原件", "Drop to stage"), icon: Files },
 ] as const;
 
 type Position = { x: number; y: number };
 
-// Wry on macOS forwards NSDraggingInfo.draggingLocation in window points,
-// including on Retina displays. The compact island and header always archive.
+// WebView2 supplies physical client pixels. AppKit supplies points even on Retina.
+function dropPosition({ x, y }: Position): Position {
+  const scale = isWindowsPlatform() ? globalThis.devicePixelRatio || 1 : 1;
+  return { x: x / scale, y: y / scale };
+}
+
+function leafName(path: string) {
+  const parts = path.split(isWindowsPlatform() ? /[\\/]/ : "/");
+  return parts.filter(Boolean).pop() || path;
+}
+
+function parentFolder(path: string, name: string) {
+  const parent = path.slice(0, -name.length);
+  // C:\ must stay absolute. C: alone resolves relative to that drive's working directory.
+  return parent === "/" || parent.endsWith(":\\") || parent.endsWith(":/") ? parent : parent.slice(0, -1);
+}
+
+// The compact island and header always archive.
 export function modeAt({ x, y }: Position, width: number): Mode {
   if (width < 200 || y < 24 || y >= 116 || x < 0 || x >= width) return "archive";
   return destinations[Math.floor(x * destinations.length / width)].mode;
@@ -69,6 +86,8 @@ export function createFileTransfers(
   let drag: { path: string } | undefined;
 
   function extraRows(value: FilePanel | null) {
+    // Two rows fit the compact panel. Native expansions add 52px each.
+    if (value?.type === "project") return Math.min(3, Math.max(0, Math.ceil(value.projects.length / 3) - 2));
     return value?.type === "drag" ? Math.min(3, Math.ceil((value.phones?.length || 0) / 3)) : 0;
   }
 
@@ -101,7 +120,7 @@ export function createFileTransfers(
 
   async function discoverPhones(active: { path: string }) {
     try {
-      if (!await invoke<boolean>("island_phone_candidate", { path: active.path })) {
+      if (isWindowsPlatform() || !await invoke<boolean>("island_phone_candidate", { path: active.path })) {
         if (active === drag && await invoke<boolean>("island_folder", { path: active.path }) &&
             active === drag && panel?.type === "drag") present({ ...panel, folder: true });
         return;
@@ -134,7 +153,7 @@ export function createFileTransfers(
         return;
       }
       staged = { ...staged, message: tr("已暂存，未发送", "Staged, not sent"), view: "temporary",
-        undo: result.undo, file: { id, name: path.split("/").pop() || path } };
+        undo: result.undo, file: { id, name: leafName(path) } };
       await sendToPhone(id, device.id);
       present({ type: "result", view: "temporary", file: staged.file,
         message: tr("已暂存 · 请在 10 分钟内用 ", "Staged · Receive on ") + device.name + " · " + device.id.slice(0, 6) + tr(" 接收", " within 10 minutes") });
@@ -146,13 +165,14 @@ export function createFileTransfers(
   async function save(paths: string[], mode: Mode, project = "") {
     present({ type: "saving", message: tr("正在收录 ", "Adding ") + paths.length + tr(" 个文件…", " files…") });
     try {
-      const result = await hub.add(paths, mode, project);
-      const title = paths.length === 1 ? paths[0].split("/").pop() : "";
+      const storage = mode === "archive" || mode === "project" ? "reference" : mode;
+      const result = await hub.add(paths, storage, project);
+      const title = paths.length === 1 ? leafName(paths[0]) : "";
       present({
         type: "result", message: result.message || tr("未收录文件", "Files skipped"),
         view: project ? "project:" + project : mode,
         summary: paths.length > 1 && !result.errors.length
-          ? paths.slice(0, 3).map(path => path.split("/").pop()).join("  ·  ") + (paths.length > 3 ? " …" : "")
+          ? paths.slice(0, 3).map(leafName).join("  ·  ") + (paths.length > 3 ? " …" : "")
           : undefined,
         file: title && result.ids.length === 1 ? { id: result.ids[0], name: title } : undefined,
         error: result.errors.join(" · "), undo: result.undo,
@@ -184,12 +204,13 @@ export function createFileTransfers(
         if (panel?.type === "drag") present(previous);
         return;
       }
-      const mode = modeAt(event.position, width);
+      const position = dropPosition(event.position);
+      const mode = modeAt(position, width);
       if (event.type !== "drop") {
         if (event.type === "enter") {
           count = event.paths.length;
           drag = count === 1 ? { path: event.paths[0] } : undefined;
-          const name = drag?.path.split("/").pop();
+          const name = drag && leafName(drag.path);
           const environment = isEnvironment(name);
           if (count) present({ type: "drag", count, mode, name, ...(environment && { folder: true }) });
           if (environment) return;
@@ -197,8 +218,8 @@ export function createFileTransfers(
           return;
         }
         if (!count || panel?.type !== "drag") return;
-        if (panel.phones && event.position.y >= 116) {
-          const hit = hitPhone(event.position, width, false);
+        if (panel.phones && position.y >= 116) {
+          const hit = hitPhone(position, width, false);
           const phone = panel.phones.find(device => device.id === hit && !busy(device))?.id;
           if (panel.mode !== null || panel.phone !== phone) present({ ...panel, mode: null, phone });
         } else if (panel.mode !== mode) {
@@ -207,8 +228,8 @@ export function createFileTransfers(
         return;
       }
       count = 0;
-      if (panel?.type === "drag" && panel.phones && event.position.y >= 116) {
-        const hit = hitPhone(event.position, width, true);
+      if (panel?.type === "drag" && panel.phones && position.y >= 116) {
+        const hit = hitPhone(position, width, true);
         const selected = panel.phone;
         const target = panel.phones.find(device => device.id === hit && device.id === selected && !busy(device));
         if (!target || !drag || event.paths.length !== 1 || drag.path !== event.paths[0]) {
@@ -227,13 +248,13 @@ export function createFileTransfers(
         present({ type: "saving", message: tr("正在检查文件…", "Checking file…") });
         try {
           // Route environment files by folder only. Never copy their contents into the library.
-          const name = path.split("/").pop();
+          const name = leafName(path);
           if (isEnvironment(name)) {
-            present({ type:"result", environment:name, folder:path.slice(0,path.lastIndexOf("/")) || "/", message:tr("环境文件 · 选择项目配置","Environment file · Choose Config") });
+            present({ type:"result", environment:name, folder:parentFolder(path, name), message:tr("环境文件 · 选择项目配置","Environment file · Choose Config") });
             return;
           }
           if (await invoke<boolean>("island_folder", { path })) {
-            present({ type: "result", folder: path, message: path.split("/").filter(Boolean).pop() || path });
+            present({ type: "result", folder: path, message: name });
             return;
           }
         } catch (error) { failure(error); return; }
@@ -296,7 +317,8 @@ function fileStyle(name: string): [LucideIcon, string] {
 }
 
 const actionIcons: Record<string, LucideIcon> = {
-  project: FolderKanban, config: Settings2, finder: Folder, terminal: Terminal, code: CodeXml, cursor: CodeXml,
+  project: FolderKanban, config: Settings2, finder: Folder, explorer: Folder, terminal: Terminal, code: CodeXml, cursor: CodeXml,
+  preview: Eye, copy: Copy,
   "copy-image-text": ScanText, "image-qr": QrCode, "pdf-text": Copy, "pdf-split": Scissors,
   "video-frames": FileImage, "video-audio": FileMusic, "video-gif": FileVideo, "zip-extract": Archive,
   "zip-list": Files, "markdown-pdf": FileText, mysql: Database, postgres: Database,
@@ -326,6 +348,12 @@ export function FileTransferPanel({ panel, transfers, open }: {
   transfers: ReturnType<typeof createFileTransfers>;
   open: (view: string) => void;
 }) {
+  const windows = isWindowsPlatform();
+  const projectGrid = useRef<HTMLDivElement>(null);
+  function scrollProjects(direction: number) {
+    const grid = projectGrid.current;
+    if (grid) grid.scrollBy({ top: direction * grid.clientHeight });
+  }
   if (panel.type === "drag") {
     const [Icon, tone] = panel.folder ? [Folder, "archive"] : panel.name ? fileStyle(panel.name) : [Files, "file"];
     if (panel.folder) return <div className="island-transfer-state" role="status">
@@ -349,7 +377,7 @@ export function FileTransferPanel({ panel, transfers, open }: {
                 <Destination size={21} aria-hidden/>
                 {selected && <Check className="island-selected-mark" size={16} aria-hidden/>}
                 <span>{label}</span>
-                <small>{detail}</small>
+                <small>{windows && mode === "temporary" ? tr("稍后复制", "Copy later") : detail}</small>
               </div>
             );
           })}
@@ -375,10 +403,15 @@ export function FileTransferPanel({ panel, transfers, open }: {
   if (panel.type === "project") return (
     <div className="island-files">
       <div className="island-files-title"><FolderKanban size={15}/>
-        {panel.warning || tr("将 ", "Add ") + panel.paths.length + tr(" 个文件归档到项目", " files to project")}
+        <span>{panel.warning || tr("将 ", "Add ") + panel.paths.length + tr(" 个文件关联到项目", " files to project")}</span>
+        <strong>{panel.projects.length + tr(" 个项目", " projects")}</strong>
+        {panel.projects.length > 18 && <>
+          <Button variant="plain" aria-label={tr("上一组项目", "Previous projects")} onClick={() => scrollProjects(-1)}><ChevronUp size={16}/></Button>
+          <Button variant="plain" aria-label={tr("下一组项目", "Next projects")} onClick={() => scrollProjects(1)}><ChevronDown size={16}/></Button>
+        </>}
         <Button variant="plain" onClick={transfers.dismiss}>{tr("取消", "Cancel")}</Button>
       </div>
-      <div className="island-projects">
+      <div className="island-projects" ref={projectGrid}>
         {panel.projects.map(project => (
           <Button variant="plain" key={project} title={project} onClick={() => void transfers.select(project)}><Folder size={15}/><span>{project}</span></Button>
         ))}
@@ -386,13 +419,26 @@ export function FileTransferPanel({ panel, transfers, open }: {
     </div>
   );
   const { file } = panel;
-  const options: FileOption[] = panel.folder
-    ? [["project",tr("项目工作台","Workbench")], ["config",tr("项目配置","Config")], ["finder", "Finder"], ["terminal", tr("终端", "Terminal")], ["code", "VS Code"], ["cursor","Cursor"]].map(([id, label]) => ({
-        id, label, run: () => invoke<void>("island_folder", { path: panel.folder, action: id }),
-      }))
-    : file
-      ? fileOptions(file)
-      : [];
+  const options: FileOption[] = [];
+  if (panel.folder) {
+    const apps = windows ? [["explorer", tr("文件资源管理器", "File Explorer")]]
+      : [["finder", "Finder"], ["terminal", tr("终端", "Terminal")], ["code", "VS Code"], ["cursor", "Cursor"]];
+    for (const [id, label] of [["project", tr("项目工作台", "Workbench")], ["config", tr("项目配置", "Config")], ...apps]) {
+      options.push({ id, label, run: () => invoke<void>("island_folder", { path: panel.folder, action: id }) });
+    }
+  } else if (file) {
+    const id = windows ? "copy" : "preview";
+    options.push({
+      id, label: windows ? tr("复制文件", "Copy file") : tr("预览", "Preview"),
+      async run() {
+        await hub.action([file.id], id);
+        if (windows) return tr("已复制文件", "File copied");
+      },
+    });
+    // Quick Look, Swift image/PDF tools and bundle-ID editors are macOS-only.
+    options.push(...fileOptions(file).filter(({ id }) => !windows ||
+      !/^(?:image-|pdf-|markdown-pdf$|code$|cursor$|textedit$)/.test(id)));
+  }
   const project = panel.view?.startsWith("project:") ? panel.view.slice(8) : "";
   const destination = project || destinations.find(item => item.mode === panel.view)?.label;
   const title = file?.name || panel.environment || panel.message;
@@ -417,16 +463,13 @@ export function FileTransferPanel({ panel, transfers, open }: {
         {!panel.folder && <Button variant="plain" onClick={() => open(panel.view || "recent")}><Library size={14}/>{tr("文件库", "Library")}</Button>}
         <Button variant="plain" aria-label={tr("关闭提示", "Dismiss")} onClick={transfers.dismiss}><X size={16}/></Button>
       </div>
-      {(options.length > 0 || file) && <div className="island-result-actions">
-        {file && <Button variant="plain" onClick={() => void transfers.apply({
-          id: "preview", label: tr("预览", "Preview"), run: () => hub.action([file.id], "preview"),
-        })}><Eye size={15}/>{tr("预览", "Preview")}</Button>}
+      {options.length > 0 && <div className="island-result-actions">
         {options.map(option => {
           const Action = actionIcons[option.id] || ArrowRight;
           return <Button variant="plain" key={option.id}
             onClick={() => void transfers.apply(option)}><Action size={14}/>{option.label}</Button>;
         })}
-        {file && <SendToPhone key={file.id} compact fileId={file.id} onOpenChange={transfers.phoneOpen} />}
+        {file && !windows && <SendToPhone key={file.id} compact fileId={file.id} onOpenChange={transfers.phoneOpen} />}
       </div>}
     </div>
   );

@@ -103,15 +103,38 @@ fn parse_widget_deep_link(value: &str) -> Option<WidgetDeepLinkAction> {
     }
 }
 
+// Native events bypass Tauri command attributes. WebView2 creation needs
+// the Windows event loop to keep pumping messages until the view is ready.
+fn dispatch_window_event(
+    app: &tauri::AppHandle,
+    action: impl FnOnce(tauri::AppHandle) -> Result<(), String> + Send + 'static,
+) {
+    let handle = app.clone();
+    let run = move || {
+        if let Err(error) = action(handle) {
+            eprintln!("window event failed: {error}");
+        }
+    };
+    #[cfg(target_os = "windows")]
+    tauri::async_runtime::spawn_blocking(run);
+    #[cfg(not(target_os = "windows"))]
+    run();
+}
+
 fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
     let Some(action) = parse_widget_deep_link(value) else {
         return false;
     };
 
+    dispatch_window_event(app, move |handle| execute_widget_action(&handle, action));
+    true
+}
+
+fn execute_widget_action(app: &tauri::AppHandle, action: WidgetDeepLinkAction) -> Result<(), String> {
     if !matches!(action, WidgetDeepLinkAction::CodexRemote) {
         let _ = entries::hide_primary_entry_windows(app);
     }
-    let result = match action {
+    match action {
         WidgetDeepLinkAction::CodexShared => builtins::codexremote::open_shared(app),
         WidgetDeepLinkAction::CodexRemote => builtins::codexremote::show_codexremote_window(app.clone()),
         WidgetDeepLinkAction::Clipboard => builtins::clipboard::show_clipboard_window(app.clone()),
@@ -127,12 +150,7 @@ fn handle_widget_deep_link(app: &tauri::AppHandle, value: &str) -> bool {
                     .cloned()
             })
             .and_then(|action| workflow::execute_bound_action(app, &action)),
-    };
-
-    if let Err(error) = result {
-        eprintln!("failed to execute widget action: {error}");
     }
-    true
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -210,11 +228,7 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let handle = app.clone();
-                        #[cfg(target_os = "windows")]
-                        tauri::async_runtime::spawn_blocking(move || entries::toggle_pet_window(handle));
-                        #[cfg(not(target_os = "windows"))]
-                        let _ = entries::toggle_pet_window(handle);
+                        dispatch_window_event(app, entries::toggle_pet_window);
                         return;
                     }
 
@@ -224,11 +238,7 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let handle = app.clone();
-                        #[cfg(target_os = "windows")]
-                        tauri::async_runtime::spawn_blocking(move || builtins::clipboard::show_clipboard_window(handle));
-                        #[cfg(not(target_os = "windows"))]
-                        let _ = builtins::clipboard::show_clipboard_window(handle);
+                        dispatch_window_event(app, builtins::clipboard::show_clipboard_window);
                         return;
                     }
 
@@ -238,11 +248,7 @@ pub fn run() {
                         .map(|shortcut| shortcut.id() == event.id)
                         .unwrap_or(false)
                     {
-                        let handle = app.clone();
-                        #[cfg(target_os = "windows")]
-                        tauri::async_runtime::spawn_blocking(move || entries::show_search_window(handle));
-                        #[cfg(not(target_os = "windows"))]
-                        let _ = entries::show_search_window(handle);
+                        dispatch_window_event(app, entries::show_search_window);
                     }
                 })
                 .build(),
@@ -603,7 +609,7 @@ pub fn run() {
                         let _ = tray.set_title(active.then_some(if phase == "recording" { "⏺" } else { "…" }));
                     }
                     if matches!(phase, "saved" | "error") {
-                        let _ = screenrecord_window::toggle_screenrecord_window(handle.clone());
+                        dispatch_window_event(&handle, screenrecord_window::toggle_screenrecord_window);
                     }
                 }
             });
@@ -621,7 +627,7 @@ pub fn run() {
                         );
                     }
                     "screenrecord" => {
-                        let _ = screenrecord_window::toggle_screenrecord_window(app.clone());
+                        dispatch_window_event(app, screenrecord_window::toggle_screenrecord_window);
                     }
                     "screenrecord-stop" => builtins::screenrecord::stop_from_tray(app),
                     "settings" => {

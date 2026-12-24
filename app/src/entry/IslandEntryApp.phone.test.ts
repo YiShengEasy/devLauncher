@@ -24,6 +24,8 @@ describe("Isolated phone targets below the four standard island regions", () => 
   let files: ReturnType<typeof createFileTransfers>;
 
   beforeEach(() => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    vi.stubGlobal("devicePixelRatio", 2);
     files = createFileTransfers(render, pin, hit);
     hit.mockReturnValue("two");
     vi.mocked(invoke).mockImplementation(async (cmd: string) =>

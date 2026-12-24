@@ -7,7 +7,7 @@
     "dev": "npm run build:remote && vite",
     "build": "npm run build:remote && tsc && vite build",
     "pretest:remote": "npm run build:remote",
-    "test:remote": "node --test codex-remote/tests/gestures.node.mjs codex-remote/tests/desktop.node.mjs codex-remote/tests/acceleration.node.mjs codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/lan-channel.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
+    "test:remote": "node --test codex-remote/tests/gestures.node.mjs codex-remote/tests/pointer.node.mjs codex-remote/tests/desktop-apps.node.mjs codex-remote/tests/desktop.node.mjs codex-remote/tests/acceleration.node.mjs codex-remote/tests/file-catalog.node.mjs codex-remote/tests/lan-peer.node.mjs codex-remote/tests/lan-channel.node.mjs codex-remote/tests/bridge.node.mjs codex-remote/tests/catalog.node.mjs codex-remote/tests/http.node.mjs codex-remote/tests/guest-stream.node.mjs codex-remote/tests/frp.node.mjs codex-remote/tests/service.node.mjs codex-remote/tests/workbuddy-catalog.node.mjs codex-remote/tests/workbuddy.node.mjs",
     "check:selects": "node scripts/check-selects.mjs",
     "build:remote": "npm run check:selects && tsc -p codex-remote && vite build codex-remote --config codex-remote/vite.config.ts && node scripts/build-remote-runtime.mjs",
     "preview": "vite preview",

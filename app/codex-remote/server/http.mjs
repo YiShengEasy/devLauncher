@@ -99,7 +99,7 @@ const types = {
 async function asset(dist, path, res, cache) {
   if (path === '/') path = '/index.html'
   if (path === '/desktop/') path = '/desktop/index.html'
-  check(/^\/(desktop\/(index\.html|controls\.js|gestures\.js|lan\.js|picker\.(css|js)|viewer\.(css|js))|index\.html|sw\.js|icon\.svg|manifest\.webmanifest|icon[-\d]*\.png|assets\/[\w.-]+\.(css|m?js|svg|png))$/.test(path), '未找到', 404)
+  check(/^\/(desktop\/(index\.html|controls\.js|gestures\.js|tools\.(css|js)|pointer\.css|lan\.js|picker\.(css|js)|viewer\.(css|js))|index\.html|sw\.js|icon\.svg|manifest\.webmanifest|icon[-\d]*\.png|assets\/[\w.-]+\.(css|m?js|svg|png))$/.test(path), '未找到', 404)
   const versioned = /^\/assets\/[\w.-]+-[\w-]{8,}\.(m?js|css)$/.test(path)
   let entry = cache.get(path)
   if (!entry) {

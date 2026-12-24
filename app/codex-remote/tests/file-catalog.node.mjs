@@ -64,6 +64,30 @@ test('file library filters only by safe fields, keeps original metadata private 
   } finally { await file.handle.close() }
 })
 
+test('island references open the live original from Archive and Recent under a library grant', async t => {
+  const { folder, add, device, list, read } = fixture(t)
+  device.files.folders = []
+  const original = join(folder, 'report.pdf')
+  add('report.pdf', { referenced: true, archived: false, original, project: 'Design' })
+  add('numeric.pdf', { referenced: 1 })
+  add('hidden.pdf', { referenced: true, sensitive: true })
+  mkdirSync(join(folder, 'target'))
+  add('target/build.pdf', { referenced: true })
+  const archive = () => list({ view: 'archive' })
+  const { items } = await archive()
+  assert.deepEqual(items.map(item => item.name), ['report.pdf'])
+  assert.deepEqual((await list({ view: 'recent', query: 'Design' })).items, items)
+  assert(!JSON.stringify(items).includes(folder))
+  assert.equal(await read(items[0].ref), 'original')
+  writeFileSync(original, 'updated on host')
+  await assert.rejects(read(items[0].ref), { status: 404 })
+  const [updated] = (await archive()).items
+  assert.equal(await read(updated.ref), 'updated on host')
+  renameSync(original, join(folder, 'moved.pdf'))
+  await assert.rejects(read(updated.ref), { status: 404 })
+  assert.deepEqual((await archive()).items, [])
+})
+
 test('an archived build can be downloaded without sharing its build tree or sensitive sources', async t => {
   const { folder, db, add, list, folders, read } = fixture(t)
   const original = join(folder, 'target', 'release', 'Setup.exe')

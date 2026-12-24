@@ -492,6 +492,21 @@ async fn route(mut stream: TcpStream, instance: Option<&str>) -> Option<Socket> 
             "text/javascript",
             include_str!("../../../../src/builtins/remotedesk/viewer/gestures.js"),
         ),
+        "/tools.js" => (
+            "200 OK",
+            "text/javascript",
+            include_str!("../../../../src/builtins/remotedesk/viewer/tools.js"),
+        ),
+        "/tools.css" => (
+            "200 OK",
+            "text/css",
+            include_str!("../../../../src/builtins/remotedesk/viewer/tools.css"),
+        ),
+        "/pointer.css" => (
+            "200 OK",
+            "text/css",
+            include_str!("../../../../src/builtins/remotedesk/viewer/pointer.css"),
+        ),
         _ => ("404 Not Found", "text/plain", "Not found"),
     };
     let headers = format!("HTTP/1.1 {status}\r\nContent-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; img-src 'self' blob: data:; connect-src 'self' ws: wss:\r\n\r\n", body.len());

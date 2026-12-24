@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { IslandDock } from "./IslandDock";
-import { defaultIslandPreferences, normalizeIslandPreferences, shortcutLabel } from "./islandPreferences";
+import { defaultIslandPreferences, normalizeIslandPreferences, shortcutLabel, validIslandPath } from "./islandPreferences";
 
 describe("island preferences", () => {
   it("preserves an intentionally empty toolbar and keeps both shelves", () => {
@@ -35,4 +35,19 @@ describe("island preferences", () => {
     expect(prefs.items[2].action).not.toHaveProperty("openWith");
     expect(normalizeIslandPreferences(JSON.parse(JSON.stringify(prefs)))).toEqual(prefs);
   });
+});
+
+it("accepts Windows executable and folder paths without command arguments", () => {
+  vi.stubGlobal("navigator", {platform:"Win32"});
+  try {
+    const target = "C:\\Program Files\\Demo\\App.EXE";
+    const app = {id:"editor", kind:"app", action:{type:"app", name:"Editor", target}};
+    const prefs = normalizeIslandPreferences({items:[app, {id:"record",kind:"screenrecord"}]});
+    expect(prefs.items).toEqual([app]);
+    expect(validIslandPath("folder", "D:\\")).toBe(true);
+    expect(validIslandPath("folder", "\\\\server\\share\\资料")).toBe(true);
+    for (const path of ["C:app.exe", "app.exe", "/Demo.app", "C:\\app.exe -x", "C:\\app.cmd", "\\\\host\\share\\app.exe"]) {
+      expect(validIslandPath("app", path)).toBe(false);
+    }
+  } finally { vi.unstubAllGlobals(); }
 });

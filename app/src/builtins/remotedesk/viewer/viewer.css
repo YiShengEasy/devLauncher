@@ -259,7 +259,7 @@ nav button { min-height: 44px; font-size: 13px; border-radius: 12px; }
   overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity;
 }
 #shortcut-strip::-webkit-scrollbar { display: none; }
-#shortcuts button { flex: none; min-width: 44px; background: #2e343c; white-space: nowrap; padding-inline: 6px; scroll-snap-align: start; }
+#shortcuts button { flex: none; min-width: 48px; background: #2e343c; white-space: nowrap; padding-inline: 6px; scroll-snap-align: start; }
 #shortcut-strip button { flex-basis: calc(var(--key-pitch, 50px) - var(--key-gap)); }
 #shortcut-strip [data-combo]:lang(en) { flex-basis: calc(2 * var(--key-pitch, 50px) - var(--key-gap)); }
 #shortcuts button:focus-visible { outline-offset: -2px; }

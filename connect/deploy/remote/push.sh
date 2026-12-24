@@ -7,7 +7,7 @@ trap 'rm -rf "$stage"' EXIT
 dist=../../../app/codex-remote/dist
 mkdir -p "$stage/web/assets" "$stage/web/desktop"
 for f in index.html icon.svg icon-192.png icon-512.png manifest.webmanifest sw.js \
-         desktop/{index.html,controls.js,gestures.js,lan.js,picker.css,picker.js,viewer.css,viewer.js}; do
+         desktop/{index.html,controls.js,gestures.js,tools.js,tools.css,pointer.css,lan.js,picker.css,picker.js,viewer.css,viewer.js}; do
     test -s "$dist/$f"
     cp "$dist/$f" "$stage/web/$f"
 done

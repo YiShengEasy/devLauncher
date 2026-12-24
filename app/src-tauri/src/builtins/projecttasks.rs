@@ -848,7 +848,9 @@ fn runme_task_command_for_root_with_arguments(
     Ok(command)
 }
 
-#[tauri::command]
+// First use creates a WebView2 window. Its event loop must remain free.
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn toggle_projecttasks_window(app: tauri::AppHandle) -> Result<(), String> {
     crate::operations::show_operations_window(app, None, None, Some("tasks".into()), None)
 }

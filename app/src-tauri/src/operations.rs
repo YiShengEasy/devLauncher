@@ -1988,7 +1988,9 @@ pub fn take_operations_navigation(
     Ok(state.navigation.lock().map_err(|e| e.to_string())?.take())
 }
 
-#[tauri::command]
+// First use creates a WebView2 window. Its event loop must remain free.
+#[cfg_attr(target_os = "windows", tauri::command(async))]
+#[cfg_attr(not(target_os = "windows"), tauri::command)]
 pub fn show_operations_window(
     app: tauri::AppHandle,
     project_id: Option<String>,

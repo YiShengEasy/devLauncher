@@ -173,3 +173,22 @@ export function trackpad({ move, click, drag, scroll, gesture, haptic = () => {}
   }
   return { down, move: update, up, cancel };
 }
+
+// Track velocity in CSS pixels per millisecond so the same stroke has similar
+// travel at 60 and 120 Hz. Dividing by zoom preserves precision on small targets.
+export function pointerStep(dx, dy, elapsed, width, aspect, speed, zoom) {
+  const velocity = Math.hypot(dx, dy) / Math.max(4, Math.min(80, elapsed));
+  const phase = Math.max(0, Math.min(1, (velocity - .1) / 1.05));
+  const gain = .30 + 1.5 * phase * phase * (3 - 2 * phase);
+  const unit = gain * speed / (100 * Math.max(1, width) * Math.max(1, zoom));
+  return { x: dx * unit, y: dy * unit * aspect };
+}
+
+// Only pan when the hotspot crosses the inset. Clamp at the monitor edges.
+export function followOffset(offset, position, content, viewport) {
+  if (content <= viewport) return (viewport - content) / 2;
+  const inset = Math.min(52, viewport * .16);
+  const point = offset + position * content;
+  const delta = Math.max(inset, Math.min(viewport - inset, point)) - point;
+  return Math.max(viewport - content, Math.min(0, offset + delta));
+}

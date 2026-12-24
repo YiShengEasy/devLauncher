@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, GripVertical, Pencil, Plus, RotateCcw, X } f
 import { Button, Input, Switch } from "@/components/ui/controls";
 import { t } from "@/i18n";
 import { useReducedMotion } from "@/motion/useReducedMotion";
+import { isMacPlatform } from "@/platform/shortcuts";
 import { IslandDock } from "@/entry/IslandDock";
 import {
   defaultIslandPreferences, shortcutLabel, useIslandPreferences, type IslandShortcut,
@@ -125,8 +126,10 @@ export default function IslandSettings({ workflows, editId, onEditHandled }: Pro
     </ol>
     <div className="island-settings-signals" role="group" aria-label={t("状态显示", "Status indicators")}>
       <Switch label={t("项目状态", "Project status")} checked={prefs.projects} onCheckedChange={projects => update({ projects })} />
-      <Switch label={t("Codex 任务", "Codex tasks")} checked={prefs.codex} onCheckedChange={codex => update({ codex })} />
-      <Switch label={t("远程连接", "Remote access")} checked={prefs.remote} onCheckedChange={remote => update({ remote })} />
+      {isMacPlatform() && <>
+        <Switch label={t("Codex 任务", "Codex tasks")} checked={prefs.codex} onCheckedChange={codex => update({ codex })} />
+        <Switch label={t("远程连接", "Remote access")} checked={prefs.remote} onCheckedChange={remote => update({ remote })} />
+      </>}
     </div>
     <div className="island-settings-ranges">
       <label>{t("波浪放大", "Dock zoom")}

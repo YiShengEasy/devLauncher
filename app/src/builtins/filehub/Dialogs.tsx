@@ -144,7 +144,7 @@ export function Details({ file, projects, cancel, changed }: {
     <strong>{file.name}</strong>
     <p className="fh-selectable">{file.path}</p>
     {file.original && file.original !== file.path && <p className="fh-selectable">{trUi("原始位置", "Original location")}　{file.original}</p>}
-    <p>{[kindLabel(file.kind), fileSize(file.size), file.archived ? trUi("已归档", "Archived") : trUi("原路径", "Original path"), file.missing && trUi("位置失效", "Missing"),
+    <p>{[kindLabel(file.kind), fileSize(file.size), file.archived ? trUi("归档副本", "Archived copy") : file.referenced ? trUi("引用原件", "Linked original") : trUi("原路径", "Original path"), file.missing && trUi("位置失效", "Missing"),
       file.sensitive ? trUi("敏感文件", "Sensitive file") : file.indexed && trUi("已建立内容索引", "Content indexed"), file.duplicate && trUi("重复文件", "Duplicate")].filter(Boolean).join(" · ")}</p>
     <div className="fh-fields">
       <p>{trUi("生成", "Created")}　{date(file.created)}</p><p>{trUi("修改", "Modified")}　{date(file.modified)}</p>

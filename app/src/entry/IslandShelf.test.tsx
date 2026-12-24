@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { HubFile } from "@/builtins/filehub/api";
-import { IslandShelf, shelfCards } from "./IslandShelf";
+import { IslandShelf, projectLabel, shelfCards } from "./IslandShelf";
 
 const when = 1780000000000;
 const text = { id: when.toString(16) + "1", kind: "text" as const, content: "hello" };
 const file = { id: 2, created: when - 1, used: 0, added: 0 } as HubFile;
 
 describe("island shelf", () => {
+  it("shows primary and additional project names on file cards", () => {
+    expect(projectLabel({ ...file, project: "A", relatedProjects: ["B"] })).toBe("A · B");
+    expect(projectLabel({ ...file, project: "", relatedProjects: ["B"] })).toBe("B");
+  });
+
   it("merges native clip IDs and file times, excluding unavailable files", () => {
     const cards = shelfCards("recent", [file, { ...file, id: 1, used: when + 1 },
       { ...file, missing: true }, { ...file, sensitive: true }], [text], [{ ...text, note: "important" }]);

@@ -101,7 +101,7 @@ function inSection(f: HubFile, section: Section) {
     case "used": return f.used > 0;
     case "favorite": return f.favorite;
     case "temporary": return f.temporary;
-    case "archive": return f.archived;
+    case "archive": return f.archived || f.referenced === true;
     case "project": return !!f.project;
     case "duplicates": return f.duplicate;
     case "versions": return !!f.version;

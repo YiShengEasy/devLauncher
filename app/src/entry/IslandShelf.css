@@ -123,3 +123,6 @@
   .ishelf-card { flex-basis: calc((100% - 20px) / 3); }
   .ishelf-bar button { font-size: 0; gap: 0; padding-inline: 4px; }
 }
+.ishelf-projects { display: flex; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ishelf-projects button { width: min(108px, 100%); justify-content: center; }
+.ishelf-projects span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

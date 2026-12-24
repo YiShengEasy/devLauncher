@@ -1,0 +1,133 @@
+/* Keep the quick keys in the thumb zone, out of the remote canvas. */
+#quick-bar, #pc-board { display:none }
+#desk.split #quick-bar, #pins, #key-modes, #pc-board > div {
+  display:flex; gap:4px; min-width:0;
+}
+#quick-bar { flex:none; padding:0 7px 6px; touch-action:manipulation; -webkit-touch-callout:none }
+#pins { flex:1; min-height:0 }
+#quick-bar button, #key-modes button, #pc-board button, .tool-sheet button:not(.primary) {
+  background:var(--field,#252c36); padding:0 4px; min-width:0; font-size:13px;
+}
+#pins button, #pc-board button { flex:1; overflow:hidden; white-space:nowrap; font-variant-numeric:tabular-nums }
+#pins button { font-size:clamp(12px,3.3vw,15px); letter-spacing:-.35px }
+#quick-bar #customize { width:42px; color:var(--signal) }
+#desk.split.side #quick-bar { order:-1; padding:6px 5px; width:58px; overflow:auto }
+#desk.side #quick-bar, #desk.side #pins { flex-direction:column }
+#desk.side #pins { flex:none }
+#desk.side #quick-bar button { flex:none; min-height:38px; width:100%; font-size:12px }
+#desk.side #stage { flex-shrink:1; min-width:0 }
+#desk.split.side #pad { min-width:min(172px,30vw) }
+#desk.split.side footer { min-width:0 }
+#desk.split.side nav button { min-width:0 }
+#desk.split.side nav span { white-space:nowrap }
+#key-modes { margin-bottom:6px }
+#key-modes button { flex:1; white-space:nowrap }
+#key-modes #close-keys { flex:0 0 40px; font-size:22px }
+#key-modes button[aria-pressed=true], .tool-sheet button[aria-pressed=true] { background:var(--tool); color:var(--signal) }
+#key-modes #caret-slide { flex:1.6; touch-action:none; color:var(--muted); cursor:ew-resize }
+#desk.pc-keys :is(#typing,#live) {display:none}
+.pc-keys #pc-board { display:grid; gap:4px; max-height:40dvh; overflow-y:auto; overscroll-behavior:contain }
+#pc-board button { padding:0; font-size:clamp(12px,3.4vw,16px) }
+#pc-board > div:first-child { overflow-x:auto; scrollbar-width:none }
+#pc-board > div:first-child button { min-width:40px; font-size:12px }
+#pc-board > div:last-child button:nth-child(3) { flex:2.2 }
+.tool-sheet {
+  background:var(--bar); color:inherit; border:1px solid var(--stroke);
+  width:min(94vw,420px); max-height:85dvh; padding:16px;
+  border-radius:20px; overscroll-behavior:contain; box-shadow:0 12px 60px #0004;
+}
+.tool-sheet::backdrop { background:#03091388 }
+.tool-sheet form,.tool-sheet #key-list > div, .tool-sheet .tool-sheet > div,#app-list > div {
+  display:flex; gap:6px; align-items:center; margin-bottom:6px;
+}
+.tool-sheet form { justify-content:space-between; margin-bottom:12px }
+.tool-sheet strong { font-size:18px }
+.tool-sheet p,#app-message { color:var(--muted); font-size:13px }
+.tool-sheet button:not(.primary) { padding-inline:10px }
+.tool-sheet button[aria-haspopup] { flex:1; color:var(--signal); font-size:16px }
+#key-list > div > button:first-child { width:44px; font-size:22px; touch-action:none; cursor:grab }
+#key-list .landing { outline:2px solid var(--signal); border-radius:10px }
+#restore-keys { margin-top:8px; width:100% }
+.tool-sheet .tool-sheet button { flex:1; margin-block:3px }
+.tool-sheet .tool-sheet > button { margin-right:5px }
+#app-search {width:100%;user-select:text;-webkit-user-select:text}
+#app-message { margin-block:8px }
+#app-list { max-height:52dvh; overflow:auto; overscroll-behavior:contain }
+#app-list button:first-child { flex:1; text-align:left; justify-content:flex-start; overflow-wrap:anywhere; min-height:48px; font-size:14px }
+#app-list button:last-child { width:46px; height:48px; font-size:20px }
+#app-list b { background:var(--tool); color:var(--signal); display:grid; place-items:center; width:30px; height:30px; flex:none; border-radius:8px }
+@media (pointer:coarse) and (orientation:landscape) and (min-height:250px) {
+  #desk.immersive:not(.typing,.pad-only):has(#tools-toggle[aria-expanded=true]) #quick-bar {
+    display:flex; position:absolute; left:env(safe-area-inset-left,0px); top:50%; transform:translateY(-50%);
+    padding:6px; background:#101622ce; border-radius:0 14px 14px 0; max-height:96dvh; overflow:auto; width:58px;
+  }
+  #desk.immersive #float-tools { top:50%; transform:translateY(-50%); max-height:96dvh; overflow:auto; border-radius:18px }
+  #desk.immersive :is(#float-tools,#floating-actions) {flex-direction:column}
+  #desk.immersive #float-tools button { flex:none; min-height:36px }
+}
+@media(max-width:365px) {
+  #desk nav button span { font-size:10px; white-space:nowrap }
+  #float-tools { max-width:96vw; overflow:auto }
+  #float-tools button {flex:none; width:36px}
+}
+@media(max-height:460px) {
+  #desk.typing #panel {margin:0 auto}
+  #desk.typing #key-modes {margin-bottom:3px}
+  #desk.typing:not(.immersive) nav button:not(#keyboard) {display:none}
+  #desk.typing:not(.immersive) #keyboard {min-height:34px}
+  #desk.typing:not(.immersive) #close-keys {display:none}
+}
+
+#desk:has(#live[aria-pressed="true"]) #phone-paste, #desk.pc-keys #paste-hint {display:none}
+#phone-paste { color:var(--signal); background:var(--tool); padding-inline:10px }
+#paste-hint { color:var(--muted); display:block; text-align:center }
+#quick-bar button { -webkit-touch-callout:none }
+@media (max-height:600px) and (orientation:portrait) {
+  #desk.pc-keys header {display:none}
+  #desk.pc-keys #pc-board { max-height:32dvh }
+}
+@media (orientation:landscape) and (min-width:600px) and (max-height:500px) {
+  #desk.typing.pc-keys { flex-direction:row; padding-block:var(--top) var(--bottom) }
+  #desk.typing.pc-keys header, #desk.typing.pc-keys nav button:not(#keyboard) {display:none}
+  #desk.typing.pc-keys:not(.immersive) #close-keys {display:inline-flex}
+  #desk.typing.pc-keys nav { display:none }
+  #desk.typing.pc-keys footer {width: min(53%, 520px); overflow:auto; padding:4px 6px}
+  #desk.typing.pc-keys #pc-board {max-height:none}
+  #desk.typing.pc-keys #panel button {min-height:clamp(31px,9.2dvh,40px)}
+  #desk.typing.pc-keys #panel {margin:0}
+  #desk.typing.pc-keys #shortcuts {padding-bottom:4px}
+  #desk.typing.pc-keys #key-modes {margin-bottom:4px}
+  #desk.typing.pc-keys #modifiers {margin-bottom:4px}
+  #desk.immersive.typing #float-tools {right:auto;left:calc(6px + env(safe-area-inset-left))}
+}
+
+/* Leave space for the remote field above the system keyboard. */
+#more-keys, #quick-type { display:none }
+#desk.typing { position:relative; top:var(--ime-top,0px) }
+@media (pointer:coarse) and (orientation:landscape) and (min-width:480px) {
+  #desk.immersive:not(.typing) #float-tools:has(#tools-toggle[aria-expanded=false]) #quick-type {
+    display:inline-flex;
+    color:#aaceff;
+    background:#305180;
+  }
+  #desk.typing #float-tools, #desk.typing header, #desk.typing nav { display:none }
+  #desk.typing #panel #close-keys { display:inline-flex }
+  #desk.typing:not(.pc-keys) {
+    & footer { padding:4px 6px calc(4px + var(--bottom)); background:var(--bar); max-height:100%; overflow:auto }
+    & #panel { width:100%; margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px }
+    & #key-modes { display:contents }
+    & #ime { display:none }
+    & #more-keys { display:inline-flex; background:var(--tool); color:var(--signal); padding:0 10px }
+    & #pc, & #caret-slide { flex:none; padding-inline:10px }
+    & #typing { flex:1; min-width:0; gap:4px }
+    & #text { min-width:0; width:0; height:40px; padding:6px 9px; user-select:text; -webkit-user-select:text }
+    & #close-keys { order:1 }
+    & #modifiers, & #shortcuts, & #paste-hint:not(:empty) { flex:1 0 100%; min-width:0; order:2; margin:0; padding:0 }
+    & #paste-hint:empty {display:none}
+    & #panel:not(:has(#more-keys[aria-expanded=true])) :is(#shortcuts,#modifiers) {display:none}
+    & #panel button { min-height:38px }
+  }
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:670px) {
+  #desk.typing:not(.pc-keys) #caret-slide { display:none }
+}

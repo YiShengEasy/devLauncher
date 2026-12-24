@@ -2,6 +2,7 @@ mod analysis;
 mod drag;
 pub(crate) mod island;
 mod preview;
+mod projects;
 mod query;
 mod search;
 mod store;
@@ -215,16 +216,23 @@ pub async fn hub_state(window: WebviewWindow) -> Result<State, String> {
         let settings = h.settings(&db)?;
         let (busy, message) = h.status.lock().unwrap().clone();
         Ok(State {
+            projects: projects::names(&db, &settings)?,
             settings,
-            projects: vec![],
             busy,
             message,
         })
     })
     .await?;
     if let Ok(desktop) = crate::operations::operations_load(window.app_handle().clone()).await {
-        state.projects = desktop.projects.into_iter().map(|p| p.name).collect();
+        state
+            .projects
+            .splice(..0, desktop.projects.into_iter().map(|p| p.name));
     }
+    let mut seen = std::collections::HashSet::new();
+    state.projects.retain_mut(|name| {
+        *name = name.trim().to_owned();
+        !name.is_empty() && seen.insert(name.clone())
+    });
     Ok(state)
 }
 #[tauri::command]
@@ -280,6 +288,7 @@ pub async fn hub_update(window: WebviewWindow, id: i64, patch: store::Patch) -> 
     changed(window.app_handle());
     Ok(())
 }
+#[cfg(test)]
 fn import_many(
     h: &Hub,
     db: &Connection,
@@ -287,7 +296,14 @@ fn import_many(
     mode: &str,
     project: &str,
 ) -> Res<Imported> {
-    import_many_from(h, db, paths, mode, project, store::ImportSource::Manual)
+    import_many_from(
+        h,
+        db,
+        paths,
+        mode,
+        project,
+        store::ImportSource::Manual(&[]),
+    )
 }
 
 fn import_many_from(
@@ -296,17 +312,26 @@ fn import_many_from(
     paths: Vec<String>,
     mode: &str,
     project: &str,
-    source: store::ImportSource,
+    source: store::ImportSource<'_>,
 ) -> Res<Imported> {
     let _lock = h.writes.lock().unwrap();
     let settings = h.settings(db)?;
     let mut out = Imported::default();
     let mut steps = vec![];
+    let mut detected = Vec::new();
+    let mut references = 0;
     for path in paths {
         match store::import_from(db, &settings, Path::new(&path), mode, project, source) {
             Ok(step) => {
                 if !out.ids.contains(&step.id()) {
                     out.ids.push(step.id());
+                    references += usize::from(step.referenced());
+                }
+                if matches!(source, store::ImportSource::Manual(roots) if !roots.is_empty())
+                    && !step.project().is_empty()
+                    && !detected.contains(&step.project().to_owned())
+                {
+                    detected.push(step.project().to_owned());
                 }
                 steps.push(step);
             }
@@ -334,6 +359,17 @@ fn import_many_from(
             _ => "已归档",
         };
         out.message = format!("{label} {} 个文件", out.ids.len());
+        if mode == "reference" {
+            let copies = out.ids.len() - references;
+            out.message = match (references, copies) {
+                (0, n) => format!("已归档 {n} 个副本"),
+                (n, 0) => format!("已引用 {n} 个文件"),
+                (n, m) => format!("已引用 {n} 个文件 · 归档 {m} 个副本"),
+            };
+        }
+        if !detected.is_empty() {
+            out.message.push_str(&format!(" · {}", detected.join("、")));
+        }
         h.send(Job::Index)?;
     }
     Ok(out)
@@ -452,8 +488,30 @@ pub async fn hub_import(
     mode: String,
     project: String,
 ) -> Result<Imported, String> {
+    let auto = window.label() == "island" && project.trim().is_empty() && mode != "project";
+    let mut folders = Vec::new();
+    if auto {
+        if let Ok(desktop) = crate::operations::operations_load(window.app_handle().clone()).await {
+            folders.extend(desktop.projects.into_iter().map(|p| Folder {
+                path: p.local_directory,
+                project: p.name,
+                ..Folder::default()
+            }));
+        }
+    }
     let out = run(&window, &["filehub", "island"], move |h, db| {
-        import_many(&h, &db, paths, &mode, project.trim())
+        if auto {
+            folders.extend(h.settings(&db)?.folders);
+        }
+        let roots = projects::roots(&folders);
+        import_many_from(
+            &h,
+            &db,
+            paths,
+            &mode,
+            project.trim(),
+            store::ImportSource::Manual(&roots),
+        )
     })
     .await?;
     changed(window.app_handle());

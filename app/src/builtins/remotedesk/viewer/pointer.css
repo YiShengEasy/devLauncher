@@ -1,0 +1,29 @@
+#desk.pad-only :is(#touch-mode, [data-control="touch-mode"]) { display: none; }
+#desk #cursor {
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fff;
+  background: #1677ff42;
+  box-shadow: 0 0 0 1px #002b5c80, 0 1px 6px #0006;
+}
+#desk #cursor[data-secondary] { background: #fb923c80; }
+#desk #cursor::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 2px solid white;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #desk #cursor::after { animation: click-wave .28s ease-out forwards; }
+}
+@keyframes click-wave {
+  from { transform: scale(.65); opacity: .9; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+#pointer {
+  transform-origin: 2px 2px;
+  transform: translate(-2px, -2px) scale(var(--direction-x, 1), var(--direction-y, 1));
+}
+#pointer[data-left] { --direction-x: -1; }
+#pointer[data-up] { --direction-y: -1; }

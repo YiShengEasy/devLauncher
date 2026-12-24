@@ -93,10 +93,13 @@ function visible(row) {
 
 function* library(db, section, offset, inbox, canUpload) {
   if (!db) return
-  // Section is one of three fixed JSON keys; all device inputs are separate
-  // from SQL. Iterate only as far as the first extra match beyond the page.
+  // References belong in Archive but still open the original under the
+  // stricter source rules in visible(). Section keys come only from sections.
+  const filter = section === 'archived'
+    ? " AND (json_extract(meta,'$.archived')=1 OR json_type(meta,'$.referenced')='true')"
+    : section ? " AND json_extract(meta,'$." + section + "')=1" : ''
   const rows = db.prepare('SELECT id,path,meta FROM files WHERE json_valid(meta)' +
-    (section ? " AND json_extract(meta,'$." + section + "')=1" : '') +
+    filter +
     " ORDER BY max(coalesce(json_extract(meta,'$.used'),0), coalesce(json_extract(meta,'$.modified'),0)," +
     " coalesce(json_extract(meta,'$.added'),0)) DESC, id DESC LIMIT -1 OFFSET ?")
   for (const row of rows.iterate(offset)) {

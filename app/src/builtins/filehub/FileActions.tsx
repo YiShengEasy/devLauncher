@@ -101,7 +101,7 @@ export function FileActions({ selected, runOption, menu, setMenu, act, toggle, a
             <Menu.Separator/>
             {item(Star, favorite, () => toggle("favorite"))}
             {item(Inbox, temporary, () => toggle("temporary"))}
-            {item(Archive, trUi("归档", "Archive"), archive, missing || selected.every(f => f.archived))}
+            {item(Archive, trUi("复制归档", "Archive a copy"), archive, missing || selected.every(f => f.archived))}
             {canAnalyze && item(RefreshCw, trUi("重新分析", "Analyze again"), () => act("analyze"), missing || selected.some(f => f.sensitive))}
             <Menu.Separator/>
             {item(Trash2, trUi("移出文件库", "Remove from library"), forget)}

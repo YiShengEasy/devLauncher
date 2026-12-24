@@ -34,7 +34,7 @@ import { buildKeyboardActionRecords } from "@/launcher/actionIndex";
 import { animateListEnter } from "@/motion/presets";
 import { useGsapContext } from "@/motion/useGsapContext";
 import { useReducedMotion } from "@/motion/useReducedMotion";
-import { getGlobalShortcutLabels, isMacPlatform } from "@/platform/shortcuts";
+import { getGlobalShortcutLabels, isMacPlatform, isWindowsPlatform } from "@/platform/shortcuts";
 import { persistKeyboardEdit, useKeyboardStore } from "@/store/useKeyboardStore";
 import { ACTION_TYPE_META, DEFAULT_THEME, PET_CUSTOM_ACTION_SLOT_COUNT } from "@/types/actions";
 import type { Action, KeyId, KeyMap, KeyboardConfig, ThemeConfig, UrlAction, WidgetShortcut } from "@/types/actions";
@@ -1217,14 +1217,18 @@ export function SettingsPanel({
                 </>}
               </div>
               {entryError && <div role="alert" style={{ color: "var(--dl-danger)", fontSize: "var(--dl-font-size-sm)", marginBottom: 12 }}>{entryError}</div>}
-              {isMacPlatform() && (
+              {(isMacPlatform() || isWindowsPlatform()) && (
                 <div style={{ ...panelStyle, padding: 12, marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("Mac 灵动岛", "Mac Dynamic Island")}</div>
+                    <div style={{ fontSize: "var(--dl-font-size)", fontWeight: 700 }}>{t("灵动岛", "Dynamic Island")}</div>
                     {entrySwitch("island", t("显示灵动岛", "Show Dynamic Island"))}
                   </div>
                   <div style={{ fontSize: "var(--dl-font-size-sm)", color: "var(--dl-muted)", lineHeight: 1.6, marginTop: 6 }}>
-                    {t("鼠标移到主屏幕顶边正中或键盘图标上，停留片刻即可展开快捷工具。单击键盘图标打开虚拟键盘。", "Hover near the top center of the main display or over the keyboard icon to expand tools. Click the icon to open the keyboard.")}
+                    {isWindowsPlatform()
+                      ? t("将鼠标移至主屏幕顶边正中，或悬停在胶囊上展开快捷工具。单击胶囊打开虚拟键盘。",
+                          "Move to the top center of the main display or hover over the pill to expand tools. Click the pill to open the keyboard.")
+                      : t("将鼠标移至主屏幕顶边正中展开快捷工具。单击键盘图标打开虚拟键盘。",
+                          "Move to the top center of the main display to expand tools. Click the keyboard icon to open the keyboard.")}
                   </div>
                   <IslandSettings workflows={config?.workflows ?? []} editId={islandEdit}
                     onEditHandled={onIslandEditHandled ?? (() => {})} />

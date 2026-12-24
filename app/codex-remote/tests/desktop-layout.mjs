@@ -23,6 +23,7 @@ async function sendDesktop(jpeg) {
 
 function mockSocket() {
   window.keys = []
+  Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => '草稿' } })
   window.WebSocket = class {
     static OPEN = 1
     readyState = 1
@@ -31,9 +32,16 @@ function mockSocket() {
       const msg = JSON.parse(raw)
       if (msg.type === 'keydown' || msg.type === 'keyup') window.keys.push([msg.type, msg.key])
       if (msg.type === 'ping') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'pong', id: msg.id }) }), 12)
+      if (msg.type === 'apps') {
+        this.onmessage({data: JSON.stringify({type:'apps',ok:true,items:[{id:'test-app',name:'Finder'},{id:'test-2',name:'Notes'}]})})
+      }
+      if (msg.type === 'openApp') {
+        window.lastApp = msg.id
+        this.onmessage({data:JSON.stringify({type:'openApp',id:msg.id,ok:true})})
+      }
       if (!msg.token) return
       this.onmessage({ data: JSON.stringify({ type: 'hello', mac: true, screen_w: 1440, screen_h: 900,
-        video: true, videoOptions: true }) })
+        apps:true, video: true, videoOptions: true }) })
       window.sendFrame = data => this.onmessage({ data })
     }
   }
@@ -92,6 +100,22 @@ async function scenario(name, width, height, theme, locale, mobile = true) {
     }).map(button => button.id || button.textContent)
   })
   assert.deepEqual(clipped, [], name + ' has clipped or covered controls: ' + clipped)
+  if (mobile) {
+    await el('#pins button').nth(2).tap()
+    assert.deepEqual(await frame.evaluate(()=>window.keys.splice(0)), [['keydown','Meta'],['keydown','c'],['keyup','c'],['keyup','Meta']])
+    await el('#customize').tap()
+    await el('#key-list > div').first().locator('button').last().tap()
+    await el('#edit-keys dialog button').first().tap()
+    await el('#edit-keys dialog .primary').tap()
+    assert.equal(await el('#pins button').first().textContent(),'⌘Esc')
+    await el('#restore-keys').tap()
+    await el('#edit-keys form button').tap()
+  }
+  await el('#apps').click()
+  await el('#app-search').fill('find')
+  await el('#app-list button').first().click()
+  await el('#launcher').waitFor({state:'hidden'})
+  assert.equal(await frame.evaluate(()=>window.lastApp),'test-app')
   await el('#devices').click()
   await page.waitForFunction(() => window.devicesRequested)
   if (mobile) {
@@ -114,8 +138,18 @@ async function scenario(name, width, height, theme, locale, mobile = true) {
   await el('#keyboard').click()
   await el('#text').waitFor()
   assert.equal(await el('#keyboard').getAttribute('aria-pressed'), 'true')
+  await el('#phone-paste').click()
+  assert.equal(await el('#text').inputValue(), '草稿')
   await el('#text').fill('DevLauncher')
   await shot('-keys')
+  await el('#pc').click()
+  await shot('-pc')
+  await el('#pc-board button').first().click()
+  assert.deepEqual(await frame.evaluate(()=>window.keys.splice(0)),[['keydown','F1'],['keyup','F1']])
+  await el('#ime').click()
+  assert.equal(await el('#text').inputValue(),'DevLauncher')
+  const wide = mobile && width > height
+  if (wide) await el('#more-keys').tap()
   const press = async selector => mobile ? el(selector).tap() : el(selector).click()
   const takeKeys = () => frame.evaluate(() => window.keys.splice(0))
   const stroke = key => [['keydown', key], ['keyup', key]]
@@ -136,7 +170,7 @@ async function scenario(name, width, height, theme, locale, mobile = true) {
   }), name + ' shortcut label clipped')
   const positions = () => Promise.all([el(del).boundingBox(), el(back).boundingBox()])
   const pinned = await positions()
-  for (const rect of pinned) assert.ok(rect.x >= 0 && rect.x + rect.width <= width && rect.y + rect.height <= height)
+  for (const rect of pinned) assert.ok(rect.x >= 0 && rect.x + rect.width <= width && rect.y + rect.height <= height, JSON.stringify(rect))
   await el('#shortcut-strip').evaluate(node => { node.scrollLeft = node.scrollWidth })
   assert.deepEqual(await positions(), pinned)
   await press(back)
@@ -155,8 +189,8 @@ async function scenario(name, width, height, theme, locale, mobile = true) {
   })
   assert.deepEqual(await takeKeys(), [...stroke('Backspace'), ...stroke('Delete')])
   await press('#live')
-  await el('#typing button').click({ trial: true })
-  await el('#keyboard').click()
+  await el('#typing button.primary').click({ trial: true })
+  await el(wide ? '#close-keys' : '#keyboard').click()
   await el('#panel').waitFor({ state: 'hidden' })
   if (mobile) await el('#splitter').waitFor()
   const stageHeight = async () => (await el('#stage').boundingBox()).height
@@ -171,13 +205,38 @@ async function scenario(name, width, height, theme, locale, mobile = true) {
   await shot('-full')
   await el('[data-control="scale"]').click()
   await el('#floating-actions').waitFor({ state: 'hidden' })
+  if (wide) {
+    const before = await el('#screen').boundingBox()
+    await el('#quick-type').tap()
+    await el('#text').fill('横屏输入')
+    await page.setViewportSize({width,height:166})
+    await frame.waitForFunction(()=>innerHeight===166 && document.querySelector('#stage').clientHeight>=100)
+    const during = await el('#screen').boundingBox()
+    assert.ok(Math.abs(during.width - before.width)<2, 'keep zoom under IME')
+    assert.ok((await el('#text').boundingBox()).width>150)
+    await el('#typing button.primary').click({trial:true})
+    await shot('-zoom-ime')
+    await el('#close-keys').tap()
+    await page.setViewportSize({width,height})
+    await frame.waitForFunction(h=>innerHeight===h,height)
+    await frame.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+    const after = await el('#screen').boundingBox()
+    for (const k of ['width','height','x','y']) assert.ok(Math.abs(after[k]-before[k])<2, 'restore '+k)
+  }
   await el('#tools-toggle').click()
   await el('[data-control="keyboard"]').click()
   await el('#text').waitFor()
+  if (wide) {
+    assert.equal(await el('#text').inputValue(),'横屏输入')
+    await el('#more-keys').tap()
+  }
   await press(del)
   assert.deepEqual(await takeKeys(), stroke('Delete'))
-  await el('#tools-toggle').click()
-  await el('[data-control="keyboard"]').click()
+  if (wide) await el('#close-keys').tap()
+  else {
+    await el('#tools-toggle').click()
+    await el('[data-control="keyboard"]').click()
+  }
   await el('#panel').waitFor({ state: 'hidden' })
   await el('#restore').click()
   await el('#float-tools').waitFor({ state: 'hidden' })

@@ -4,11 +4,20 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DesktopEntries {
     island: bool,
     pet_on_startup: bool,
+}
+
+impl Default for DesktopEntries {
+    fn default() -> Self {
+        Self {
+            island: cfg!(target_os = "windows"),
+            pet_on_startup: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -59,10 +68,18 @@ pub fn restore(app: &AppHandle) {
             return;
         }
     };
-    if cfg!(target_os = "macos") && settings.island {
-        if let Err(error) = island::set_visible(app, true) {
-            eprintln!("failed to restore island: {error}");
-        }
+    if cfg!(any(target_os = "macos", target_os = "windows")) && settings.island {
+        let app = app.clone();
+        let open = move || {
+            if let Err(error) = island::set_visible(&app, true) {
+                eprintln!("failed to restore island: {error}");
+            }
+        };
+        // WebView2 creation must not block the Windows event loop.
+        #[cfg(target_os = "windows")]
+        tauri::async_runtime::spawn_blocking(open);
+        #[cfg(not(target_os = "windows"))]
+        open();
     }
     if settings.pet_on_startup {
         let app = app.clone();
@@ -123,16 +140,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn optional_entries_do_not_create_windows_by_default() {
+    fn windows_enables_the_island_on_first_launch_without_precreating_windows() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = read(&dir.path().join("missing.json")).unwrap();
-        assert!(!prefs.pet_on_startup && !prefs.island);
+        assert!(!prefs.pet_on_startup);
+        assert_eq!(prefs.island, cfg!(target_os = "windows"));
+        let legacy: DesktopEntries = serde_json::from_str(r#"{"petOnStartup":true}"#).unwrap();
+        assert_eq!(legacy.island, prefs.island);
+        assert!(legacy.pet_on_startup);
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let windows = config["app"]["windows"].as_array().unwrap();
         let pet = windows.iter().find(|w| w["label"] == "pet").unwrap();
         assert_eq!(pet["create"], false);
         assert!(!windows.iter().any(|w| w["label"] == "island"));
+    }
+
+    #[test]
+    fn explicitly_disabled_island_stays_off_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop-entries.json");
+        std::fs::write(&path, r#"{"island":false,"petOnStartup":true}"#).unwrap();
+        let settings = read(&path).unwrap();
+        assert!(!settings.island && settings.pet_on_startup);
+        save(&path, settings).unwrap();
+        assert_eq!(read(&path).unwrap(), settings);
     }
 
     #[test]
