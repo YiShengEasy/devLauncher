@@ -23,7 +23,7 @@ const siteText = (() => {
   button.textContent = '中';
   button.setAttribute('aria-label', '简体中文');
   const messages = {
-    "选择系统和下载来源。Windows 请完整解压后运行 DevLauncher.exe。": "Choose a platform and mirror. On Windows, extract the entire archive before running DevLauncher.exe.",
+    "选择适合设备的安装包。Windows 请完整解压后运行 DevLauncher.exe。": "Choose the installer for your device. On Windows, extract the entire archive before running DevLauncher.exe.",
     "运行记录": "Run history",
     "DevLauncher · 桌面启动器与手机远程会话": "DevLauncher · Desktop launcher & remote sessions",
     "用 DevLauncher 的虚拟键盘和全局搜索启动项目，拖文件到 Mac 灵动岛归档，在手机浏览器里取回文件、继续 Codex 会话并操作远程桌面。": "Use DevLauncher to launch projects from a virtual keyboard or global search. Drop files onto the Mac Island and access files or resume Codex chats and control the desktop.",
@@ -47,7 +47,7 @@ const siteText = (() => {
     "在手机上继续对话、取文件，或用触控板操作 Mac。": "Continue chats, grab files or use your phone as a Mac trackpad.",
     "下载 DevLauncher": "Download DevLauncher",
     "看灵动岛演示": "Watch demo",
-    "macOS · Windows x64 · 开发版演示": "macOS · Windows x64 · Development preview",
+    "macOS · Windows x64": "macOS · Windows x64",
     "体验手机远程": "Try Remote",
     "Mac 桌面与灵动岛演示": "Mac Desktop and Island demo",
     "展开灵动岛": "Expand Island",
@@ -80,7 +80,7 @@ const siteText = (() => {
     "筛选搜索示例": "Filter sample results",
     "搜索文件、项目、命令…": "Files, projects, commands…",
     "搜索范围": "Search scope",
-    "Codex 远程 · 开发版": "Codex Remote · Preview",
+    "Codex 远程": "Codex Remote",
     "从 Codex 对话切到远程桌面": "From Codex chat to remote desktop",
     "扫码后，在手机上继续 Codex 对话。点底部「桌面」，在 Mac 上授权后，就能搜索和收藏应用、使用快捷键和触控板。点「对话」回到原对话。": "Pair once to chat with Codex. Tap Desktop and approve on your Mac to search and star apps, use shortcuts or move the pointer. Tap Chats to return to your chat.",
     "配对与安全管理": "Pairing & security",
@@ -137,15 +137,9 @@ const siteText = (() => {
     "切换项目": "Switch project",
     "选择启动环境": "Choose environment",
     "服务状态": "Service status",
-    "下载 DevLauncher 0.4.0 R2": "Download DevLauncher 0.4.0 R2",
-    "阿里云下载 · DMG": "Alibaba Cloud · DMG",
-    "阿里云下载 · ZIP": "Alibaba Cloud · ZIP",
-    "阿里云 · ZIP": "Alibaba Cloud · ZIP",
-    "阿里云 · 7z": "Alibaba Cloud · 7z",
-    "阿里云 · SHA256": "Alibaba Cloud · SHA256",
+    "下载 DevLauncher 0.4.1": "Download DevLauncher 0.4.1",
     "版本说明 ↗": "Release notes ↗",
     "使用说明": "User guide",
-    "浙ICP备2026053456号": "浙ICP备2026053456号"
 };
   function translate(value) {
     const key = value.trim();
