@@ -258,10 +258,7 @@ footer span {margin-right:auto}
   :lang(en) .hero-actions>* {font-size:12px;padding:10px 7px}
 }
 
-.native-note {display:flex;align-items:center;justify-content:center;gap:18px;padding:28px 0;border-top:1px solid var(--line)}
-.native-note>i {padding:10px;border-radius:12px;background:var(--pale);box-shadow:inset 0 0 0 1px var(--line)}
-.native-note p,.release-note {color:var(--gray);font-size:14px;margin:4px 0}
-.native-note b {font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 5px;white-space:nowrap}
+.release-note {color:var(--gray);font-size:14px;margin:4px 0}
 .metadata,#stage-file {display:flex;align-items:center;gap:5px}
 .metadata {width:100%;justify-content:space-between}
 .metadata span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -269,6 +266,5 @@ footer span {margin-right:auto}
 #stage-file:is(:hover,[aria-pressed=true]) {color:var(--ink);background:var(--selected)}
 #stage-file svg {width:15px}
 @media(max-width:520px) {
-  .native-note>i,#stage-file svg {display:none}
-  .native-note p {margin-top:9px}
+  #stage-file svg {display:none}
 }
