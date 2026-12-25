@@ -21,16 +21,16 @@ func TestServerConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := serverConfig{1, "https://remote.example.org", "https://connect.example.org", "turn.example.org", "192.0.2.11"}
+	cfg := serverConfig{1, "https://remote.example.org", "https://connect.example.org", "turn.example.org", "192.0.2.11", nil}
 	for _, bad := range []serverConfig{
-		{2, cfg.Remote, cfg.Connect, cfg.TurnHost, cfg.PublicIP},
-		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "127.0.0.1"},
-		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "10.0.0.1"},
-		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "::ffff:192.0.2.11"},
-		{1, cfg.Remote + "/", cfg.Connect, cfg.TurnHost, cfg.PublicIP},
-		{1, cfg.Remote, "https://foo@connect.example.org", cfg.TurnHost, cfg.PublicIP},
-		{1, cfg.Remote, cfg.Connect, "turn.example.org:5349", cfg.PublicIP},
-		{1, "https://192.0.2.11", "https://192.0.2.11:443", "192.0.2.11", "192.0.2.11"},
+		{2, cfg.Remote, cfg.Connect, cfg.TurnHost, cfg.PublicIP, nil},
+		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "127.0.0.1", nil},
+		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "10.0.0.1", nil},
+		{1, cfg.Remote, cfg.Connect, cfg.TurnHost, "::ffff:192.0.2.11", nil},
+		{1, cfg.Remote + "/", cfg.Connect, cfg.TurnHost, cfg.PublicIP, nil},
+		{1, cfg.Remote, "https://foo@connect.example.org", cfg.TurnHost, cfg.PublicIP, nil},
+		{1, cfg.Remote, cfg.Connect, "turn.example.org:5349", cfg.PublicIP, nil},
+		{1, "https://192.0.2.11", "https://192.0.2.11:443", "192.0.2.11", "192.0.2.11", nil},
 	} {
 		raw, _ := json.Marshal(bad)
 		save(string(raw))
@@ -73,6 +73,19 @@ func TestServerConfig(t *testing.T) {
 	if got == nil || *got != cfg || got.uplink(true) != "192.0.2.11:8443" || got.uplink(false) != "192.0.2.11:443" {
 		t.Fatal("ip configuration")
 	}
+	for _, host := range []string{"office.example.org", cfg.PublicIP} {
+		enabled := false
+		cfg.Remote = "https://" + host
+		cfg.Connect = cfg.Remote
+		cfg.TurnHost = host
+		cfg.TurnEnabled = &enabled
+		raw, _ = json.Marshal(cfg)
+		save(string(raw))
+		got = loadServer()
+		if got == nil || got.uplink(true) != "192.0.2.11:443" || got.hasTurn() || !got.permits(command{P2P: true}) || got.permits(command{P2P: true, URL: "turn:192.0.2.11:3478?transport=udp"}) {
+			t.Fatal("standard mode")
+		}
+	}
 	if os.Rename(path, path+".real") != nil || os.Symlink(path+".real", path) != nil || loadServer() != nil {
 		t.Fatal("symlink accepted")
 	}
@@ -91,7 +104,7 @@ func TestEndpointScope(t *testing.T) {
 	if _, err := n.ResolveTCPAddr("tcp4", "192.0.2.11:3478"); err == nil {
 		t.Fatal("unconfigured TURN")
 	}
-	cfg := &serverConfig{1, "https://remote.example.org", "https://connect.example.org", "turn.example.org", "192.0.2.11"}
+	cfg := &serverConfig{1, "https://remote.example.org", "https://connect.example.org", "turn.example.org", "192.0.2.11", nil}
 	n.server = cfg
 	for _, url := range []string{"", "turn:192.0.2.11:3478?transport=udp", "turn:192.0.2.11:3478?transport=tcp", "turns:turn.example.org:5349?transport=tcp"} {
 		if !cfg.permits(command{P2P: true, URL: url}) {

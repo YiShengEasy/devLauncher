@@ -12,8 +12,14 @@ struct FileConfig {
     connect: String,
     #[serde(rename = "turnHost")]
     turn: String,
+    #[serde(rename = "turnEnabled", default = "enabled")]
+    turn_enabled: bool,
     #[serde(rename = "publicIP")]
     ip: String,
+}
+
+fn enabled() -> bool {
+    true
 }
 
 #[derive(Debug)]
@@ -24,6 +30,7 @@ pub(super) struct Server {
     pub connect_host: String,
     pub connect_port: u16,
     pub turn: String,
+    pub turn_enabled: bool,
     pub ip: Ipv4Addr,
     pub profile: String,
 }
@@ -62,7 +69,8 @@ fn parse(raw: &[u8]) -> Option<Server> {
     let remote = f.remote.strip_prefix("https://")?;
     let connect = f.connect.strip_prefix("https://")?;
     let ip_mode = remote == f.ip && connect == format!("{ip}:8443") && f.turn == f.ip;
-    if !ip_mode && (!dns(remote) || !dns(connect) || !dns(&f.turn) || connect == remote) {
+    let shared_ip = remote == f.ip && connect == remote && f.turn == f.ip;
+    if !ip_mode && !shared_ip && (!dns(remote) || !dns(connect) || !dns(&f.turn)) {
         return None;
     }
     let profile = format!(
@@ -79,6 +87,7 @@ fn parse(raw: &[u8]) -> Option<Server> {
         connect_port: if ip_mode { 8443 } else { 443 },
         remote: f.remote,
         turn: f.turn,
+        turn_enabled: f.turn_enabled,
         ip,
         profile,
     })
@@ -134,6 +143,19 @@ mod tests {
         let config = json!({"version":1,"remote":"https://remote.example.org","connect":"https://connect.example.org","turnHost":"turn.example.org","publicIP":"192.0.2.1"});
         let base = parse(config.to_string().as_bytes()).unwrap();
         assert_eq!(base.connect_port, 443);
+        assert!(base.turn_enabled);
+        for host in ["office.example.org", "192.0.2.1"] {
+            let origin = format!("https://{host}");
+            let mut same = json!({"version":1,"remote":origin,"connect":origin,"turnHost":host,"publicIP":"192.0.2.1","turnEnabled":false});
+            let simple = parse(same.to_string().as_bytes()).unwrap();
+            assert_eq!(simple.connect_port, 443);
+            assert_eq!(simple.connect_host, host);
+            assert!(!simple.turn_enabled);
+            same["turnEnabled"] = json!(true);
+            let fast = parse(same.to_string().as_bytes()).unwrap();
+            assert!(fast.turn_enabled);
+            assert_eq!(fast.profile, simple.profile);
+        }
         for (name, value) in [
             ("connect", "https://api.example.org"),
             ("remote", "https://office.example.org"),
@@ -150,7 +172,7 @@ mod tests {
         for (name, value) in [
             ("connect", "http://connect.example.org"),
             ("remote", "https://remote.example.org/"),
-            ("remote", "https://connect.example.org"),
+            ("remote", "https://connect.example.org:443"),
             ("remote", "https://me@remote.example.org"),
             ("connect", "https://connect.example.org:8443"),
             ("turnHost", "192.0.2.1"),

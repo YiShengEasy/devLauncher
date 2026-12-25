@@ -1,17 +1,17 @@
 // Dedicated ordered channel. Only the paired HTTPS origin handles signaling.
-const { publicIP, turnHost } = window.devLauncherServer;
-const stunUrls = [`stun:${publicIP}:3478`];
-const turnUrls = new Set([
+const { publicIP, turnHost, turnEnabled = true } = window.devLauncherServer;
+const stunUrls = turnEnabled ? [`stun:${publicIP}:3478`] : [];
+const turnUrls = new Set(turnEnabled ? [
   ...[publicIP, turnHost].flatMap(host => [
     `turn:${host}:3478?transport=udp`,
     `turn:${host}:3478?transport=tcp`,
   ]),
   `turns:${turnHost}:5349?transport=tcp`,
-]);
+] : []);
 export function iceConfig(p2p, ice) {
   // Use the configured numeric STUN service, including after failed probes.
   const iceServers = p2p ? stunUrls.map(urls => ({ urls })) : [];
-  if (ice) {
+  if (ice && turnEnabled) {
     const urls = Array.isArray(ice.urls) ? ice.urls.slice(0, 1) : [ice.urls];
     return { iceServers: [{ ...ice, urls }], iceTransportPolicy: "relay" };
   }
@@ -37,6 +37,7 @@ export function releaseTurn(ice) {
 // session storage, the address bar or an error message.
 export async function turnConfig(identity, signal, purpose) {
   signal.throwIfAborted();
+  if (!turnEnabled) throw Error("TURN unavailable");
   if (!identity || typeof identity !== "string" || (purpose && purpose !== "desktop")) throw Error("Invalid TURN request");
   const key = identity + ":" + (purpose ?? "data");
   if (performance.now() < retryAt.get(key)) throw Error("TURN cooling down");

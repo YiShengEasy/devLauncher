@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DevLauncher Server · 控制台</title>
+<link rel="stylesheet" href="admin.css"><script defer src="admin.js"></script></head>
+<body>
+<header><strong><i>›_</i> DevLauncher <span>Server</span></strong><button hidden id="logout">退出登录</button></header>
+<main>
+<form id="setup" hidden>
+<small>首次安装</small><h1>配置服务器</h1>
+<p>建议使用域名。先将域名的 A 记录指向公网 IP，并开放 TCP 80 和 443。请核对容器日志中的证书指纹后再填写。</p>
+<label>一次性安装码<input name="code" autocomplete="off" placeholder="从容器日志获取" required></label>
+<label>完整域名 <span>无域名时留空</span><input name="domain" placeholder="remote.example.org"></label>
+<label>服务器公网 IPv4<input name="ip" placeholder="192.0.2.10" required></label>
+<label>证书联系邮箱<input type="email" name="email" autocomplete="email" required></label>
+<label>管理员密码<input type="password" name="password" minlength="12" autocomplete="new-password" placeholder="至少 12 个字符" required></label>
+<label>确认密码<input type="password" name="repeat" autocomplete="new-password" required></label>
+<button class="primary">保存并申请证书</button></form>
+<form id="login" hidden>
+<small>管理控制台</small><h1>管理员登录</h1>
+<label>管理员密码<input autofocus type="password" name="password" required autocomplete="current-password"></label>
+<button class="primary">登录</button></form>
+<div id="overview" hidden>
+<small id="host"></small><div class="bar"><h1>服务器概览</h1><button id="refresh">刷新</button></div>
+<section id="cards"></section>
+<article><h2>部署信息</h2>
+<div class="meta"><div>运行模式<strong id="mode"></strong></div><div>公网 IPv4<strong id="address"></strong></div><div>证书到期时间<strong id="certificate"></strong></div></div>
+<a download="server.json" href="/.well-known/devlauncher.json">下载客户端配置 server.json ↓</a></article>
+<article><h2>快速操作</h2><p>邀请码用于首台电脑，有效期 5 分钟。重新生成会使旧码失效。同步密钥仅显示一次。</p>
+<div class="actions"><button class="primary" id="invite">生成首台设备邀请码</button><button id="key">创建同步密钥</button></div>
+<output hidden id="result"></output></article>
+<article><h2>最近访问的设备</h2><p>按上次活动时间排列，最多显示 100 台。</p><div id="devices"></div></article>
+<article><h2>授权记录</h2><p>最近 20 条设备与群组操作。设备移除后显示标识前缀。</p><div id="audit"></div></article>
+</div>
+<p role="status" id="status"></p><a hidden id="next">前往管理控制台 →</a>
+</main></body></html>

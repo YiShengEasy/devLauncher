@@ -1,0 +1,27 @@
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#132b43;font:15px/1.55 system-ui,sans-serif}
+header,.bar,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:16px max(5vw,(100vw - 1080px)/2);background:white;border-bottom:1px solid #dae3eb;font-size:18px}
+i{display:inline-block;font:bold 19px monospace;background:#132b43;padding:6px;color:#80f9dd;border-radius:9px;margin-right:6px}
+main{max-width:1120px;margin:4vh auto;padding:20px}
+h1,h2{margin:5px 0 12px;letter-spacing:-.04em}h2{font-size:19px}
+article,form{border:1px solid #e1e6ec;border-radius:18px;background:white;padding:clamp(17px,3vw,30px);margin-bottom:16px;box-shadow:0 4px 10px #192f4504}
+form,#next,#status{max-width:510px;margin:0 auto 14px}
+p,span,time{color:#566a7d}p{margin:0 0 18px}small,a{color:#006958;font-weight:700}
+input,button{font:inherit;padding:10px 14px;border:1px solid #cbdae2;border-radius:10px;background:white;color:inherit}
+input{width:100%;margin:5px 0 15px}button{cursor:pointer;font-weight:600}button:hover{border-color:#047d6b}button:disabled{opacity:.55}
+.primary{background:#006958;color:white;border-color:transparent}form button{width:100%;margin-top:8px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px;margin:12px 0 18px}section article{padding:18px;margin:0}b{display:block;font-size:24px}
+.actions{justify-content:flex-start;flex-wrap:wrap}output:not([hidden]),a:not([hidden]){display:block;padding:14px;background:#edf9f6;margin-top:12px;overflow-wrap:anywhere}output{font:16px monospace;user-select:all}
+#devices div{display:grid;grid-template-columns:1fr 70px 1fr;padding:12px 0;border-top:1px solid #ecf0f5;overflow-wrap:anywhere}time{text-align:right;font-size:14px}
+#status{color:#8a4202}
+body{overflow-wrap:anywhere}header,.bar,.actions{flex-wrap:wrap}
+.meta,#audit div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.meta strong{display:block;margin-top:5px}
+#audit div{padding:12px 0;border-top:1px solid #ecf0f5}
+.actions a,article a[download]{border-radius:10px;text-decoration:none}
+@media(max-width:600px){
+header{font-size:15px}header button{font-size:13px;padding:8px}
+section{grid-template-columns:repeat(2,minmax(0,1fr))}section article{padding:12px}b{font-size:18px}
+.meta,#audit div,#devices div{grid-template-columns:1fr;gap:4px}
+.meta div{margin-bottom:8px}time{text-align:left}main{padding:14px;margin:14px auto}
+}

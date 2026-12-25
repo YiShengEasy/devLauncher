@@ -47,7 +47,7 @@ type request struct {
 type reply map[string]any
 
 func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Host == hosts.remote {
+	if r.Host == hosts.remote && (hosts.connect != hosts.remote || portalRequest(r.URL.Path)) {
 		s.servePortal(w, r)
 		return
 	}
@@ -356,7 +356,11 @@ func main() {
 		fmt.Println(code)
 		return
 	}
-	hosts, err = readHosts(os.Getenv)
+	if os.Getenv("DL_UNIFIED") == "1" {
+		hosts, err = unifiedHosts()
+	} else {
+		hosts, err = readHosts(os.Getenv)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -403,5 +407,9 @@ func main() {
 		}
 	}()
 	srv := &http.Server{Addr: addr, Handler: s, ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	if os.Getenv("DL_UNIFIED") == "1" {
+		runUnified(srv, s)
+		return
+	}
 	log.Fatal(srv.ListenAndServe())
 }

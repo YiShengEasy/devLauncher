@@ -67,7 +67,7 @@ func (n *physicalNet) directMux(diagnostics bool, approved string) (ice.UDPMux, 
 		if err != nil {
 			continue
 		}
-		if native6(base.IP) {
+		if native6(base.IP) || !n.server.hasTurn() {
 			// A global v6 host candidate needs no NAT mapping. The browser starts
 			// the authenticated check and Pion learns its peer-reflexive endpoint.
 			muxes = append(muxes, ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: conn, Net: n}))

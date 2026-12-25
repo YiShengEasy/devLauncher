@@ -6,9 +6,7 @@ from pathlib import Path
 import ipaddress
 import os
 import subprocess
-import sys
 import threading
-import time
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization as pem
@@ -19,12 +17,12 @@ LIVE = Path('/etc/letsencrypt/live/devlauncher')
 
 def identifiers(env):
     ip = env['PUBLIC_IP']
-    names = [env[key] for key in ('CONNECT_HOST', 'REMOTE_HOST', 'TURN_HOST')]
-    if names == [ip + ':8443', ip, ip]:
+    host = env['REMOTE_HOST']
+    if host == ip:
         return ['--preferred-profile', 'shortlived', '--ip-address', ip], {x509.IPAddress(ipaddress.IPv4Address(ip))}
-    if len(set(names)) != 3 or ip in names or any(':' in name for name in names):
-        raise ValueError('inconsistent hosts')
-    return [arg for name in names for arg in ('-d', name)], {x509.DNSName(name) for name in names}
+    if not host or ':' in host or host.startswith('-'):
+        raise ValueError('invalid host')
+    return ['-d', host], {x509.DNSName(host)}
 
 
 def publish(expected, owner):
@@ -72,17 +70,3 @@ def issue(first=False):
         if server:
             server.shutdown()
             server.server_close()
-
-
-if __name__ == '__main__':
-    os.umask(0o022)
-    if sys.argv[1] == 'watch':
-        while True:
-            try:
-                issue()
-                time.sleep(6 * 3600)
-            except Exception as err:
-                print('Renewal check failed, retrying in 30 minutes:', err, file=sys.stderr)
-                time.sleep(1800)
-    else:
-        issue(sys.argv[1] == 'first')

@@ -17,11 +17,12 @@ import (
 
 // Each process owns one peer. Pin the endpoints for the life of that peer.
 type serverConfig struct {
-	Version  int    `json:"version"`
-	Remote   string `json:"remote"`
-	Connect  string `json:"connect"`
-	TurnHost string `json:"turnHost"`
-	PublicIP string `json:"publicIP"`
+	Version     int    `json:"version"`
+	Remote      string `json:"remote"`
+	Connect     string `json:"connect"`
+	TurnHost    string `json:"turnHost"`
+	PublicIP    string `json:"publicIP"`
+	TurnEnabled *bool  `json:"turnEnabled,omitempty"`
 }
 
 var hostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -35,11 +36,11 @@ func (s *serverConfig) valid() bool {
 		return false
 	}
 	if s.Remote == "https://"+s.PublicIP {
-		return s.Connect == s.Remote+":8443" && s.TurnHost == s.PublicIP
+		return (s.Connect == s.Remote || s.Connect == s.Remote+":8443") && s.TurnHost == s.PublicIP
 	}
 	remote, ok := strings.CutPrefix(s.Remote, "https://")
 	connect, secure := strings.CutPrefix(s.Connect, "https://")
-	if !ok || !secure || remote == connect {
+	if !ok || !secure {
 		return false
 	}
 	for _, host := range []string{remote, connect, s.TurnHost} {
@@ -103,6 +104,8 @@ func (s *serverConfig) uplink(connect bool) string {
 	return s.PublicIP + ":443"
 }
 
+func (s *serverConfig) hasTurn() bool { return s != nil && (s.TurnEnabled == nil || *s.TurnEnabled) }
+
 func (s *serverConfig) permits(q command) bool {
 	// LAN offers from the local gateway contain no remote ICE candidates.
 	// Only an authenticated public offer may supply a mapped or relay address.
@@ -111,6 +114,9 @@ func (s *serverConfig) permits(q command) bool {
 	}
 	if s == nil {
 		return false
+	}
+	if !s.hasTurn() {
+		return q.URL == ""
 	}
 	return q.URL == "" ||
 		q.URL == "turn:"+s.PublicIP+":3478?transport=udp" ||

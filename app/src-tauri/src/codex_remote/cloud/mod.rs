@@ -614,7 +614,7 @@ impl Cloud {
             }
             s.list = list;
             s.seen = now();
-            s.turn = turn;
+            s.turn = turn && super::server::current().is_some_and(|cfg| cfg.turn_enabled);
             dirty
         };
         for id in dropped {

@@ -1,5 +1,5 @@
 interface Window {
-  readonly devLauncherServer?: Readonly<{ origin: string; turnHost: string; publicIP: string }>;
+  readonly devLauncherServer?: Readonly<{ origin: string; turnHost: string; turnEnabled?: boolean; publicIP: string }>;
 }
 
 declare module "*/public/desktop/lan.js" {

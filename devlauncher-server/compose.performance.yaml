@@ -1,0 +1,24 @@
+services:
+  server:
+    environment:
+      DL_TURN: "1"
+    volumes:
+      - relay:/run/devlauncher-connect:ro
+  turn:
+    build: ./turn
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    environment:
+      DL_UNIFIED: "1"
+      TURN_BYTES_PER_SECOND: ${TURN_BYTES_PER_SECOND:-250000}
+    volumes:
+      - relay:/run/devlauncher-connect
+      - tls:/tls:ro
+    tmpfs: [/run/coturn-local]
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "5349:5349/tcp"
+      - "49160-49257:49160-49257/udp"
+volumes:
+  relay:

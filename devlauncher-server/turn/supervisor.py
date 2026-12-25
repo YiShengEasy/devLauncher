@@ -150,6 +150,11 @@ if __name__ == '__main__':
     os.umask(0o077)
     pause.touch()
     ready.unlink(missing_ok=True)
+    if os.getenv('DL_UNIFIED') == '1':
+        while not Path('/tls/turn.json').is_file():
+            time.sleep(2)
+        config = json.loads(Path('/tls/turn.json').read_text())
+        os.environ.update({k:config[k] for k in ('PUBLIC_IP', 'TURN_HOST')})
     cfg, ip = configure()
     child = subprocess.Popen(['turnserver', '-c', str(cfg)], user=user.pw_uid,
                              group=user.pw_gid, extra_groups=[])

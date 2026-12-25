@@ -3,7 +3,7 @@
 // Local bundles never discover relay addresses from storage or pairing links.
 const server = globalThis.devLauncherServer;
 const portal = server?.origin && server.origin === globalThis.location?.origin && server.origin.startsWith("https://");
-const { publicIP, turnHost } = portal ? server : {};
+const { publicIP, turnHost } = portal && server.turnEnabled !== false ? server : {};
 const stunUrls = publicIP ? [`stun:${publicIP}:3478`] : [];
 const turnUrls = new Set(publicIP && turnHost ? [
   ...[publicIP, turnHost].flatMap(host => [

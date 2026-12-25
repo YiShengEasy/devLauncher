@@ -175,6 +175,13 @@ func portalPath(method, path string) bool {
 
 func observedIPv4(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && hosts.remote == hosts.connect && r.TLS != nil {
+		ip := net.ParseIP(host).To4()
+		if ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+			return ip.String()
+		}
+		return ""
+	}
 	if err != nil || !hosts.trustsProxy(host) || len(r.Header.Values("X-DL-Observed-IP")) != 1 {
 		return ""
 	}

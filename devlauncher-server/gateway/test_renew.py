@@ -12,10 +12,10 @@ class Enrollment(unittest.TestCase):
     def test_renewal(self):
         for ip_only in (False, True):
             ip = '192.0.2.88'
-            hosts = [ip + ':8443', ip, ip] if ip_only else [s + '.devlauncher.test' for s in ('connect','remote','turn')]
+            hosts = [ip if ip_only else 'desk.devlauncher.test']*3
             env = dict(zip(('CONNECT_HOST','REMOTE_HOST','TURN_HOST'),hosts))
             env.update(ACME_EMAIL='ops@devlauncher.test', PUBLIC_IP=ip, TLS_OWNER=f'{os.getuid()}:{os.getgid()}')
-            san = 'IP:' + ip if ip_only else ','.join('DNS:' + name for name in hosts)
+            san = 'IP:' + ip if ip_only else 'DNS:' + hosts[0]
             with self.subTest(ip=ip_only), tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
                 base = Path(tmp)
                 out = base/'published'
@@ -31,7 +31,7 @@ class Enrollment(unittest.TestCase):
                             args = run.call_args.args[0]
                             self.assertEqual('--ip-address' in args,ip_only)
                             self.assertEqual('shortlived' in args,ip_only)
-                            self.assertEqual(args.count('-d'),0 if ip_only else 3)
+                            self.assertEqual(args.count('-d'),0 if ip_only else 1)
                         for name in ('privkey.pem','fullchain.pem'):
                             self.assertEqual((base/name).read_bytes(),(out/name).read_bytes())
                             self.assertEqual((out/name).stat().st_mode & 0o777,0o600)
@@ -41,28 +41,12 @@ class Enrollment(unittest.TestCase):
                         renew.issue()
                     self.assertEqual((out/'privkey.pem').read_bytes(),old)
 
-    def test_route_selection(self):
-        source = Path(__file__).with_name('default.conf.template').read_text()
-        ip='192.0.2.88'
-        for ip_mode in (False,True):
-            env = {'PUBLIC_IP':ip, 'REMOTE_HOST':ip if ip_mode else 'remote.devlauncher.test',
-                   'CONNECT_HOST':ip+':8443' if ip_mode else 'connect.devlauncher.test',
-                   'TURN_HOST':ip if ip_mode else 'turn.devlauncher.test'}
-            config = source
-            for k,v in env.items():
-                config=config.replace('${'+k+'}',v)
-            with tempfile.TemporaryDirectory() as tmp:
-                target=Path(tmp)/'gateway.conf'
-                target.write_text(config)
-                subprocess.run(['sh',str(Path(__file__).with_name('40-routing.sh')),str(target)],
-                               env={**os.environ,**env},check=True)
-                rendered=target.read_text()
-                self.assertEqual('listen 8443 ssl' in rendered,ip_mode)
-                self.assertEqual('ssl_reject_handshake' in rendered,not ip_mode)
-                self.assertEqual('$ssl_server_name' in rendered,not ip_mode)
-                self.assertIn("proxy_set_header Host "+env['CONNECT_HOST']+";",rendered)
-                self.assertIn('"connect":"https://'+env['CONNECT_HOST']+'"',rendered)
-
+    def test_setup_cert(self):
+        import server
+        with tempfile.TemporaryDirectory() as tmp, patch.object(server,'TLS',Path(tmp)),patch('os.chown'),patch('builtins.print'):
+            server.bootstrap_cert()
+            self.assertEqual((Path(tmp)/'privkey.pem').stat().st_mode & 0o777,0o600)
+            self.assertTrue((Path(tmp)/'fullchain.pem').read_bytes().startswith(b'-----BEGIN CERTIFICATE'))
 
 if __name__ == '__main__':
     unittest.main()

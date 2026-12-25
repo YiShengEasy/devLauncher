@@ -170,7 +170,7 @@ func (n *physicalNet) ListenPacket(network, address string) (net.PacketConn, err
 
 // Only the configured TURN server supports TCP/TLS fallback.
 func (n *physicalNet) ResolveTCPAddr(network, addr string) (*net.TCPAddr, error) {
-	if n.server == nil {
+	if !n.server.hasTurn() {
 		return nil, noPhysical
 	}
 	if addr == n.server.TurnHost+":5349" {
@@ -182,7 +182,7 @@ func (n *physicalNet) ResolveTCPAddr(network, addr string) (*net.TCPAddr, error)
 	return net.ResolveTCPAddr("tcp4", addr)
 }
 func (n *physicalNet) DialTCP(_ string, _, dst *net.TCPAddr) (transport.TCPConn, error) {
-	if n.source == nil || dst == nil || n.server == nil || dst.IP.String() != n.server.PublicIP || (dst.Port != 3478 && dst.Port != 5349) {
+	if n.source == nil || dst == nil || !n.server.hasTurn() || dst.IP.String() != n.server.PublicIP || (dst.Port != 3478 && dst.Port != 5349) {
 		return nil, noPhysical
 	}
 	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: n.source}, Control: bind(n.primary.Index), Timeout: 1200 * time.Millisecond}

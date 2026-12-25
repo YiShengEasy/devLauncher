@@ -71,3 +71,13 @@ for (const [mode, hosts] of Object.entries({
   ].join('\r\n') } })
   assert.deepEqual(await relayPorts(peer, signal), [49160])
 })
+
+test('standard mode uses host candidates without opening TURN or STUN connections', async t => {
+  globalThis.window = { devLauncherServer: { origin: 'https://office.example.org',
+    turnHost: 'office.example.org', publicIP: values.PUBLIC_IP, turnEnabled: false } }
+  t.after(() => { delete globalThis.window })
+  const { iceConfig, turnConfig } = await import('../public/desktop/lan.js?standard')
+  assert.deepEqual(iceConfig(true), { iceServers: [] })
+  assert.deepEqual(iceConfig(true, { urls: ['turn:203.0.113.18:3478'] }), { iceServers: [] })
+  await assert.rejects(turnConfig('demo', new AbortController().signal), /TURN unavailable/)
+})

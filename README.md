@@ -37,8 +37,8 @@ DevLauncher 将应用、文件、常用命令和项目放在同一个键盘启�
 | 启动应用、搜索、快捷键、截图标注、录屏、剪贴板、文件库、令牌和终端 | 本机运行 |
 | 项目工作台、命令和工作流 | 本机运行。项目使用的开发工具和外部服务由项目配置决定 |
 | 手机与 Mac 在同一局域网互传文件 | Mac 启动本地服务，手机浏览器扫码配对 |
-| 跨设备同步和恢复配置 | Sync API 与 PostgreSQL，可单独部署 |
-| 公网手机远程办公、设备组与电脑互控 | Connect、HTTPS 网关与远程网页。直连受限时使用 TURN 或网关转发 |
+| 跨设备同步和恢复配置 | DevLauncher Server 内置的云同步服务 |
+| 公网手机远程办公、设备组与电脑互控 | DevLauncher Server 标准模式支持直连与 WSS，高性能模式增加 TURN |
 | 手机访问 Codex 会话 | 远程办公连接及电脑端已配置的 Codex |
 | 独立 IPv4 直连诊断 | Direct Check，按需启用 |
 
@@ -48,20 +48,20 @@ DevLauncher 将应用、文件、常用命令和项目放在同一个键盘启�
 
 ### 公网远程办公
 
-在有公网 IPv4 的 Linux 主机上安装 Docker Engine、Compose v2、Bash 和 OpenSSL 3。将 `devlauncher-server` 目录复制到主机，按[部署指南](devlauncher-server/README.md)放行端口后运行：
+准备一台有公网 IPv4 的 Linux 主机，安装 Docker 和 Compose v2，开放 TCP 80、443。默认将一个域名解析到这台主机。没有域名时可直接使用公网 IPv4。
 
 ```bash
 cd devlauncher-server
 ./deploy.sh
 ```
 
-默认使用域名。将 `connect`、`remote` 和 `turn` 三条 A 记录指向同一公网 IPv4。没有域名时，在域名提示处直接回车，使用公网 IPv4。填写证书联系邮箱后，服务会自动申请和续期 HTTPS 证书。
+打开 `https://服务器公网IP/setup/`，按[部署指南](devlauncher-server/README.md)核对临时证书指纹，输入安装码并设置管理员密码。正式证书生效后，在 `/admin/` 下载 `server.json` 并生成首台设备邀请码。
 
-在每台电脑上[导入服务器配置](app/codex-remote/README.md#连接自建服务器)，重启应用和后台。管理员运行 `./deploy.sh bootstrap` 获取首台电脑的一次性邀请码。首台电脑成为组主后，可邀请其他设备。手机打开部署时显示的网页地址配对。
+使用与此源码配套的客户端，0.4.1 安装包不支持新版单地址配置。在 macOS 将配置保存到 `~/.devlauncher/server.json`，在 Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。重启应用和远程后台后加入设备组。手机打开同一 HTTPS 根地址配对。
 
 ### 云同步
 
-管理员在服务器目录执行 `./deploy.sh sync-key` 生成同步密钥。进入桌面端「设置 → 云同步」，填写远程网页的 HTTPS 根地址及密钥，点击「保存密钥」和「刷新状态」。从第一台电脑上传快照，再在其他电脑上使用同一地址和密钥恢复。
+管理员在网页控制台点击「创建同步密钥」。进入桌面端「设置 → 云同步」，填写远程网页的 HTTPS 根地址及密钥，点击「保存密钥」和「刷新状态」。从第一台电脑上传快照，再在其他电脑上使用同一地址和密钥恢复。
 
 同步密钥用于读取和写入快照，请妥善保存。快照可能包含动态验证码的原始密钥。服务器管理员应限制数据库和备份的访问权限。
 
