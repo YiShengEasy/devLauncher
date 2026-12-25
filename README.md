@@ -57,7 +57,7 @@ cd devlauncher-server
 
 打开 `https://服务器公网IP/setup/`，按[部署指南](devlauncher-server/README.md)核对临时证书指纹，输入安装码并设置管理员密码。正式证书生效后，在 `/admin/` 下载 `server.json` 并生成首台设备邀请码。
 
-使用与此源码配套的客户端，0.4.1 安装包不支持新版单地址配置。在 macOS 将配置保存到 `~/.devlauncher/server.json`，在 Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。重启应用和远程后台后加入设备组。手机打开同一 HTTPS 根地址配对。
+请安装 DevLauncher 0.4.2 或更高版本。在 macOS 将配置保存到 `~/.devlauncher/server.json`，在 Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。重启应用和远程后台后加入设备组。手机打开同一 HTTPS 根地址配对。
 
 ### 云同步
 

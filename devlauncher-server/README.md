@@ -4,7 +4,7 @@
 
 ## 安装
 
-准备一台有稳定公网 IPv4 的 Linux 主机，安装 Docker Engine 和 Compose v2。将此目录复制到主机，确保 TCP 80 和 443 空闲，防火墙、安全组和 NAT 均允许公网访问这两个端口。首次构建需要访问 Docker Hub、Go 模块源和 npm。
+准备一台有稳定公网 IPv4 的 Linux 主机，安装 Docker Engine 和 Compose v2。将此目录复制到主机，确保 TCP 80 和 443 空闲，防火墙、安全组和 NAT 均允许公网访问这两个端口。首次从源码构建需要访问 Docker Hub、Debian 软件源、Go 模块源、PyPI 和 npm。
 
 **默认使用域名。** 将一个完整域名（如 `desk.example.org`）的 A 记录直接指向服务器，关闭代理。没有域名时在向导中将域名留空。
 
@@ -12,6 +12,15 @@
 cd devlauncher-server
 ./deploy.sh
 ```
+
+Linux ARM64 主机也可下载同一版本的 `DevLauncher-Images_0.4.2_linux_arm64.tar.gz`，放入解压后的服务端目录，使用以下命令替代源码构建。证书签发和续期仍需联网。
+
+```sh
+docker load -i DevLauncher-Images_0.4.2_linux_arm64.tar.gz
+docker compose up -d --no-build --pull never
+```
+
+### 初始化
 
 1. 在服务器终端运行 `./deploy.sh logs`，查看最新的临时证书 SHA-256 指纹和一次性安装码。
 2. 浏览器打开 `https://服务器公网IP/setup/`。首次安装使用临时自签名证书。先在浏览器查看证书详情，逐字核对日志中的指纹，确认一致后再继续。指纹不一致时立即停止。安装前重启会更换指纹和安装码。
@@ -22,7 +31,7 @@ cd devlauncher-server
 
 ## 连接设备
 
-使用与本目录同一版本源码构建的桌面客户端。已发布的 0.4.1 客户端不识别单地址配置。
+请安装 DevLauncher 0.4.2 或更高版本。
 
 - 管理员在 `/admin/` 下载 `server.json`。macOS 保存到 `~/.devlauncher/server.json`，Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。先停止远程后台，再重启客户端和后台。
 - 在控制台生成首台电脑邀请码，在 5 分钟内加入设备组。其他成员由组主邀请。手机打开服务器 HTTPS 根地址配对，远程桌面入口为 `/desktop/`。
@@ -36,6 +45,8 @@ cd devlauncher-server
 ```sh
 ./deploy.sh performance
 ```
+
+使用已导入的 ARM64 镜像时，改用 `docker compose -f compose.yaml -f compose.performance.yaml up -d --no-build --pull never`。
 
 高性能模式保留同一域名、控制台、数据库和证书。切回标准模式运行 `./deploy.sh standard`，可关闭额外端口。切换后重新下载并导入配置，重启客户端与后台。TURN 重载证书时中继连接可能短暂中断。
 

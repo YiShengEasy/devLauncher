@@ -75,12 +75,19 @@ func TestPortalOwnerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &service{db: db}
-	srv := httptest.NewServer(s)
+	previous := hosts
+	defer func() { hosts = previous }()
+	hosts.connect = hosts.remote
+	s.desktopRoutes = true
+	srv := httptest.NewTLSServer(serveUnified(http.NewServeMux(), s, t.TempDir()))
+	tlsConfig := srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	tlsConfig.ServerName = "example.com"
+	dialer := websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: 3 * time.Second}
 	defer srv.Close()
 	dial := func(token string, want int) *websocket.Conn {
 		t.Helper()
 		headers := http.Header{"Host": {hosts.remote}, "Authorization": {"Bearer " + token}}
-		ws, res, err := websocket.DefaultDialer.Dial("ws"+srv.URL[4:]+"/v1/portal", headers)
+		ws, res, err := dialer.Dial("ws"+srv.URL[4:]+"/v1/portal", headers)
 		if res == nil || res.StatusCode != want {
 			t.Fatalf("bad registration %v", err)
 		}
@@ -142,7 +149,7 @@ func TestPortalOwnerRoundTrip(t *testing.T) {
 	browser := make(chan *websocket.Conn, 1)
 	go func() {
 		hdr := http.Header{"Host": {hosts.remote}, "Origin": {"https://" + hosts.remote}, "Cookie": {portalCookie + "-" + owner.ID + "=device"}}
-		d := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+		d := dialer
 		conn, _, _ := d.Dial("ws"+srv.URL[4:]+"/desktop/ws", hdr)
 		browser <- conn
 	}()
