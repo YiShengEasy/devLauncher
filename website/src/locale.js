@@ -137,7 +137,7 @@ const siteText = (() => {
     "切换项目": "Switch project",
     "选择启动环境": "Choose environment",
     "服务状态": "Service status",
-    "下载 DevLauncher 0.4.2": "Download DevLauncher 0.4.2",
+    "下载 DevLauncher 0.5.0": "Download DevLauncher 0.5.0",
     "版本说明 ↗": "Release notes ↗",
     "使用说明": "User guide",
 };

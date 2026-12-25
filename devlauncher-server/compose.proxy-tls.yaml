@@ -1,0 +1,9 @@
+services:
+  server:
+    volumes:
+      - type: bind
+        source: ${DL_TLS_DIR:?specify the proxy certificate directory}
+        target: /proxy-tls
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,16 @@
+name: devlauncher-unified
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      DL_PROXY: "1"
+      DL_PUBLIC_PORT: ${DL_PUBLIC_PORT:-443}
+    ports:
+      - "127.0.0.1:${DL_PORT:-17443}:8080"
+    volumes:
+      - ./data/server:/data
+      - tls:/tls
+volumes:
+  tls:

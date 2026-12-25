@@ -175,7 +175,10 @@ func portalPath(method, path string) bool {
 
 func observedIPv4(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && hosts.remote == hosts.connect && r.TLS != nil {
+	if err == nil && hosts.remote == hosts.connect && secureRequest(r) {
+		if forwardedHTTPS(r) {
+			host = r.Header.Get("X-Real-IP")
+		}
 		ip := net.ParseIP(host).To4()
 		if ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
 			return ip.String()

@@ -1,3 +1,4 @@
+import { RemoteServer } from "./RemoteServer";
 import { nativeMessage } from "@/nativeMessage";
 import { t } from "../i18n";
 import { isMacPlatform, isWindowsPlatform } from "@/platform/shortcuts";
@@ -737,14 +738,8 @@ export function CodexRemoteSettings({ windowControls }: { windowControls?: React
 
   const body = <>
       {(!state || settingsPage) && <>
-      {status && !cloudOrigin && (desktopOnly || background || isMacPlatform()) &&
-        <section className="cr-background">
-          <strong>{t("配置自建服务器", "Configure your server")}</strong>
-          <p>{t("使用设备组或公网中继前，请把自建服务器的配置保存到 ", "To use device groups or public relay, save your server configuration to ")}
-            <code>~/.devlauncher/server.json</code>
-            {t("，然后重启 DevLauncher 和正在运行的后台服务。", ", then restart DevLauncher and any running background service.")}</p>
-          {!desktopOnly && <p>{t("同一局域网内可直接启动本地服务。", "Local network access works without a server.")}</p>}
-        </section>}
+      {status && (desktopOnly || background || isMacPlatform()) &&
+        <RemoteServer current={cloudOrigin} running={!!running} />}
       {desktopOnly && status && (cloudOrigin || running) && <section className="cr-background">
         <div className="cr-top">
           <div>

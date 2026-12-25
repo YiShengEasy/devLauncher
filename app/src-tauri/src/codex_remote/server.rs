@@ -26,6 +26,7 @@ fn enabled() -> bool {
 pub(super) struct Server {
     pub remote: String,
     pub remote_host: String,
+    pub remote_port: u16,
     pub connect: String,
     pub connect_host: String,
     pub connect_port: u16,
@@ -50,27 +51,68 @@ fn dns(host: &str) -> bool {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
 }
-fn parse(raw: &[u8]) -> Option<Server> {
-    let f: FileConfig = serde_json::from_slice(raw).ok()?;
-    let ip: Ipv4Addr = f.ip.parse().ok()?;
+fn public_ip(ip: Ipv4Addr) -> bool {
     let [a, b, c, _] = ip.octets();
-    if f.version != 1
-        || ip.is_private()
+    !(ip.is_private()
         || ip.is_loopback()
         || ip.is_link_local()
         || a == 0
         || a >= 224
         || a == 100 && (64..128).contains(&b)
         || a == 192 && (b == 0 && c == 0 || b == 88 && c == 99)
-        || a == 198 && (18..=19).contains(&b)
-    {
+        || a == 198 && (18..=19).contains(&b))
+}
+fn endpoint(origin: &str) -> Option<(&str, u16)> {
+    let authority = origin.strip_prefix("https://")?;
+    let (host, port) = match authority.split_once(':') {
+        None => (authority, 443),
+        Some((host, raw)) => {
+            let port = raw.parse::<u16>().ok()?;
+            if port == 0 || port == 443 || raw != port.to_string() {
+                return None;
+            }
+            (host, port)
+        }
+    };
+    (dns(host) || host.parse().is_ok_and(public_ip)).then_some((host, port))
+}
+pub(super) fn origin(address: &str) -> Option<String> {
+    let lower = address.trim().to_ascii_lowercase();
+    let root = lower.strip_suffix('/').unwrap_or(&lower);
+    let root = root.strip_suffix(":443").unwrap_or(root);
+    let url = if root.starts_with("https://") {
+        root.to_string()
+    } else {
+        format!("https://{root}")
+    };
+    endpoint(&url)?;
+    Some(url)
+}
+pub(super) fn discovered(address: &str, raw: &[u8]) -> Option<Server> {
+    let config = parse(raw)?;
+    (config.remote == address
+        && config.connect == address.strip_prefix("https://")?
+        && config.turn == config.remote_host)
+        .then_some(config)
+}
+fn parse(raw: &[u8]) -> Option<Server> {
+    let f: FileConfig = serde_json::from_slice(raw).ok()?;
+    let ip: Ipv4Addr = f.ip.parse().ok()?;
+    if f.version != 1 || !public_ip(ip) {
         return None;
     }
-    let remote = f.remote.strip_prefix("https://")?;
+    let (remote, remote_port) = endpoint(&f.remote)?;
     let connect = f.connect.strip_prefix("https://")?;
-    let ip_mode = remote == f.ip && connect == format!("{ip}:8443") && f.turn == f.ip;
-    let shared_ip = remote == f.ip && connect == remote && f.turn == f.ip;
-    if !ip_mode && !shared_ip && (!dns(remote) || !dns(connect) || !dns(&f.turn)) {
+    let (connect_host, connect_port) = endpoint(&f.connect)?;
+    let legacy_ip =
+        remote_port == 443 && remote == f.ip && connect == format!("{ip}:8443") && f.turn == f.ip;
+    let legacy_dns = remote_port == 443
+        && connect_port == 443
+        && dns(remote)
+        && dns(connect_host)
+        && dns(&f.turn);
+    let unified = f.remote == f.connect && remote == f.turn && (dns(remote) || remote == f.ip);
+    if !legacy_ip && !legacy_dns && !unified {
         return None;
     }
     let profile = format!(
@@ -82,9 +124,10 @@ fn parse(raw: &[u8]) -> Option<Server> {
     );
     Some(Server {
         remote_host: remote.into(),
+        remote_port,
         connect: connect.into(),
-        connect_host: if ip_mode { f.ip } else { connect.into() },
-        connect_port: if ip_mode { 8443 } else { 443 },
+        connect_host: connect_host.into(),
+        connect_port,
         remote: f.remote,
         turn: f.turn,
         turn_enabled: f.turn_enabled,
@@ -138,6 +181,37 @@ pub(super) fn portal() -> &'static str {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn unified_origins() {
+        assert_eq!(
+            origin("Desk.Example.Org:443/").unwrap(),
+            "https://desk.example.org"
+        );
+        for bad in [
+            "http://desk.test",
+            "https://desk.test/path",
+            "desk.test:65536",
+            "user@desk.test",
+            "127.0.0.1",
+            "desk.test:0",
+            "desk.test:080",
+            "desk.test?x=1",
+            "desk.test#x",
+            "desk.test//",
+        ] {
+            assert!(origin(bad).is_none(), "{bad}");
+        }
+        for name in ["desk.example.org", "192.0.2.1"] {
+            let url = format!("https://{name}:17443");
+            let body=json!({"version":1,"remote":url,"connect":url,"turnHost":name,"publicIP":"192.0.2.1","turnEnabled":false}).to_string();
+            let server = discovered(&url, body.as_bytes()).unwrap();
+            assert_eq!(server.remote_host, name);
+            assert_eq!(server.connect_host, name);
+            assert_eq!(server.remote_port, 17443);
+            assert_eq!(server.connect_port, 17443);
+            assert!(discovered("https://other.example.org", body.as_bytes()).is_none());
+        }
+    }
     #[test]
     fn validates_profiles_and_keeps_credentials_separate() {
         let config = json!({"version":1,"remote":"https://remote.example.org","connect":"https://connect.example.org","turnHost":"turn.example.org","publicIP":"192.0.2.1"});

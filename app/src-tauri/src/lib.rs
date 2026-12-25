@@ -259,6 +259,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             codex_remote::codex_remote_control,
+            codex_remote::configure_remote_server,
             #[cfg(target_os = "macos")]
             codex_remote::quick::desktop_quick_control,
             codex_remote::codex_shared_request,

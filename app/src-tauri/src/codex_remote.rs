@@ -542,6 +542,44 @@ pub async fn codex_shared_request(
 }
 
 #[tauri::command]
+pub async fn configure_remote_server(
+    window: tauri::WebviewWindow,
+    address: String,
+    save: bool,
+) -> Result<Value, String> {
+    if !can_manage_remote(window.label()) {
+        return Err("unsupported window".into());
+    }
+    let origin = server::origin(&address).ok_or("address")?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        use std::io::Read;
+        let response = ureq::AgentBuilder::new()
+            .try_proxy_from_env(false)
+            .https_only(true)
+            .redirects(0)
+            .timeout(Duration::from_secs(10))
+            .build()
+            .get(&format!("{origin}/.well-known/devlauncher.json"))
+            .call()
+            .map_err(|_| "connection")?;
+        if response.status() != 200 {
+            return Err("response".into());
+        }
+        let mut bytes = Vec::new();
+        response.into_reader().take(8193).read_to_end(&mut bytes).map_err(|_| "connection")?;
+        if bytes.len() > 8192 {
+            return Err("response".into());
+        }
+        let cfg = server::discovered(&origin, &bytes).ok_or("response")?;
+        if save {
+            let path = std::env::home_dir().ok_or("write")?.join(".devlauncher/server.json");
+            crate::config::atomic_write(&path, &bytes).map_err(|_| "write")?;
+        }
+        Ok(json!({"origin":origin, "turn":cfg.turn_enabled}))
+    }).await.map_err(|_| "connection".to_string())?
+}
+
+#[tauri::command]
 pub async fn codex_remote_control(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,

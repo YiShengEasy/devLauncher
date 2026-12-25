@@ -58,9 +58,11 @@ def run():
         os.chown(folder, UID if folder == DATA else 0, UID)
         folder.chmod(0o700 if folder == DATA else 0o750)
     os.environ.update(DL_UNIFIED='1', TLS_OWNER=f'{UID}:{UID}', REMOTE_HOST='')
+    proxy = os.getenv("DL_PROXY") == "1"
     if not SETUP.exists():
         (TLS / "turn.json").unlink(missing_ok=True)
-        bootstrap_cert()
+        if not proxy:
+            bootstrap_cert()
         child = start()
         try:
             while not SETUP.exists():
@@ -75,19 +77,30 @@ def run():
     os.environ.update(REMOTE_HOST=host, TURN_HOST=host, CONNECT_HOST=host,
                       PUBLIC_IP=config['ip'], ACME_EMAIL=config['email'])
     _, expected = renew.identifiers(os.environ)
-    try:
-        renew.publish(expected, (UID, UID))
-        check = time.monotonic()
-    except (ValueError, FileNotFoundError):
-        while True:
-            try:
-                renew.issue(first=True)
-                check = time.monotonic() + 6 * 3600
-                break
-            except Exception as error:
-                print("Certificate enrollment failed, retrying in 30 minutes:", error)
-                time.sleep(1800)
     turn = os.getenv('DL_TURN') == '1'
+    def refresh():
+        if proxy:
+            renew.publish(expected, (UID, UID), Path('/proxy-tls'))
+            return time.monotonic() + 60
+        renew.issue(first=True)
+        return time.monotonic() + 6 * 3600
+
+    check = float('inf')
+    if proxy:
+        if turn:
+            check = refresh()
+    else:
+        try:
+            renew.publish(expected, (UID, UID))
+            check = time.monotonic()
+        except (ValueError, FileNotFoundError):
+            while True:
+                try:
+                    check = refresh()
+                    break
+                except Exception as error:
+                    print("Certificate enrollment failed, retrying in 30 minutes:", error)
+                    time.sleep(1800)
     if turn:
         temp = TLS/'turn.tmp'
         temp.write_text(json.dumps(dict(PUBLIC_IP=config['ip'], TURN_HOST=host)))
@@ -101,11 +114,10 @@ def run():
         while child.poll() is None:
             if time.monotonic() >= check:
                 try:
-                    renew.issue(first=True)
-                    check = time.monotonic() + 6 * 3600
+                    check = refresh()
                 except Exception as error:
                     print('Certificate check failed:', error)
-                    check = time.monotonic() + 1800
+                    check = time.monotonic() + (60 if proxy else 1800)
             time.sleep(2)
         raise RuntimeError('server stopped')
     finally:

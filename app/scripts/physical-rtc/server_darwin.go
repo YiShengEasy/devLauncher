@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -34,6 +35,14 @@ func (s *serverConfig) valid() bool {
 		ip[0] == 192 && (ip[1] == 0 && ip[2] == 0 || ip[1] == 88 && ip[2] == 99) ||
 		ip[0] == 198 && ip[1]&0xfe == 18 {
 		return false
+	}
+	if s.Remote == s.Connect && strings.HasPrefix(s.Remote, "https://") {
+		remote := strings.TrimPrefix(s.Remote, "https://")
+		if strings.Contains(remote, ":") {
+			host, port, err := net.SplitHostPort(remote)
+			n, e := strconv.ParseUint(port, 10, 16)
+			return err == nil && e == nil && n != 0 && n != 443 && strconv.FormatUint(n, 10) == port && remote == host+":"+port && host == s.TurnHost && (host == s.PublicIP || (len(host) <= 253 && hostname.MatchString(host) && strings.Trim(host[strings.LastIndexByte(host, '.')+1:], "0123456789-") != ""))
+		}
 	}
 	if s.Remote == "https://"+s.PublicIP {
 		return (s.Connect == s.Remote || s.Connect == s.Remote+":8443") && s.TurnHost == s.PublicIP
@@ -98,8 +107,12 @@ func loadServer() *serverConfig {
 }
 
 func (s *serverConfig) uplink(connect bool) string {
-	if connect && strings.HasSuffix(s.Connect, ":8443") {
-		return s.PublicIP + ":8443"
+	origin := s.Remote
+	if connect {
+		origin = s.Connect
+	}
+	if _, port, e := net.SplitHostPort(strings.TrimPrefix(origin, "https://")); e == nil {
+		return net.JoinHostPort(s.PublicIP, port)
 	}
 	return s.PublicIP + ":443"
 }

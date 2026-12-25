@@ -25,3 +25,7 @@ section{grid-template-columns:repeat(2,minmax(0,1fr))}section article{padding:12
 .meta,#audit div,#devices div{grid-template-columns:1fr;gap:4px}
 .meta div{margin-bottom:8px}time{text-align:left}main{padding:14px;margin:14px auto}
 }
+
+.connection{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.connection img{max-width:100%;height:auto}
+@media(max-width:600px){.connection{flex-direction:column}}

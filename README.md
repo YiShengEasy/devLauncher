@@ -48,16 +48,17 @@ DevLauncher 将应用、文件、常用命令和项目放在同一个键盘启�
 
 ### 公网远程办公
 
-准备一台有公网 IPv4 的 Linux 主机，安装 Docker 和 Compose v2，开放 TCP 80、443。默认将一个域名解析到这台主机。没有域名时可直接使用公网 IPv4。
+在 Linux 服务器上安装 Docker Engine、Compose v2、Python 3.9+ 和 curl。准备域名并将 A 记录指向服务器，也可使用公网 IPv4。在希望存放服务的目录执行以下命令，安装程序会在服务器上构建镜像。
 
-```bash
-cd devlauncher-server
-./deploy.sh
+```sh
+curl -fsSL https://github.com/YiShengEasy/devLauncher/releases/latest/download/install.sh | sh
 ```
 
-打开 `https://服务器公网IP/setup/`，按[部署指南](devlauncher-server/README.md)核对临时证书指纹，输入安装码并设置管理员密码。正式证书生效后，在 `/admin/` 下载 `server.json` 并生成首台设备邀请码。
+首次安装会检测端口。80 和 443 空闲时默认使用独立模式，HTTPS 从 17443 起选择空闲端口，公网 TCP 80 用于证书验证。任一端口被占用时，默认只监听本机，由已有 HTTPS 网关转发。请按[部署指南](devlauncher-server/README.md)配置端口、证书和反向代理，在终端提示的 `/setup/` 页面完成初始化。
 
-请安装 DevLauncher 0.4.2 或更高版本。在 macOS 将配置保存到 `~/.devlauncher/server.json`，在 Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。重启应用和远程后台后加入设备组。手机打开同一 HTTPS 根地址配对。
+在桌面端「远程办公服务器」填写完整 HTTPS 地址，或选择、粘贴 `/admin/` 中的服务器二维码图片。核对地址，停止远程后台，点击「验证并保存」，再重启应用和后台。管理员生成首台设备邀请码后，电脑即可加入设备组。手机打开同一 HTTPS 根地址配对。
+
+升级时进入 `devlauncher-server` 目录，运行 `./install.sh update`。
 
 ### 云同步
 

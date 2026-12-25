@@ -86,6 +86,19 @@ func TestServerConfig(t *testing.T) {
 			t.Fatal("standard mode")
 		}
 	}
+	for _, host := range []string{"office.example.org", "192.0.2.11"} {
+		cfg.TurnHost = host
+		for _, port := range []string{"0", "443", "65536", "17443", "9000/", "08080"} {
+			cfg.Remote = "https://" + host + ":" + port
+			cfg.Connect = cfg.Remote
+			if cfg.valid() != (port == "17443") {
+				t.Fatal("validation", cfg.Remote)
+			}
+			if cfg.valid() && (cfg.uplink(false) != "192.0.2.11:17443" || cfg.uplink(true) != cfg.uplink(false)) {
+				t.Fatal("wrong uplink")
+			}
+		}
+	}
 	if os.Rename(path, path+".real") != nil || os.Symlink(path+".real", path) != nil || loadServer() != nil {
 		t.Fatal("symlink accepted")
 	}

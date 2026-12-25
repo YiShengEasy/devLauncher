@@ -113,7 +113,7 @@ async fn connect(config: &Config) -> Result<WebSocketStream<transport::Socket>, 
     } else {
         "v1"
     };
-    let url = format!("wss://{}/{version}/portal", cfg.remote_host);
+    let url = format!("wss://{}/{version}/portal", &cfg.remote["https://".len()..]);
     let mut req = url.into_client_request()?;
     req.headers_mut()
         .insert("Authorization", format!("Bearer {}", config.token).parse()?);
@@ -121,7 +121,7 @@ async fn connect(config: &Config) -> Result<WebSocketStream<transport::Socket>, 
         req.headers_mut()
             .insert("X-DL-Generation", generation.parse()?);
     }
-    let stream = transport::dial(&cfg.remote_host, 443).await?;
+    let stream = transport::dial(&cfg.remote_host, cfg.remote_port).await?;
     let options = WebSocketConfig::default()
         .max_message_size(Some(1 << 20))
         .max_frame_size(Some(1 << 20));

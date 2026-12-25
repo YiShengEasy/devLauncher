@@ -1,39 +1,45 @@
 # DevLauncher Server
 
-一个 Docker 容器提供手机远程办公、桌面控制、设备组、文件转发、云同步和管理控制台。标准模式只开放 TCP 80、443，优先使用可用的直连，必要时经 HTTPS 网关使用 WSS。设备目录和同步快照共用 SQLite。
+DevLauncher Server 为手机远程办公、远程桌面、设备组、文件转发和云同步提供自建服务。标准模式使用一个 Docker 容器，优先直连，必要时通过安全 WebSocket 转发。管理后台可查看设备、最近活动、授权记录、证书、数据库和快照占用。
 
-## 安装
+## 一键安装
 
-准备一台有稳定公网 IPv4 的 Linux 主机，安装 Docker Engine 和 Compose v2。将此目录复制到主机，确保 TCP 80 和 443 空闲，防火墙、安全组和 NAT 均允许公网访问这两个端口。首次从源码构建需要访问 Docker Hub、Debian 软件源、Go 模块源、PyPI 和 npm。
+准备一台 Linux 主机，安装 Docker Engine、Compose v2、Python 3.9+ 和 curl。当前账号需要有 Docker 操作权限。安装程序会校验服务端源码包的 SHA-256，在本机构建镜像。首次构建需要访问 GitHub、Docker Hub、Debian 软件源、Go 模块源、PyPI 和 npm。
 
-**默认使用域名。** 将一个完整域名（如 `desk.example.org`）的 A 记录直接指向服务器，关闭代理。没有域名时在向导中将域名留空。
+在希望保存服务的父目录运行以下命令。
 
 ```sh
+curl -fsSL https://github.com/YiShengEasy/devLauncher/releases/latest/download/install.sh | sh
 cd devlauncher-server
-./deploy.sh
+./install.sh logs
 ```
 
-Linux ARM64 主机也可下载同一版本的 `DevLauncher-Images_0.4.2_linux_arm64.tar.gz`，放入解压后的服务端目录，使用以下命令替代源码构建。证书签发和续期仍需联网。
+已下载并解压服务端源码包时，进入其中的 `devlauncher-server` 目录，运行 `./install.sh` 即可。仅检查部署方案可执行 `./install.sh check`。
+
+| 首次安装时的主机端口 | 默认方案 | 需要完成的配置 |
+| --- | --- | --- |
+| TCP 80 和 443 均空闲 | 独立模式 | 放行 TCP 80 和终端显示的 HTTPS 端口，默认从 17443 起查找 |
+| 任一已占用 | 反向代理模式 | 将 `.local/nginx.conf` 中的 location 加入同机 HTTPS 站点，检查配置后重载网关 |
+
+端口占用并不代表已有可用的代理。若只有 443 被占用、80 空闲，也可以手动选择独立模式。以下示例在解压后的源码目录执行，任选一种。
 
 ```sh
-docker load -i DevLauncher-Images_0.4.2_linux_arm64.tar.gz
-docker compose up -d --no-build --pull never
+# 独立部署，公网访问 https://desk.example.org:18443
+./install.sh --mode standalone --port 18443
+
+# 现有 HTTPS 网关监听 443，转发到 http://127.0.0.1:18080
+./install.sh --mode proxy --port 18080 --public-port 443
 ```
 
-### 初始化
+独立模式使用 HTTP-01 自动申请和续期证书。若通过 `--http-port` 改变本机验证端口，仍须将公网 TCP 80 的验证请求转发到该端口。反向代理模式由网关管理证书和续期，使用独立站点根路径，保留原始 Host、端口和 WebSocket 升级头。详见[安装和升级参数](install.md)。
 
-1. 在服务器终端运行 `./deploy.sh logs`，查看最新的临时证书 SHA-256 指纹和一次性安装码。
-2. 浏览器打开 `https://服务器公网IP/setup/`。首次安装使用临时自签名证书。先在浏览器查看证书详情，逐字核对日志中的指纹，确认一致后再继续。指纹不一致时立即停止。安装前重启会更换指纹和安装码。
-3. 填入安装码、完整域名、公网 IPv4、证书邮箱和至少 12 个字符的管理员密码。保存后服务器自动申请正式证书，期间网页短暂离线。
-4. 等待浏览器正常信任正式证书，再打开 `https://desk.example.org/admin/` 登录。纯 IP 模式下将域名替换为公网 IPv4。首次配置完成后安装码失效。
+## 首次设置
 
-域名解析或签发失败时保留所选地址，修复 DNS 或网络后每 30 分钟自动重试。TCP 80 用于 HTTP-01 验证，平时可能没有监听。公网 IP 使用短期证书。每 6 小时检查续期，HTTPS 自动重载有效证书。域名和公网 IP 均需要能通过公网验证。
+1. 默认使用域名，将 A 记录指向服务器公网 IPv4。没有域名时在向导中留空，使用稳定的公网 IPv4。
+2. 运行 `./install.sh logs` 查看一次性安装码。独立模式打开 `https://公网IP:端口/setup/`，核对浏览器临时证书的 SHA-256 指纹与日志完全一致后再继续。初始化前重启会更换指纹和安装码。代理模式直接使用网关的正式 HTTPS 地址访问 `/setup/`。
+3. 填写安装码、地址和至少 12 个字符的管理员密码。独立模式还需证书邮箱。保存后等待正式证书生效，浏览器正常信任证书后再登录同一地址下的 `/admin/`。独立模式签发失败时，每 30 分钟自动重试。
+4. 在桌面端「远程办公服务器」输入完整 HTTPS 根地址，或选择、粘贴后台生成的二维码图片。二维码只包含公开地址。核对地址，测试连接，停止远程后台并点击「验证并保存」。重新启动应用和后台。
 
-## 连接设备
-
-请安装 DevLauncher 0.4.2 或更高版本。
-
-- 管理员在 `/admin/` 下载 `server.json`。macOS 保存到 `~/.devlauncher/server.json`，Windows 保存到 `%USERPROFILE%\.devlauncher\server.json`。先停止远程后台，再重启客户端和后台。
 - 在控制台生成首台电脑邀请码，在 5 分钟内加入设备组。其他成员由组主邀请。手机打开服务器 HTTPS 根地址配对，远程桌面入口为 `/desktop/`。
 - 如需云同步，在控制台创建同步密钥并立即保存。在桌面「设置 → 云同步」填写同一个 HTTPS 根地址和密钥。
 - 管理控制台独立登录，可查看设备、最近活动、授权记录、证书有效期、数据库与快照占用。登录有效期两小时，再次登录会注销之前的管理会话。
@@ -43,15 +49,15 @@ docker compose up -d --no-build --pull never
 需要在直连受限的网络使用 WebRTC 媒体中继时，额外放行 UDP 和 TCP 3478、TCP 5349、UDP 49160–49257。主机需支持 nftables。只有 TURN 容器使用 NET_ADMIN，带宽预算可通过环境变量 TURN_BYTES_PER_SECOND 调整。
 
 ```sh
-./deploy.sh performance
+./install.sh --performance
 ```
 
-使用已导入的 ARM64 镜像时，改用 `docker compose -f compose.yaml -f compose.performance.yaml up -d --no-build --pull never`。
+代理模式还需指定 `--tls-dir /path/to/certs`，目录中提供匹配站点的 `fullchain.pem` 和 `privkey.pem`，并随网关续期同步更新。切回标准模式运行 `./install.sh --standard`。模式或外部端口改变后请在客户端重新验证、保存并重启。
 
-高性能模式保留同一域名、控制台、数据库和证书。切回标准模式运行 `./deploy.sh standard`，可关闭额外端口。切换后重新下载并导入配置，重启客户端与后台。TURN 重载证书时中继连接可能短暂中断。
+## 升级和维护
 
-## 维护
+在原安装目录执行 `./install.sh update`。安装器在旧服务运行时构建新版镜像，切换时短暂停机，备份数据并检查新服务健康状态。若启动检查失败，安装器会尝试恢复旧版和数据。请提前确认磁盘空间充足，安排维护时间并独立备份。
 
-- `./deploy.sh status` 查看容器，`./deploy.sh logs` 查看最近日志，`./deploy.sh stop` 停机。更新源码后按原模式重新部署。
-- 停机后完整备份 `data/`，恢复时保留文件属主和权限。该目录包含管理员密码摘要、设备数据库、同步快照和证书私钥。快照可能含动态验证码密钥，请加密保存备份。
-- 旧版 PostgreSQL 数据不会自动导入。请使用独立目录和独立主机进行新安装。
+- `./install.sh status` 查看容器，`./install.sh logs` 查看最近日志，`./install.sh stop` 停机。
+- 保护 `data/` 和 `.local/`，备份中可能含管理员密码摘要、证书私钥、设备信息和动态验证码密钥。请加密保存备份。
+- 旧版 PostgreSQL 数据不会自动导入。

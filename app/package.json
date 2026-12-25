@@ -1,7 +1,7 @@
 {
   "name": "app",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "npm run build:remote && vite",
@@ -35,6 +35,7 @@
     "antd": "6.7.2",
     "fflate": "0.8.4",
     "gsap": "^3.15.0",
+    "jsqr": "1.4.0",
     "lucide-react": "^1.46.0",
     "pdfjs-dist": "5.7.284",
     "qrcode.react": "^4.2.0",

@@ -18,6 +18,10 @@ import (
 
 func unifiedHosts() (endpoints, error) {
 	name := os.Getenv("REMOTE_HOST")
+	authority, err := publicAuthority(name)
+	if err != nil {
+		return endpoints{}, err
+	}
 	if name == "" {
 		return endpoints{}, nil
 	} // setup
@@ -25,7 +29,7 @@ func unifiedHosts() (endpoints, error) {
 	if e != nil || !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsPrivate() || (name != ip.String() && !validDNSName(name)) {
 		return endpoints{}, fmt.Errorf("invalid deployment address")
 	}
-	return endpoints{connect: name, remote: name, turn: name, public: ip}, nil
+	return endpoints{connect: authority, remote: authority, turn: name, public: ip}, nil
 }
 func portalRequest(p string) bool {
 	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/s/") || p == "/desktop/ws" || p == "/v1/portal" || p == "/v2/portal" || p == "/v2/handoff"
@@ -67,6 +71,7 @@ func serveUnified(mux *http.ServeMux, s *service, dir string) http.Handler {
 	if !setup {
 		registerSync(mux, s.db)
 		origin := "https://" + hosts.remote
+		mux.HandleFunc("GET /admin/server.png", serverQR(origin))
 		config := reply{"version": 1, "remote": origin, "connect": origin, "turnHost": hosts.turn, "publicIP": hosts.public.String(), "turnEnabled": len(s.secret) > 0}
 		body, _ := json.Marshal(config)
 		runtime, _ := json.Marshal(reply{"origin": origin, "publicIP": config["publicIP"], "turnEnabled": config["turnEnabled"], "turnHost": hosts.turn})
@@ -90,8 +95,12 @@ func serveUnified(mux *http.ServeMux, s *service, dir string) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		r.Header.Del("X-DL-Observed-IP")
+		if proxyMode() && !forwardedHTTPS(r) {
+			w.WriteHeader(403)
+			return
+		}
 		if !setup {
-			if r.Host != hosts.remote && r.Host != hosts.remote+":443" {
+			if r.Host != hosts.remote && !(hosts.remote == hosts.turn && r.Host == hosts.remote+":443") {
 				w.WriteHeader(403)
 				return
 			}
@@ -108,6 +117,11 @@ func serveUnified(mux *http.ServeMux, s *service, dir string) http.Handler {
 			return
 		}
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if forwardedHTTPS(r) {
+			if real := net.ParseIP(r.Header.Get("X-Real-IP")); real != nil {
+				ip = real.String()
+			}
+		}
 		mu.Lock()
 		q := limits[ip]
 		if time.Since(q.start) >= time.Second {
@@ -140,6 +154,10 @@ func runUnified(srv *http.Server, s *service) {
 	srv.ReadTimeout = 30 * time.Second
 	srv.ReadHeaderTimeout = 8 * time.Second
 	srv.WriteTimeout = 120 * time.Second
+	if proxyMode() {
+		srv.Addr = ":8080"
+		log.Fatal(srv.ListenAndServe())
+	}
 	var cert atomic.Pointer[tls.Certificate]
 	reload := func() error {
 		c, e := tls.LoadX509KeyPair("/tls/fullchain.pem", "/tls/privkey.pem")

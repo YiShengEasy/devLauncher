@@ -29,9 +29,11 @@ function cell(tag, text) {
 async function refresh() {
   const d = await api("overview")
   view("overview")
-  el("host").textContent = d.domain || d.ip
+  el("host").textContent = location.host
+  el("origin").textContent = location.origin
+  el("server-qr").src = "server.png"
   el("cards").replaceChildren()
-  el("mode").textContent=d.turn?"高性能 · TURN":"标准"
+  el("mode").textContent=(d.turn?"高性能 · TURN":"标准")+(d.proxy?" · 反向代理":"")
   el("address").textContent=d.ip
   el("certificate").textContent=d.certificateExpiry?new Date(d.certificateExpiry).toLocaleString():"暂未读取到证书"
   const names={invite:"生成邀请码", link:"关联设备", enroll:"加入设备组",approve:"批准设备",revoke:"撤销授权",leave:"退出设备组",bootstrap:"初始化设备组",transfer:"转移组主","issue-recovery":"生成恢复码",recover:"恢复授权",renew:"续期","join-request":"请求加入"}
@@ -68,8 +70,8 @@ for (const action of ["login","setup"]) {
       form.reset()
       if(action==="login") return refresh()
       view("")
-      notice("设置已保存。服务器正在申请证书，请等待证书生效后访问管理控制台。")
-      el("next").href="https://"+(data.host||data.ip)+"/admin/"
+      notice(data.proxy?"设置已保存，请稍后进入管理控制台。":"设置已保存。服务器正在申请证书，请等待证书生效后访问管理控制台。")
+      el("next").href="https://"+data.host+"/admin/"
       el("next").hidden=false
     })
   }
@@ -85,5 +87,13 @@ for(const action of ["invite","key","logout","refresh"]) {
 }
 if(location.pathname==="/setup/") {
   view("setup")
+  fetch("mode.json").then(r=>r.json()).then(({proxy})=>{
+    if(!proxy)return
+    el("guide").textContent="HTTPS 由反向代理管理。请填写当前访问的域名或公网 IP。"
+    el("email-label").hidden=true
+    el("setup").elements.email.disabled=true
+    el("setup").querySelector("button").textContent="保存并启动"
+    if(!el("setup").elements.ip.value) el("setup").elements.domain.value=location.hostname
+  }).catch(()=>notice("读取部署模式失败，请刷新页面。"))
   if(/^\d+(\.\d+){3}$/.test(location.hostname)) el("setup").elements.ip.value=location.hostname
 } else refresh().catch(e=>{if(el("login").hidden)notice(e.message)})

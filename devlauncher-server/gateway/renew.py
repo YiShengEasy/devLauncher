@@ -25,15 +25,21 @@ def identifiers(env):
     return ['-d', host], {x509.DNSName(host)}
 
 
-def publish(expected, owner):
-    chain = (LIVE/'fullchain.pem').read_bytes()
-    private = (LIVE/'privkey.pem').read_bytes()
+def publish(expected, owner, source=None):
+    live = source or LIVE
+    chain = (live/'fullchain.pem').read_bytes()
+    private = (live/'privkey.pem').read_bytes()
     cert = x509.load_pem_x509_certificate(chain)
     key = pem.load_pem_private_key(private, password=None)
     fmt = (pem.Encoding.DER, pem.PublicFormat.SubjectPublicKeyInfo)
     if cert.public_key().public_bytes(*fmt) != key.public_key().public_bytes(*fmt):
         raise ValueError('key mismatch')
-    if set(cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value) != expected:
+    names = set(cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value)
+    if source and len(expected)==1:
+        target = next(iter(expected))
+        if isinstance(target, x509.DNSName) and x509.DNSName("*."+target.value.split(".",1)[1]) in names:
+            names.add(target)
+    if not expected.issubset(names) or (not source and names != expected):
         raise ValueError('unexpected certificate names')
     expiry = cert.not_valid_after_utc if hasattr(cert, 'not_valid_after_utc') else cert.not_valid_after.replace(tzinfo=timezone.utc)
     if expiry <= datetime.now(timezone.utc):

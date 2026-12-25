@@ -47,7 +47,7 @@ func (c adminConfig) valid() bool {
 		return false
 	}
 	address, err := mail.ParseAddress(c.Email)
-	return err == nil && address.Address == c.Email && len(c.Email) <= 254 && !strings.ContainsAny(c.Email, " \r\n") && (c.Domain == "" || validDNSName(c.Domain))
+	return ((proxyMode() && c.Email == "") || (err == nil && address.Address == c.Email && len(c.Email) <= 254 && !strings.ContainsAny(c.Email, " \r\n"))) && (c.Domain == "" || validDNSName(c.Domain))
 }
 
 // Publish one complete file. Link refuses to overwrite an earlier setup.
@@ -100,7 +100,7 @@ func mountAdmin(mux *http.ServeMux, db *sql.DB, path, code string) error {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		setup := strings.HasPrefix(r.URL.Path, "/setup/")
 		file := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/setup/"), "/admin/")
 		if file != "api" {
@@ -120,6 +120,14 @@ func mountAdmin(mux *http.ServeMux, db *sql.DB, path, code string) error {
 				}
 				file = "index.html"
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			case "mode.json":
+				if !setup {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(reply{"proxy": proxyMode()})
+				return
 			case "admin.css":
 				w.Header().Set("Content-Type", "text/css")
 			case "admin.js":
@@ -132,7 +140,7 @@ func mountAdmin(mux *http.ServeMux, db *sql.DB, path, code string) error {
 			w.Write(b)
 			return
 		}
-		if r.Method != "POST" || r.Header.Get("Origin") != "https://"+r.Host || r.Header.Get("Content-Type") != "application/json" || r.TLS == nil {
+		if r.Method != "POST" || r.Header.Get("Origin") != "https://"+r.Host || r.Header.Get("Content-Type") != "application/json" || !secureRequest(r) {
 			w.WriteHeader(403)
 			return
 		}
@@ -157,13 +165,22 @@ func mountAdmin(mux *http.ServeMux, db *sql.DB, path, code string) error {
 				fail(400, "请检查公网 IPv4、域名、邮箱及密码长度")
 				return
 			}
+			name := c.Domain
+			if name == "" {
+				name = c.IP
+			}
+			target, e := publicAuthority(name)
+			if e != nil || proxyMode() && target != r.Host {
+				fail(400, "请填写浏览器访问的代理域名或 IP，并确认外部端口正确")
+				return
+			}
 			c.Hash = adminHash(q.Password, c.Salt)
 			if c.save(path) != nil {
 				fail(500, "无法保存安装配置，请检查数据卷")
 				return
 			}
 			code = ""
-			respond(map[string]string{"host": c.Domain, "ip": c.IP})
+			respond(reply{"host": target, "proxy": proxyMode()})
 			return
 		}
 		if db == nil || len(cfg.Hash) == 0 {
@@ -288,7 +305,7 @@ func mountAdmin(mux *http.ServeMux, db *sql.DB, path, code string) error {
 					}
 				}
 			}
-			respond(map[string]any{"audit": audit, "dbBytes": bytes, "certificateExpiry": expiry, "turn": os.Getenv("DL_TURN") == "1", "domain": cfg.Domain, "ip": cfg.IP, "devices": devices, "count": count, "groups": groups, "active": active, "keys": nkeys, "size": size})
+			respond(map[string]any{"audit": audit, "dbBytes": bytes, "certificateExpiry": expiry, "proxy": proxyMode(), "turn": os.Getenv("DL_TURN") == "1", "domain": cfg.Domain, "ip": cfg.IP, "devices": devices, "count": count, "groups": groups, "active": active, "keys": nkeys, "size": size})
 		default:
 			w.WriteHeader(400)
 		}
